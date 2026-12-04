@@ -1,0 +1,68 @@
+package domain
+
+import "time"
+
+const (
+	UserStatusActive     = "active"
+	UserStatusInvitation = "invitation"
+)
+
+// User entity
+type User struct {
+	ID                  string    `db:"id" json:"id"`
+	Name                string    `db:"name" json:"name"`
+	Email               string    `db:"email" json:"email"`
+	EmailVerified       bool      `db:"email_verified" json:"email_verified"`
+	Password            string    `db:"password" json:"-"`
+	PublicKey           string    `db:"public_key" json:"public_key"`
+	EncryptedPrivateKey string    `db:"encrypted_private_key" json:"encrypted_private_key"`
+	Status              string    `db:"status" json:"status"`
+	Timezone            string    `db:"timezone" json:"timezone"`
+	Language            string    `db:"language" json:"language"`
+	Theme               string    `db:"theme" json:"theme"`
+	CreatedAt           time.Time `db:"created_at" json:"created_at"`
+	UpdatedAt           time.Time `db:"updated_at" json:"updated_at"`
+}
+
+// UserResponse DTO
+type UserResponse struct {
+	ID                  string    `json:"id"`
+	Name                string    `json:"name"`
+	Email               string    `json:"email"`
+	EmailVerified       bool      `json:"email_verified"`
+	PublicKey           string    `json:"public_key"`
+	EncryptedPrivateKey string    `json:"encrypted_private_key,omitempty"`
+	Status              string    `json:"status"`
+	Timezone            string    `json:"timezone"`
+	Language            string    `json:"language"`
+	Theme               string    `json:"theme"`
+	CreatedAt           time.Time `json:"created_at"`
+}
+
+func (u *User) ToResponse() *UserResponse {
+	tz := u.Timezone
+	if tz == "" {
+		tz = "UTC"
+	}
+	lang := u.Language
+	if lang == "" {
+		lang = "en"
+	}
+	theme := u.Theme
+	if theme == "" {
+		theme = "system"
+	}
+	return &UserResponse{
+		ID:                  u.ID,
+		Name:                u.Name,
+		Email:               u.Email,
+		EmailVerified:       u.EmailVerified,
+		PublicKey:           u.PublicKey,
+		EncryptedPrivateKey: u.EncryptedPrivateKey,
+		Status:              u.Status,
+		Timezone:            tz,
+		Language:            lang,
+		Theme:               theme,
+		CreatedAt:           u.CreatedAt,
+	}
+}

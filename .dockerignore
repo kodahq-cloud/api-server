@@ -1,0 +1,14 @@
+Dockerfile
+.dockerignore
+.git
+.gitignore
+.air.toml
+tmp/
+bin/
+*.out
+*.log
+
+Makefile
+api
+coverage.out
+.agents

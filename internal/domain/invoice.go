@@ -1,0 +1,51 @@
+package domain
+
+import "time"
+
+type InvoiceStatus string
+
+const (
+	InvoiceStatusPending   InvoiceStatus = "pending"
+	InvoiceStatusPaid      InvoiceStatus = "paid"
+	InvoiceStatusFailed    InvoiceStatus = "failed"
+	InvoiceStatusCancelled InvoiceStatus = "cancelled"
+)
+
+type InvoiceType string
+
+const (
+	InvoiceTypeSubscription InvoiceType = "subscription"
+	InvoiceTypeAddon        InvoiceType = "addon"
+	InvoiceTypeRenewal      InvoiceType = "renewal"
+)
+
+type Invoice struct {
+	ID            string        `db:"id" json:"id"`
+	WorkspaceID   string        `db:"workspace_id" json:"workspace_id"`
+	Type          InvoiceType   `db:"type" json:"type"`
+	Seats         int           `db:"seats" json:"seats"`
+	Price         float64       `db:"price" json:"price"`
+	TotalAmount   float64       `db:"total_amount" json:"total_amount"`
+	PeriodStart   *time.Time    `db:"period_start" json:"period_start,omitempty"`
+	PeriodEnd     *time.Time    `db:"period_end" json:"period_end,omitempty"`
+	Status        InvoiceStatus `db:"status" json:"status"`
+	PaymentMethod string        `db:"payment_method" json:"payment_method,omitempty"`
+	PaidAt        *time.Time    `db:"paid_at" json:"paid_at,omitempty"`
+	CreatedAt     time.Time     `db:"created_at" json:"created_at"`
+	UpdatedAt     time.Time     `db:"updated_at" json:"updated_at"`
+}
+
+type PlanPricing struct {
+	ID                     string   `json:"id"`
+	Name                   string   `json:"name"`
+	Type                   string   `json:"type"`
+	OriginalPricePerSeat   float64  `json:"original_price_per_seat"`
+	DiscountedPricePerSeat float64  `json:"discounted_price_per_seat"`
+	DiscountPercentage     float64  `json:"discount_percentage"`
+	MinSeats               int      `json:"min_seats"`
+	MaxSeats               int      `json:"max_seats"`
+	IncludedSeats          int      `json:"included_seats"`
+	Currency               string   `json:"currency"`
+	BillingPeriod          string   `json:"billing_period"`
+	Features               []string `json:"features"`
+}

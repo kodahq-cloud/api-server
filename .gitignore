@@ -1,0 +1,34 @@
+# Environment files
+.env
+*.env
+.env.prod
+
+# Binaries and executables
+bin/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+server
+
+# Test coverage
+*.out
+*.log
+
+# Air temporary files
+tmp/
+build-errors.log
+
+# IDEs and Editors
+.idea/
+.vscode/
+*.swp
+*.swo
+
+
+# Root binary from `go build ./cmd/api`
+/api
+
+# Local agent configs
+.agents/

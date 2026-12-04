@@ -1,0 +1,2 @@
+DROP TABLE IF EXISTS workspace_users CASCADE;
+DROP TABLE IF EXISTS workspaces CASCADE;

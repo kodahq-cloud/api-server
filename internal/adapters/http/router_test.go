@@ -1,0 +1,374 @@
+package http_test
+
+import (
+	"bytes"
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	httpAdapter "github.com/kodahq-cloud/api-server/internal/adapters/http"
+	"github.com/kodahq-cloud/api-server/internal/adapters/http/handler"
+	"github.com/kodahq-cloud/api-server/internal/domain"
+	"github.com/kodahq-cloud/api-server/internal/infrastructure/config"
+	"github.com/kodahq-cloud/api-server/internal/infrastructure/security"
+	"github.com/kodahq-cloud/api-server/internal/infrastructure/validator"
+	"github.com/kodahq-cloud/api-server/internal/ports"
+)
+
+type dummyAuthService struct{}
+
+func (d *dummyAuthService) Register(ctx context.Context, req domain.RegisterRequest) (*domain.UserResponse, error) {
+	return &domain.UserResponse{ID: "1"}, nil
+}
+func (d *dummyAuthService) VerifyOTP(ctx context.Context, req domain.VerifyOTPRequest) error {
+	return nil
+}
+func (d *dummyAuthService) ResendOTP(ctx context.Context, req domain.ResendOTPRequest) error {
+	return nil
+}
+func (d *dummyAuthService) ForgotPassword(ctx context.Context, req domain.ForgotPasswordRequest) error {
+	return nil
+}
+func (d *dummyAuthService) ResetPassword(ctx context.Context, req domain.ResetPasswordRequest) error {
+	return nil
+}
+func (d *dummyAuthService) Login(ctx context.Context, req domain.LoginRequest) (*domain.LoginResponse, error) {
+	return &domain.LoginResponse{}, nil
+}
+func (d *dummyAuthService) RefreshToken(ctx context.Context, req domain.RefreshTokenRequest) (*domain.RefreshTokenResponse, error) {
+	return &domain.RefreshTokenResponse{}, nil
+}
+func (d *dummyAuthService) UpdateProfile(ctx context.Context, userID, name, timezone, language, theme string) (*domain.UserResponse, error) {
+	return &domain.UserResponse{ID: userID, Name: name, Timezone: timezone, Language: language, Theme: theme}, nil
+}
+func (d *dummyAuthService) RequestChangeEmail(ctx context.Context, userID, newEmail string) error {
+	return nil
+}
+func (d *dummyAuthService) VerifyChangeEmail(ctx context.Context, userID, newEmail, otp string) (*domain.UserResponse, error) {
+	return &domain.UserResponse{ID: userID, Email: newEmail}, nil
+}
+func (d *dummyAuthService) ChangePassword(ctx context.Context, userID, oldPassword, newPassword string) error {
+	return nil
+}
+func (d *dummyAuthService) ListSessions(ctx context.Context, userID, currentTokenID string) ([]*domain.UserSessionResponse, error) {
+	return []*domain.UserSessionResponse{}, nil
+}
+func (d *dummyAuthService) RevokeSession(ctx context.Context, userID, sessionID string) error {
+	return nil
+}
+func (d *dummyAuthService) RevokeAllOtherSessions(ctx context.Context, userID, currentTokenID string) error {
+	return nil
+}
+func (d *dummyAuthService) Logout(ctx context.Context, tokenID string) error {
+	return nil
+}
+
+type dummyUserService struct{}
+
+func (d *dummyUserService) GetUserByID(ctx context.Context, id string) (*domain.UserResponse, error) {
+	return &domain.UserResponse{ID: id, Name: "Test"}, nil
+}
+func (d *dummyUserService) ListUsers(ctx context.Context, page, limit int) ([]*domain.UserResponse, error) {
+	return []*domain.UserResponse{}, nil
+}
+func (d *dummyUserService) LookupByEmail(ctx context.Context, email string) (*domain.UserResponse, error) {
+	return &domain.UserResponse{ID: "usr-1", Email: email}, nil
+}
+
+type dummyWorkspaceService struct{}
+
+func (d *dummyWorkspaceService) CreateWorkspace(ctx context.Context, userID, name string, seats int) (*domain.Workspace, error) {
+	return nil, nil
+}
+func (d *dummyWorkspaceService) CreateWorkspaceWithDEK(ctx context.Context, userID, name, dekEncrypted string, seats int) (*domain.Workspace, error) {
+	return &domain.Workspace{ID: "ws-new", Name: name, Status: domain.WorkspaceStatusActive, Seats: seats}, nil
+}
+func (d *dummyWorkspaceService) GetWorkspaceByID(ctx context.Context, workspaceID, userID string) (*domain.Workspace, error) {
+	return nil, nil
+}
+func (d *dummyWorkspaceService) UpdateWorkspace(ctx context.Context, workspaceID, userID, name string) (*domain.Workspace, error) {
+	return &domain.Workspace{ID: workspaceID, Name: name, Status: domain.WorkspaceStatusActive}, nil
+}
+func (d *dummyWorkspaceService) DeleteWorkspace(ctx context.Context, workspaceID, userID, password string) error {
+	return nil
+}
+func (d *dummyWorkspaceService) LeaveWorkspace(ctx context.Context, workspaceID, userID, password string) error {
+	return nil
+}
+func (d *dummyWorkspaceService) DowngradeWorkspace(ctx context.Context, workspaceID, userID string) (*domain.Workspace, error) {
+	return &domain.Workspace{ID: workspaceID, Type: domain.WorkspaceTypeFree, Seats: 2}, nil
+}
+func (d *dummyWorkspaceService) UpgradeWorkspace(ctx context.Context, workspaceID, userID string, seats int) (*domain.Workspace, error) {
+	return &domain.Workspace{ID: workspaceID, Type: domain.WorkspaceTypePro, Seats: seats}, nil
+}
+func (d *dummyWorkspaceService) RemoveWorkspaceUser(ctx context.Context, workspaceID, currentUserID, targetUserID string) error {
+	return nil
+}
+func (d *dummyWorkspaceService) HardDeleteExpiredWorkspaces(ctx context.Context) (int64, error) {
+	return 0, nil
+}
+func (d *dummyWorkspaceService) ListUserWorkspaces(ctx context.Context, userID string, lastSync *time.Time) ([]*domain.WorkspaceWithUser, error) {
+	return []*domain.WorkspaceWithUser{{
+		Workspace: domain.Workspace{ID: "ws-1", Name: "Test Workspace", Status: domain.WorkspaceStatusActive},
+		Role:      domain.WorkspaceRoleOwner,
+	}}, nil
+}
+func (d *dummyWorkspaceService) AddWorkspaceUser(ctx context.Context, workspaceID, ownerUserID, targetUserID string, role domain.WorkspaceRole, dekEncrypted string) (*domain.WorkspaceUser, error) {
+	return nil, nil
+}
+func (d *dummyWorkspaceService) InviteMemberByEmail(ctx context.Context, workspaceID, currentUserID, name, email string, role domain.WorkspaceRole, projects []string, dekEncrypted, inviteKey string) (*domain.TeamMember, error) {
+	return &domain.TeamMember{ID: "tm-1", Email: email, Role: role}, nil
+}
+func (d *dummyWorkspaceService) ResendInvitation(ctx context.Context, workspaceID, currentUserID, targetUserID string) (int64, error) {
+	return time.Now().Add(48 * time.Hour).Unix(), nil
+}
+func (d *dummyWorkspaceService) RevokeInvitation(ctx context.Context, workspaceID, currentUserID, targetUserID string) error {
+	return nil
+}
+func (d *dummyWorkspaceService) ListUserInvitations(ctx context.Context, userID string) ([]*domain.WorkspaceInvitation, error) {
+	return []*domain.WorkspaceInvitation{}, nil
+}
+func (d *dummyWorkspaceService) AcceptInvitation(ctx context.Context, invitationID, userID, dekEncrypted string) (*domain.Workspace, error) {
+	return &domain.Workspace{ID: "ws-1", Name: "Test Workspace"}, nil
+}
+func (d *dummyWorkspaceService) RejectInvitation(ctx context.Context, invitationID, userID string) error {
+	return nil
+}
+func (d *dummyWorkspaceService) GetTeams(ctx context.Context, workspaceID, userID string) (*domain.WorkspaceTeamsResponse, error) {
+	return &domain.WorkspaceTeamsResponse{
+		WorkspaceID:   workspaceID,
+		WorkspaceName: "Test Workspace",
+		Type:          domain.WorkspaceTypeFree,
+		SeatsLimit:    2,
+		SeatsUsed:     1,
+		Members: []*domain.TeamMember{
+			{
+				ID:       "wu-1",
+				UserID:   userID,
+				Name:     "Test User",
+				Email:    "test@example.com",
+				Role:     domain.WorkspaceRoleOwner,
+				Status:   domain.WorkspaceStatusActive,
+				Projects: []string{"*"},
+			},
+		},
+	}, nil
+}
+
+type dummyProjectService struct{}
+
+func (d *dummyProjectService) PullProjects(ctx context.Context, workspaceID, userID string, lastSync *time.Time) ([]*domain.ProjectWithRole, error) {
+	return []*domain.ProjectWithRole{}, nil
+}
+
+func (d *dummyProjectService) CreateProject(ctx context.Context, workspaceID, userID, name, description string) (*domain.Project, error) {
+	return &domain.Project{ID: "p-1", WorkspaceID: workspaceID, Name: name, Description: description}, nil
+}
+
+func (d *dummyProjectService) UpdateProject(ctx context.Context, projectID, userID, name, description string) (*domain.Project, error) {
+	return &domain.Project{ID: projectID, Name: name, Description: description}, nil
+}
+
+func (d *dummyProjectService) DeleteProject(ctx context.Context, projectID, userID string) error {
+	return nil
+}
+
+func (d *dummyProjectService) GetUserProjectAccess(ctx context.Context, workspaceID, currentUserID, targetUserID string) (*domain.UserProjectAccessResult, error) {
+	return &domain.UserProjectAccessResult{}, nil
+}
+
+func (d *dummyProjectService) SetUserProjectAccess(ctx context.Context, workspaceID, currentUserID, targetUserID string, assignments []domain.ProjectAccessAssignment) ([]*domain.MemberProjectAccess, error) {
+	return []*domain.MemberProjectAccess{}, nil
+}
+
+func (d *dummyProjectService) GetProjectMembers(ctx context.Context, workspaceID, projectID, currentUserID string) (*domain.ProjectMembersResult, error) {
+	return &domain.ProjectMembersResult{}, nil
+}
+
+func (d *dummyProjectService) SetProjectMembers(ctx context.Context, workspaceID, projectID, currentUserID string, assignments []domain.ProjectMemberAssignment) ([]*domain.ProjectMemberDetail, error) {
+	return []*domain.ProjectMemberDetail{}, nil
+}
+
+func (d *dummyProjectService) PullEnvironments(ctx context.Context, projectID, userID string) ([]*domain.Environment, error) {
+	return []*domain.Environment{}, nil
+}
+
+func (d *dummyProjectService) UpsertEnvironment(ctx context.Context, projectID, userID string, env *domain.Environment) (*domain.Environment, error) {
+	return env, nil
+}
+
+func (d *dummyProjectService) DeleteEnvironment(ctx context.Context, projectID, envID, userID string) error {
+	return nil
+}
+
+func (d *dummyProjectService) SyncEnvironments(ctx context.Context, projectID, userID string, envs []*domain.Environment) ([]*domain.Environment, error) {
+	return envs, nil
+}
+
+func (d *dummyProjectService) PullFolders(ctx context.Context, projectID, userID string) ([]*domain.Folder, error) {
+	return []*domain.Folder{}, nil
+}
+
+func (d *dummyProjectService) UpsertFolder(ctx context.Context, projectID, userID string, folder *domain.Folder) (*domain.Folder, error) {
+	return folder, nil
+}
+
+func (d *dummyProjectService) DeleteFolder(ctx context.Context, projectID, folderID, userID string) error {
+	return nil
+}
+
+func (d *dummyProjectService) SyncFolders(ctx context.Context, projectID, userID string, folders []*domain.Folder) ([]*domain.Folder, error) {
+	return folders, nil
+}
+
+func (d *dummyProjectService) PullRequests(ctx context.Context, projectID, userID string) ([]*domain.Request, error) {
+
+	return []*domain.Request{}, nil
+}
+
+func (d *dummyProjectService) UpsertRequest(ctx context.Context, projectID, userID string, req *domain.Request) (*domain.Request, error) {
+	return req, nil
+}
+
+func (d *dummyProjectService) DeleteRequest(ctx context.Context, projectID, requestID, userID string) error {
+	return nil
+}
+
+func (d *dummyProjectService) SyncRequests(ctx context.Context, projectID, userID string, requests []*domain.Request) ([]*domain.Request, error) {
+	return requests, nil
+}
+
+
+type dummyInvoiceService struct{}
+
+
+func (d *dummyInvoiceService) CreateInvoice(ctx context.Context, workspaceID, userID string, req ports.CreateInvoiceRequest) (*domain.Invoice, error) {
+	return &domain.Invoice{ID: "inv-1", WorkspaceID: workspaceID, Type: req.Type, Seats: req.Seats, Price: req.Price}, nil
+}
+
+func (d *dummyInvoiceService) GetInvoiceByID(ctx context.Context, invoiceID, userID string) (*domain.Invoice, error) {
+	return &domain.Invoice{ID: invoiceID, WorkspaceID: "ws-1"}, nil
+}
+
+func (d *dummyInvoiceService) ListWorkspaceInvoices(ctx context.Context, workspaceID, userID string, filter ports.ListInvoicesFilter) (*ports.ListInvoicesResult, error) {
+	return &ports.ListInvoicesResult{
+		Invoices:   []*domain.Invoice{},
+		Total:      0,
+		Page:       1,
+		Limit:      10,
+		TotalPages: 0,
+	}, nil
+}
+
+func (d *dummyInvoiceService) PayInvoice(ctx context.Context, invoiceID, userID, paymentMethod string) (*domain.Invoice, error) {
+	return &domain.Invoice{ID: invoiceID, Status: domain.InvoiceStatusPaid}, nil
+}
+
+func (d *dummyInvoiceService) PayInvoiceByCallback(ctx context.Context, invoiceID, paymentMethod string) (*domain.Invoice, error) {
+	return &domain.Invoice{ID: invoiceID, Status: domain.InvoiceStatusPaid}, nil
+}
+
+func (d *dummyInvoiceService) GetPlans(ctx context.Context) ([]*domain.PlanPricing, error) {
+	return []*domain.PlanPricing{}, nil
+}
+
+type dummyPaymentService struct{}
+
+func (d *dummyPaymentService) GetPaymentMethods(ctx context.Context, amount int64) (*domain.PaymentMethodResponse, error) {
+	return &domain.PaymentMethodResponse{ResponseCode: "00", ResponseMessage: "SUCCESS"}, nil
+}
+
+func (d *dummyPaymentService) RequestTransaction(ctx context.Context, req domain.DuitkuInquiryRequest) (*domain.DuitkuInquiryResponse, error) {
+	return &domain.DuitkuInquiryResponse{Reference: "REF123", StatusCode: "00"}, nil
+}
+
+func (d *dummyPaymentService) CheckTransactionStatus(ctx context.Context, merchantOrderID string) (*domain.DuitkuTransactionStatusResponse, error) {
+	return &domain.DuitkuTransactionStatusResponse{StatusCode: "00"}, nil
+}
+
+func (d *dummyPaymentService) VerifyCallbackSignature(merchantCode, amountStr, merchantOrderID, receivedSignature string) bool {
+	return true
+}
+
+func TestNewRouter(t *testing.T) {
+	val := validator.NewValidator()
+	authH := handler.NewAuthHandler(&dummyAuthService{}, val)
+	userH := handler.NewUserHandler(&dummyUserService{}, val)
+	wsH := handler.NewWorkspaceHandler(&dummyWorkspaceService{})
+	projH := handler.NewProjectHandler(&dummyProjectService{})
+	invH := handler.NewInvoiceHandler(&dummyInvoiceService{}, val)
+	payH := handler.NewPaymentHandler(&dummyPaymentService{}, &dummyInvoiceService{})
+
+	cfg := &config.Config{
+		TokenSymmetricKey: "12345678901234567890123456789012",
+	}
+	tokenMaker, _ := security.NewPasetoMaker(cfg)
+
+	r := httpAdapter.NewRouter(userH, authH, wsH, projH, invH, nil, payH, tokenMaker)
+
+	// 1. Health check
+	req := httptest.NewRequest("GET", "/health", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Errorf("expected 200 OK for /health, got %d", rec.Code)
+	}
+
+	// 2. Payment methods endpoint
+	req = httptest.NewRequest("GET", "/payment", nil)
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Errorf("expected 200 OK for /payment, got %d", rec.Code)
+	}
+
+	// 3. Protected route with valid token
+	token, _, _ := tokenMaker.CreateToken("user-1", 1*time.Hour)
+	req = httptest.NewRequest("GET", "/me", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Errorf("expected 200 OK for /me, got %d", rec.Code)
+	}
+
+	// 4. Protected /workspaces/pull
+	req = httptest.NewRequest("GET", "/workspaces/pull", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Errorf("expected 200 OK for /workspaces/pull, got %d", rec.Code)
+	}
+
+	// 5. Protected PUT /workspaces/{id}
+	req = httptest.NewRequest("PUT", "/workspaces/ws-1", bytes.NewReader([]byte(`{"name":"Renamed Workspace"}`)))
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Errorf("expected 200 OK for PUT /workspaces/ws-1, got %d", rec.Code)
+	}
+
+	// 6. Protected GET /workspaces/{id}/teams
+	req = httptest.NewRequest("GET", "/workspaces/ws-1/teams", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Errorf("expected 200 OK for GET /workspaces/ws-1/teams, got %d", rec.Code)
+	}
+
+	// 7. Protected GET /teams?workspace_id=ws-1
+	req = httptest.NewRequest("GET", "/teams?workspace_id=ws-1", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Errorf("expected 200 OK for GET /teams?workspace_id=ws-1, got %d", rec.Code)
+	}
+}
+
+
