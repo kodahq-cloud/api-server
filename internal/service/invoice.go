@@ -1,6 +1,8 @@
 package service
 
 import (
+	"encoding/json"
+	pb "github.com/kodahq-cloud/proto/gen/go/koda-api/v1"
 	"context"
 	"errors"
 	"math"
@@ -20,17 +22,43 @@ type invoiceService struct {
 	invoiceRepo   ports.InvoiceRepository
 	workspaceRepo ports.WorkspaceRepository
 	userRepo      ports.UserRepository
+	eventBus      ports.EventBus
 }
 
 func NewInvoiceService(
 	invoiceRepo ports.InvoiceRepository,
 	workspaceRepo ports.WorkspaceRepository,
 	userRepo ports.UserRepository,
+	eventBus ports.EventBus,
 ) ports.InvoiceService {
 	return &invoiceService{
 		invoiceRepo:   invoiceRepo,
 		workspaceRepo: workspaceRepo,
 		userRepo:      userRepo,
+		eventBus:      eventBus,
+	}
+}
+
+// publishSubscriptionChanged notifies connected clients that the workspace subscription changed (paid, renewed, or expired state lifted).
+func (s *invoiceService) publishSubscriptionChanged(ctx context.Context, ws *domain.Workspace, userID string) {
+	if s.eventBus == nil || ws == nil {
+		return
+	}
+	payload, _ := json.Marshal(map[string]any{
+		"workspace_id":        ws.ID,
+		"type":                ws.Type,
+		"seats":               ws.Seats,
+		"subscription_end_at": ws.SubscriptionEndAt,
+	})
+	if err := s.eventBus.PublishWorkspaceEvent(ctx, ws.ID, &pb.WorkspaceEvent{
+		EventId:     uuid.NewString(),
+		Type:        pb.EventType_EVENT_TYPE_SUBSCRIPTION_CHANGED,
+		WorkspaceId: ws.ID,
+		UserId:      userID,
+		PayloadJson: string(payload),
+		Timestamp:   time.Now().UTC().Unix(),
+	}); err != nil {
+		log.Warn().Err(err).Str("workspace_id", ws.ID).Msg("Failed to publish subscription changed event")
 	}
 }
 
@@ -307,6 +335,7 @@ func (s *invoiceService) PayInvoice(ctx context.Context, invoiceID, userID, paym
 	}
 
 	log.Info().Str("invoice_id", inv.ID).Str("workspace_id", ws.ID).Str("type", string(inv.Type)).Msg("Invoice paid and workspace updated successfully")
+	s.publishSubscriptionChanged(ctx, ws, userID)
 	return inv, nil
 }
 
@@ -380,6 +409,7 @@ func (s *invoiceService) PayInvoiceByCallback(ctx context.Context, invoiceID, pa
 	}
 
 	log.Info().Str("invoice_id", inv.ID).Str("workspace_id", ws.ID).Msg("Invoice paid via callback successfully")
+	s.publishSubscriptionChanged(ctx, ws, "")
 	return inv, nil
 }
 

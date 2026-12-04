@@ -42,6 +42,7 @@ func InitializeServer(cfg *config.Config) (*chi.Mux, error) {
 	}
 	client := cache.NewRedisClient(cfg)
 	cacheStore := cache.NewRedisStore(client)
+	eventBus := eventbus.NewRedisEventBus(client)
 	emailSender := email.NewSMTPEmailSender(cfg)
 	authService := service.NewAuthService(userRepository, sessionRepository, workspaceRepository, tokenMaker, cacheStore, emailSender, cfg)
 	authHandler := handler.NewAuthHandler(authService, validate)
@@ -51,7 +52,7 @@ func InitializeServer(cfg *config.Config) (*chi.Mux, error) {
 	projectService := service.NewProjectService(projectRepository, workspaceRepository)
 	projectHandler := handler.NewProjectHandler(projectService)
 	invoiceRepository := postgres.NewInvoiceRepository(db)
-	invoiceService := service.NewInvoiceService(invoiceRepository, workspaceRepository, userRepository)
+	invoiceService := service.NewInvoiceService(invoiceRepository, workspaceRepository, userRepository, eventBus)
 	invoiceHandler := handler.NewInvoiceHandler(invoiceService, validate)
 	releaseRepository := postgres.NewReleaseRepository(db)
 	objectStorage := storage.NewS3Presigner(cfg)
@@ -80,6 +81,7 @@ func InitializeApplication(cfg *config.Config) (*Application, error) {
 	}
 	client := cache.NewRedisClient(cfg)
 	cacheStore := cache.NewRedisStore(client)
+	eventBus := eventbus.NewRedisEventBus(client)
 	emailSender := email.NewSMTPEmailSender(cfg)
 	authService := service.NewAuthService(userRepository, sessionRepository, workspaceRepository, tokenMaker, cacheStore, emailSender, cfg)
 	authHandler := handler.NewAuthHandler(authService, validate)
@@ -89,7 +91,7 @@ func InitializeApplication(cfg *config.Config) (*Application, error) {
 	projectService := service.NewProjectService(projectRepository, workspaceRepository)
 	projectHandler := handler.NewProjectHandler(projectService)
 	invoiceRepository := postgres.NewInvoiceRepository(db)
-	invoiceService := service.NewInvoiceService(invoiceRepository, workspaceRepository, userRepository)
+	invoiceService := service.NewInvoiceService(invoiceRepository, workspaceRepository, userRepository, eventBus)
 	invoiceHandler := handler.NewInvoiceHandler(invoiceService, validate)
 	releaseRepository := postgres.NewReleaseRepository(db)
 	objectStorage := storage.NewS3Presigner(cfg)
@@ -99,9 +101,10 @@ func InitializeApplication(cfg *config.Config) (*Application, error) {
 	paymentHandler := handler.NewPaymentHandler(paymentService, invoiceService)
 	mux := http.NewRouter(userHandler, authHandler, workspaceHandler, projectHandler, invoiceHandler, releaseHandler, paymentHandler, tokenMaker)
 	grpcAuthHandler := grpc.NewAuthHandler(authService, userService, validate)
-	eventBus := eventbus.NewRedisEventBus(client)
-	grpcWorkspaceHandler := grpc.NewWorkspaceHandler(workspaceService, userService, eventBus)
-	grpcProjectHandler := grpc.NewProjectHandler(projectService, eventBus)
+	activityRepository := postgres.NewActivityRepository(db)
+	activityService := service.NewActivityService(activityRepository, projectRepository, workspaceRepository, userRepository)
+	grpcWorkspaceHandler := grpc.NewWorkspaceHandler(workspaceService, userService, eventBus, activityService)
+	grpcProjectHandler := grpc.NewProjectHandler(projectService, activityService, eventBus)
 	grpcInvoiceHandler := grpc.NewInvoiceHandler(invoiceService, paymentService, userRepository, eventBus)
 	eventHandler := grpc.NewEventHandler(eventBus, workspaceService)
 	chatRepository := postgres.NewChatRepository(db)
@@ -112,6 +115,6 @@ func InitializeApplication(cfg *config.Config) (*Application, error) {
 	if err != nil {
 		return nil, err
 	}
-	application := NewApplication(mux, server, cfg, workspaceService)
+	application := NewApplication(mux, server, cfg, workspaceService, activityService)
 	return application, nil
 }

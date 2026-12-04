@@ -52,6 +52,14 @@ func (w *Workspace) IsExpired() bool {
 	return time.Now().UTC().After(*w.SubscriptionEndAt)
 }
 
+// EnsureWritable returns ErrWorkspaceExpired when the workspace is read-only because its subscription expired
+func (w *Workspace) EnsureWritable() error {
+	if w.IsExpired() {
+		return ErrWorkspaceExpired
+	}
+	return nil
+}
+
 // WorkspaceUser entity
 type WorkspaceUser struct {
 	ID           string          `db:"id" json:"id"`

@@ -44,6 +44,9 @@ func (m *mockProjectService) CreateProject(ctx context.Context, workspaceID, use
 	}, nil
 }
 
+func (m *mockProjectService) GetProjectWorkspaceID(ctx context.Context, projectID, userID string) (string, error) {
+	return "", nil
+}
 func (m *mockProjectService) GetUserProjectAccess(ctx context.Context, workspaceID, currentUserID, targetUserID string) (*domain.UserProjectAccessResult, error) {
 	return &domain.UserProjectAccessResult{}, nil
 }

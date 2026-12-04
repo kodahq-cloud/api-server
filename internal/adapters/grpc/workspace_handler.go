@@ -8,6 +8,8 @@ import (
 	"github.com/kodahq-cloud/api-server/internal/domain"
 	"github.com/kodahq-cloud/api-server/internal/ports"
 
+	"github.com/rs/zerolog/log"
+
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	pb "github.com/kodahq-cloud/proto/gen/go/koda-api/v1"
@@ -18,13 +20,15 @@ type WorkspaceHandler struct {
 	workspaceService ports.WorkspaceService
 	userService      ports.UserService
 	eventBus         ports.EventBus
+	activityService  ports.ActivityService
 }
 
-func NewWorkspaceHandler(workspaceService ports.WorkspaceService, userService ports.UserService, eventBus ports.EventBus) *WorkspaceHandler {
+func NewWorkspaceHandler(workspaceService ports.WorkspaceService, userService ports.UserService, eventBus ports.EventBus, activityService ports.ActivityService) *WorkspaceHandler {
 	return &WorkspaceHandler{
 		workspaceService: workspaceService,
 		userService:      userService,
 		eventBus:         eventBus,
+		activityService:  activityService,
 	}
 }
 
@@ -64,7 +68,7 @@ func (h *WorkspaceHandler) UpdateWorkspace(ctx context.Context, req *pb.UpdateWo
 
 	ws, err := h.workspaceService.UpdateWorkspace(ctx, req.GetWorkspaceId(), payload.UserID, req.GetName())
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "%v", err)
+		return nil, toStatusError(err)
 	}
 
 	if h.eventBus != nil {
@@ -92,7 +96,7 @@ func (h *WorkspaceHandler) DeleteWorkspace(ctx context.Context, req *pb.DeleteWo
 
 	err := h.workspaceService.DeleteWorkspace(ctx, req.GetWorkspaceId(), payload.UserID, req.GetPassword())
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "%v", err)
+		return nil, toStatusError(err)
 	}
 
 	if h.eventBus != nil {
@@ -118,7 +122,7 @@ func (h *WorkspaceHandler) LeaveWorkspace(ctx context.Context, req *pb.LeaveWork
 
 	err := h.workspaceService.LeaveWorkspace(ctx, req.GetWorkspaceId(), payload.UserID, req.GetPassword())
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "%v", err)
+		return nil, toStatusError(err)
 	}
 
 	if h.eventBus != nil {
@@ -144,7 +148,15 @@ func (h *WorkspaceHandler) DowngradeWorkspace(ctx context.Context, req *pb.Downg
 
 	ws, err := h.workspaceService.DowngradeWorkspace(ctx, req.GetWorkspaceId(), payload.UserID)
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "%v", err)
+		return nil, toStatusError(err)
+	}
+	// Free workspaces keep a shorter activity history: drop everything beyond the new retention window right away.
+	if h.activityService != nil {
+		if purged, err := h.activityService.PurgeWorkspaceActivities(ctx, ws.ID); err != nil {
+			log.Warn().Err(err).Str("workspace_id", ws.ID).Msg("Failed to purge activity history after downgrade")
+		} else if purged > 0 {
+			log.Info().Int64("count", purged).Str("workspace_id", ws.ID).Msg("Purged activity history beyond Free retention after downgrade")
+		}
 	}
 
 	if h.eventBus != nil {
@@ -172,7 +184,7 @@ func (h *WorkspaceHandler) UpgradeWorkspace(ctx context.Context, req *pb.Upgrade
 
 	ws, err := h.workspaceService.UpgradeWorkspace(ctx, req.GetWorkspaceId(), payload.UserID, int(req.GetSeats()))
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "%v", err)
+		return nil, toStatusError(err)
 	}
 
 	if h.eventBus != nil {
@@ -200,7 +212,7 @@ func (h *WorkspaceHandler) RemoveWorkspaceUser(ctx context.Context, req *pb.Remo
 
 	err := h.workspaceService.RemoveWorkspaceUser(ctx, req.GetWorkspaceId(), payload.UserID, req.GetTargetUserId())
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "%v", err)
+		return nil, toStatusError(err)
 	}
 
 	if h.eventBus != nil {
@@ -237,7 +249,7 @@ func (h *WorkspaceHandler) PullWorkspaces(ctx context.Context, req *pb.PullWorks
 
 	workspaces, err := h.workspaceService.ListUserWorkspaces(ctx, payload.UserID, lastSync)
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "%v", err)
+		return nil, toStatusError(err)
 	}
 
 	var pbWorkspaces []*pb.Workspace
@@ -258,7 +270,7 @@ func (h *WorkspaceHandler) GetTeams(ctx context.Context, req *pb.GetTeamsRequest
 
 	teams, err := h.workspaceService.GetTeams(ctx, req.GetWorkspaceId(), payload.UserID)
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "%v", err)
+		return nil, toStatusError(err)
 	}
 
 	var members []*pb.TeamMember
@@ -336,7 +348,7 @@ func (h *WorkspaceHandler) AddWorkspaceUser(ctx context.Context, req *pb.AddWork
 
 	wu, err := h.workspaceService.AddWorkspaceUser(ctx, req.GetWorkspaceId(), payload.UserID, req.GetTargetUserId(), role, req.GetDekEncrypted())
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "%v", err)
+		return nil, toStatusError(err)
 	}
 
 	if h.eventBus != nil {
@@ -414,7 +426,7 @@ func (h *WorkspaceHandler) InviteMember(ctx context.Context, req *pb.InviteMembe
 		req.GetInviteKey(),
 	)
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "%v", err)
+		return nil, toStatusError(err)
 	}
 
 	if h.eventBus != nil {
@@ -452,7 +464,7 @@ func (h *WorkspaceHandler) ResendInvitation(ctx context.Context, req *pb.ResendI
 
 	expiresAtUnix, err := h.workspaceService.ResendInvitation(ctx, req.GetWorkspaceId(), payload.UserID, req.GetTargetUserId())
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "%v", err)
+		return nil, toStatusError(err)
 	}
 
 	return &pb.ResendInvitationResponse{
@@ -469,7 +481,7 @@ func (h *WorkspaceHandler) RevokeInvitation(ctx context.Context, req *pb.RevokeI
 
 	err := h.workspaceService.RevokeInvitation(ctx, req.GetWorkspaceId(), payload.UserID, req.GetTargetUserId())
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "%v", err)
+		return nil, toStatusError(err)
 	}
 
 	return &pb.RevokeInvitationResponse{
@@ -485,7 +497,7 @@ func (h *WorkspaceHandler) ListInvitations(ctx context.Context, req *pb.ListInvi
 
 	invitations, err := h.workspaceService.ListUserInvitations(ctx, payload.UserID)
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "%v", err)
+		return nil, toStatusError(err)
 	}
 
 	var pbInvs []*pb.WorkspaceInvitation
@@ -529,7 +541,7 @@ func (h *WorkspaceHandler) AcceptInvitation(ctx context.Context, req *pb.AcceptI
 
 	ws, err := h.workspaceService.AcceptInvitation(ctx, req.GetInvitationId(), payload.UserID, req.GetDekEncrypted())
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "%v", err)
+		return nil, toStatusError(err)
 	}
 
 	if h.eventBus != nil {
@@ -557,7 +569,7 @@ func (h *WorkspaceHandler) RejectInvitation(ctx context.Context, req *pb.RejectI
 
 	err := h.workspaceService.RejectInvitation(ctx, req.GetInvitationId(), payload.UserID)
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "%v", err)
+		return nil, toStatusError(err)
 	}
 
 	return &pb.RejectInvitationResponse{

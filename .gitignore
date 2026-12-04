@@ -32,3 +32,6 @@ build-errors.log
 
 # Local agent configs
 .agents/
+
+go.work
+go.work.sum

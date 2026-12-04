@@ -17,14 +17,16 @@ import (
 
 type ProjectHandler struct {
 	pb.UnimplementedProjectServiceServer
-	projectService ports.ProjectService
-	eventBus       ports.EventBus
+	projectService  ports.ProjectService
+	activityService ports.ActivityService
+	eventBus        ports.EventBus
 }
 
-func NewProjectHandler(projectService ports.ProjectService, eventBus ports.EventBus) *ProjectHandler {
+func NewProjectHandler(projectService ports.ProjectService, activityService ports.ActivityService, eventBus ports.EventBus) *ProjectHandler {
 	return &ProjectHandler{
-		projectService: projectService,
-		eventBus:       eventBus,
+		projectService:  projectService,
+		activityService: activityService,
+		eventBus:        eventBus,
 	}
 }
 
@@ -36,7 +38,7 @@ func (h *ProjectHandler) CreateProject(ctx context.Context, req *pb.CreateProjec
 
 	project, err := h.projectService.CreateProject(ctx, req.GetWorkspaceId(), payload.UserID, req.GetName(), req.GetDescription())
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "%v", err)
+		return nil, toStatusError(err)
 	}
 
 	if h.eventBus != nil {
@@ -64,7 +66,7 @@ func (h *ProjectHandler) UpdateProject(ctx context.Context, req *pb.UpdateProjec
 
 	project, err := h.projectService.UpdateProject(ctx, req.GetProjectId(), payload.UserID, req.GetName(), req.GetDescription())
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "%v", err)
+		return nil, toStatusError(err)
 	}
 
 	if h.eventBus != nil {
@@ -91,7 +93,7 @@ func (h *ProjectHandler) DeleteProject(ctx context.Context, req *pb.DeleteProjec
 	}
 
 	if err := h.projectService.DeleteProject(ctx, req.GetProjectId(), payload.UserID); err != nil {
-		return nil, status.Errorf(codes.Internal, "%v", err)
+		return nil, toStatusError(err)
 	}
 
 	return &pb.DeleteProjectResponse{
@@ -118,7 +120,7 @@ func (h *ProjectHandler) PullProjects(ctx context.Context, req *pb.PullProjectsR
 
 	projects, err := h.projectService.PullProjects(ctx, req.GetWorkspaceId(), payload.UserID, lastSync)
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "%v", err)
+		return nil, toStatusError(err)
 	}
 
 	var pbProjects []*pb.Project
@@ -139,7 +141,7 @@ func (h *ProjectHandler) GetUserProjectAccess(ctx context.Context, req *pb.GetUs
 
 	result, err := h.projectService.GetUserProjectAccess(ctx, req.GetWorkspaceId(), payload.UserID, req.GetTargetUserId())
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "%v", err)
+		return nil, toStatusError(err)
 	}
 
 	var pbProjects []*pb.MemberProjectAccess
@@ -180,7 +182,7 @@ func (h *ProjectHandler) SetUserProjectAccess(ctx context.Context, req *pb.SetUs
 
 	updatedProjects, err := h.projectService.SetUserProjectAccess(ctx, req.GetWorkspaceId(), payload.UserID, req.GetTargetUserId(), assignments)
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "%v", err)
+		return nil, toStatusError(err)
 	}
 
 	var pbProjects []*pb.MemberProjectAccess
@@ -209,7 +211,7 @@ func (h *ProjectHandler) GetProjectMembers(ctx context.Context, req *pb.GetProje
 
 	res, err := h.projectService.GetProjectMembers(ctx, req.GetWorkspaceId(), req.GetProjectId(), payload.UserID)
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "%v", err)
+		return nil, toStatusError(err)
 	}
 
 	var pbMembers []*pb.ProjectMemberDetail
@@ -250,7 +252,7 @@ func (h *ProjectHandler) SetProjectMembers(ctx context.Context, req *pb.SetProje
 
 	members, err := h.projectService.SetProjectMembers(ctx, req.GetWorkspaceId(), req.GetProjectId(), payload.UserID, assignments)
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "%v", err)
+		return nil, toStatusError(err)
 	}
 
 	var pbMembers []*pb.ProjectMemberDetail
@@ -280,7 +282,7 @@ func (h *ProjectHandler) PullEnvironments(ctx context.Context, req *pb.PullEnvir
 
 	envs, err := h.projectService.PullEnvironments(ctx, req.GetProjectId(), payload.UserID)
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "%v", err)
+		return nil, toStatusError(err)
 	}
 
 	var pbEnvs []*pb.Environment
@@ -306,14 +308,16 @@ func (h *ProjectHandler) UpsertEnvironment(ctx context.Context, req *pb.UpsertEn
 
 	saved, err := h.projectService.UpsertEnvironment(ctx, req.GetProjectId(), payload.UserID, domEnv)
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "%v", err)
+		return nil, toStatusError(err)
 	}
 
 	if h.eventBus != nil {
+		wsID, _ := h.projectService.GetProjectWorkspaceID(ctx, req.GetProjectId(), payload.UserID)
 		envJSON, _ := json.Marshal(saved)
-		_ = h.eventBus.PublishWorkspaceEvent(ctx, "", &pb.WorkspaceEvent{
+		_ = h.eventBus.PublishWorkspaceEvent(ctx, wsID, &pb.WorkspaceEvent{
 			EventId:     saved.ID,
 			Type:        pb.EventType_EVENT_TYPE_ENVIRONMENT_UPSERTED,
+			WorkspaceId: wsID,
 			UserId:      payload.UserID,
 			PayloadJson: string(envJSON),
 			Timestamp:   time.Now().UTC().Unix(),
@@ -333,17 +337,19 @@ func (h *ProjectHandler) DeleteEnvironment(ctx context.Context, req *pb.DeleteEn
 
 	err := h.projectService.DeleteEnvironment(ctx, req.GetProjectId(), req.GetEnvironmentId(), payload.UserID)
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "%v", err)
+		return nil, toStatusError(err)
 	}
 
 	if h.eventBus != nil {
+		wsID, _ := h.projectService.GetProjectWorkspaceID(ctx, req.GetProjectId(), payload.UserID)
 		delPayload, _ := json.Marshal(map[string]string{
 			"project_id":     req.GetProjectId(),
 			"environment_id": req.GetEnvironmentId(),
 		})
-		_ = h.eventBus.PublishWorkspaceEvent(ctx, "", &pb.WorkspaceEvent{
+		_ = h.eventBus.PublishWorkspaceEvent(ctx, wsID, &pb.WorkspaceEvent{
 			EventId:     req.GetEnvironmentId(),
 			Type:        pb.EventType_EVENT_TYPE_ENVIRONMENT_DELETED,
+			WorkspaceId: wsID,
 			UserId:      payload.UserID,
 			PayloadJson: string(delPayload),
 			Timestamp:   time.Now().UTC().Unix(),
@@ -370,14 +376,16 @@ func (h *ProjectHandler) SyncEnvironments(ctx context.Context, req *pb.SyncEnvir
 
 	res, err := h.projectService.SyncEnvironments(ctx, req.GetProjectId(), payload.UserID, domEnvs)
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "%v", err)
+		return nil, toStatusError(err)
 	}
 
 	if h.eventBus != nil {
+		wsID, _ := h.projectService.GetProjectWorkspaceID(ctx, req.GetProjectId(), payload.UserID)
 		envJSON, _ := json.Marshal(res)
-		_ = h.eventBus.PublishWorkspaceEvent(ctx, "", &pb.WorkspaceEvent{
+		_ = h.eventBus.PublishWorkspaceEvent(ctx, wsID, &pb.WorkspaceEvent{
 			EventId:     req.GetProjectId(),
 			Type:        pb.EventType_EVENT_TYPE_ENVIRONMENT_UPSERTED,
+			WorkspaceId: wsID,
 			UserId:      payload.UserID,
 			PayloadJson: string(envJSON),
 			Timestamp:   time.Now().UTC().Unix(),
@@ -402,7 +410,7 @@ func (h *ProjectHandler) PullFolders(ctx context.Context, req *pb.PullFoldersReq
 
 	folders, err := h.projectService.PullFolders(ctx, req.GetProjectId(), payload.UserID)
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "%v", err)
+		return nil, toStatusError(err)
 	}
 
 	var pbFolders []*pb.Folder
@@ -428,7 +436,7 @@ func (h *ProjectHandler) UpsertFolder(ctx context.Context, req *pb.UpsertFolderR
 
 	saved, err := h.projectService.UpsertFolder(ctx, req.GetProjectId(), payload.UserID, domFolder)
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "%v", err)
+		return nil, toStatusError(err)
 	}
 
 	return &pb.UpsertFolderResponse{
@@ -444,7 +452,7 @@ func (h *ProjectHandler) DeleteFolder(ctx context.Context, req *pb.DeleteFolderR
 
 	err := h.projectService.DeleteFolder(ctx, req.GetProjectId(), req.GetFolderId(), payload.UserID)
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "%v", err)
+		return nil, toStatusError(err)
 	}
 
 	return &pb.DeleteFolderResponse{
@@ -467,7 +475,7 @@ func (h *ProjectHandler) SyncFolders(ctx context.Context, req *pb.SyncFoldersReq
 
 	res, err := h.projectService.SyncFolders(ctx, req.GetProjectId(), payload.UserID, domFolders)
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "%v", err)
+		return nil, toStatusError(err)
 	}
 
 	var pbFolders []*pb.Folder
@@ -488,7 +496,7 @@ func (h *ProjectHandler) PullRequests(ctx context.Context, req *pb.PullRequestsR
 
 	reqs, err := h.projectService.PullRequests(ctx, req.GetProjectId(), payload.UserID)
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "%v", err)
+		return nil, toStatusError(err)
 	}
 
 	var pbReqs []*pb.Request
@@ -514,7 +522,7 @@ func (h *ProjectHandler) UpsertRequest(ctx context.Context, req *pb.UpsertReques
 
 	saved, err := h.projectService.UpsertRequest(ctx, req.GetProjectId(), payload.UserID, domReq)
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "%v", err)
+		return nil, toStatusError(err)
 	}
 
 	return &pb.UpsertRequestResponse{
@@ -530,7 +538,7 @@ func (h *ProjectHandler) DeleteRequest(ctx context.Context, req *pb.DeleteReques
 
 	err := h.projectService.DeleteRequest(ctx, req.GetProjectId(), req.GetRequestId(), payload.UserID)
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "%v", err)
+		return nil, toStatusError(err)
 	}
 
 	return &pb.DeleteRequestResponse{
@@ -553,7 +561,7 @@ func (h *ProjectHandler) SyncRequests(ctx context.Context, req *pb.SyncRequestsR
 
 	res, err := h.projectService.SyncRequests(ctx, req.GetProjectId(), payload.UserID, domReqs)
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "%v", err)
+		return nil, toStatusError(err)
 	}
 
 	var pbReqs []*pb.Request

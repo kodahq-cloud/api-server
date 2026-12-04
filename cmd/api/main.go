@@ -26,14 +26,16 @@ type Application struct {
 	GRPCServer       *grpcadapter.Server
 	Config           *config.Config
 	WorkspaceService ports.WorkspaceService
+	ActivityService  ports.ActivityService
 }
 
-func NewApplication(router *chi.Mux, grpcServer *grpcadapter.Server, cfg *config.Config, workspaceService ports.WorkspaceService) *Application {
+func NewApplication(router *chi.Mux, grpcServer *grpcadapter.Server, cfg *config.Config, workspaceService ports.WorkspaceService, activityService ports.ActivityService) *Application {
 	return &Application{
 		Router:           router,
 		GRPCServer:       grpcServer,
 		Config:           cfg,
 		WorkspaceService: workspaceService,
+		ActivityService:  activityService,
 	}
 }
 
@@ -77,6 +79,8 @@ func main() {
 	cleanerCtx, cleanerCancel := context.WithCancel(context.Background())
 	defer cleanerCancel()
 	service.StartWorkspaceCleaner(cleanerCtx, app.WorkspaceService)
+	// Purge activity history beyond the retention window (7 days Free, 60 days Pro)
+	service.StartActivityCleaner(cleanerCtx, app.ActivityService)
 
 	// 5. Configure HTTP Server (RESTful API & Webhooks)
 	httpSrv := &http.Server{

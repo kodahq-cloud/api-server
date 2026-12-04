@@ -105,7 +105,7 @@ func TestInvoiceService_CreateAndPayInvoice(t *testing.T) {
 	wsRepo := newMockWorkspaceRepository()
 	invRepo := newMockInvoiceRepository()
 
-	svc := service.NewInvoiceService(invRepo, wsRepo, userRepo)
+	svc := service.NewInvoiceService(invRepo, wsRepo, userRepo, nil)
 
 	// Setup owner user
 	owner := &domain.User{ID: "usr-owner", Email: "owner@test.com", EmailVerified: true}
@@ -237,7 +237,7 @@ func TestInvoiceService_ValidationErrors(t *testing.T) {
 	wsRepo := newMockWorkspaceRepository()
 	invRepo := newMockInvoiceRepository()
 
-	svc := service.NewInvoiceService(invRepo, wsRepo, userRepo)
+	svc := service.NewInvoiceService(invRepo, wsRepo, userRepo, nil)
 
 	// Test unauthenticated or invalid input
 	_, err := svc.CreateInvoice(ctx, "", "usr-1", ports.CreateInvoiceRequest{})
@@ -267,7 +267,7 @@ func TestInvoiceService_GetPlans(t *testing.T) {
 	wsRepo := newMockWorkspaceRepository()
 	invRepo := newMockInvoiceRepository()
 
-	svc := service.NewInvoiceService(invRepo, wsRepo, userRepo)
+	svc := service.NewInvoiceService(invRepo, wsRepo, userRepo, nil)
 
 	plans, err := svc.GetPlans(ctx)
 	if err != nil {
@@ -307,7 +307,7 @@ func TestInvoiceService_PayInvoiceByCallback(t *testing.T) {
 	wsRepo := newMockWorkspaceRepository()
 	invRepo := newMockInvoiceRepository()
 
-	svc := service.NewInvoiceService(invRepo, wsRepo, userRepo)
+	svc := service.NewInvoiceService(invRepo, wsRepo, userRepo, nil)
 
 	now := time.Now().UTC()
 	ws := &domain.Workspace{

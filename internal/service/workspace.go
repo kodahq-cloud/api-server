@@ -197,6 +197,10 @@ func (s *workspaceService) UpdateWorkspace(ctx context.Context, workspaceID, use
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to get workspace", err)
 	}
 
+	if err := ws.EnsureWritable(); err != nil {
+		return nil, err
+	}
+
 	ws.Name = name
 	ws.UpdatedAt = time.Now().UTC()
 
@@ -1004,6 +1008,17 @@ func (s *workspaceService) ResendInvitation(ctx context.Context, workspaceID, cu
 
 	if currentMember.Role != domain.WorkspaceRoleOwner && currentMember.Role != domain.WorkspaceRoleAdmin {
 		return 0, utils.NewAppError(http.StatusForbidden, "only owner or admin can resend invitations", domain.ErrUnauthorized)
+	}
+
+	ws, err := s.workspaceRepo.GetWorkspaceByID(ctx, workspaceID)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return 0, domain.ErrWorkspaceNotFound
+		}
+		return 0, utils.NewAppError(http.StatusInternalServerError, "failed to get workspace", err)
+	}
+	if err := ws.EnsureWritable(); err != nil {
+		return 0, err
 	}
 
 	targetMember, err := s.workspaceRepo.GetWorkspaceUser(ctx, workspaceID, targetUserID)

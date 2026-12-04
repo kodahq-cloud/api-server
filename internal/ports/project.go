@@ -46,6 +46,7 @@ type ProjectService interface {
 	SetUserProjectAccess(ctx context.Context, workspaceID, currentUserID, targetUserID string, assignments []domain.ProjectAccessAssignment) ([]*domain.MemberProjectAccess, error)
 	GetProjectMembers(ctx context.Context, workspaceID, projectID, currentUserID string) (*domain.ProjectMembersResult, error)
 	SetProjectMembers(ctx context.Context, workspaceID, projectID, currentUserID string, assignments []domain.ProjectMemberAssignment) ([]*domain.ProjectMemberDetail, error)
+	GetProjectWorkspaceID(ctx context.Context, projectID, userID string) (string, error)
 	PullEnvironments(ctx context.Context, projectID, userID string) ([]*domain.Environment, error)
 	UpsertEnvironment(ctx context.Context, projectID, userID string, env *domain.Environment) (*domain.Environment, error)
 	DeleteEnvironment(ctx context.Context, projectID, envID, userID string) error

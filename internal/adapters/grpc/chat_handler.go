@@ -82,7 +82,7 @@ func (h *ChatHandler) SendMessage(ctx context.Context, req *pb.SendMessageReques
 		if errors.Is(err, domain.ErrInvalidInput) {
 			return nil, status.Errorf(codes.InvalidArgument, "invalid input")
 		}
-		return nil, status.Errorf(codes.Internal, "%v", err)
+		return nil, toStatusError(err)
 	}
 
 	return &pb.SendMessageResponse{

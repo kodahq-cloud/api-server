@@ -175,6 +175,10 @@ func (d *dummyProjectService) DeleteProject(ctx context.Context, projectID, user
 	return nil
 }
 
+func (d *dummyProjectService) GetProjectWorkspaceID(ctx context.Context, projectID, userID string) (string, error) {
+	return "", nil
+}
+
 func (d *dummyProjectService) GetUserProjectAccess(ctx context.Context, workspaceID, currentUserID, targetUserID string) (*domain.UserProjectAccessResult, error) {
 	return &domain.UserProjectAccessResult{}, nil
 }

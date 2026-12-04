@@ -92,8 +92,19 @@ func (s *chatService) SendMessage(
 		return nil, domain.ErrInvalidInput
 	}
 
-	_, err := s.verifyProjectAccess(ctx, projectID, userID)
+	project, err := s.verifyProjectAccess(ctx, projectID, userID)
 	if err != nil {
+		return nil, err
+	}
+
+	ws, err := s.workspaceRepo.GetWorkspaceByID(ctx, project.WorkspaceID)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil, domain.ErrWorkspaceNotFound
+		}
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to get workspace", err)
+	}
+	if err := ws.EnsureWritable(); err != nil {
 		return nil, err
 	}
 

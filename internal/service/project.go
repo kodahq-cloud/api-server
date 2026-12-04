@@ -96,6 +96,10 @@ func (s *projectService) CreateProject(ctx context.Context, workspaceID, userID,
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to get workspace", err)
 	}
 
+	if err := ws.EnsureWritable(); err != nil {
+		return nil, err
+	}
+
 	if ws.Status == domain.WorkspaceStatusInactive || ws.Status == domain.WorkspaceStatusExpired {
 		return nil, utils.NewAppError(http.StatusForbidden, "workspace is inactive or expired; project creation is disabled", domain.ErrForbidden)
 	}
@@ -158,6 +162,10 @@ func (s *projectService) UpdateProject(ctx context.Context, projectID, userID, n
 			return nil, domain.ErrWorkspaceNotFound
 		}
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to get workspace", err)
+	}
+
+	if err := ws.EnsureWritable(); err != nil {
+		return nil, err
 	}
 
 	if ws.Status == domain.WorkspaceStatusInactive || ws.Status == domain.WorkspaceStatusExpired {
@@ -224,6 +232,10 @@ func (s *projectService) DeleteProject(ctx context.Context, projectID, userID st
 			return domain.ErrWorkspaceNotFound
 		}
 		return utils.NewAppError(http.StatusInternalServerError, "failed to get workspace", err)
+	}
+
+	if err := ws.EnsureWritable(); err != nil {
+		return err
 	}
 
 	if ws.Status == domain.WorkspaceStatusInactive || ws.Status == domain.WorkspaceStatusExpired {
@@ -385,6 +397,10 @@ func (s *projectService) SetUserProjectAccess(
 
 	if currentMember.Role != domain.WorkspaceRoleOwner && currentMember.Role != domain.WorkspaceRoleAdmin {
 		return nil, utils.NewAppError(http.StatusForbidden, "only workspace owners and admins can manage project access", domain.ErrUnauthorized)
+	}
+
+	if err := s.ensureWorkspaceWritable(ctx, workspaceID); err != nil {
+		return nil, err
 	}
 
 	// 2. Verify target user workspace membership & role
@@ -590,6 +606,10 @@ func (s *projectService) SetProjectMembers(ctx context.Context, workspaceID, pro
 		return nil, utils.NewAppError(http.StatusForbidden, "only workspace owners or project admins can manage project members", domain.ErrUnauthorized)
 	}
 
+	if err := s.ensureWorkspaceWritable(ctx, workspaceID); err != nil {
+		return nil, err
+	}
+
 	if currentMember.Role == domain.WorkspaceRoleAdmin {
 		pu, err := s.projectRepo.GetProjectUser(ctx, projectID, currentUserID)
 		if err != nil || pu == nil || pu.Role != domain.ProjectRoleAdmin {
@@ -672,6 +692,44 @@ func (s *projectService) verifyProjectAccess(ctx context.Context, projectID, use
 	return project, nil
 }
 
+// verifyProjectWritable verifies project access and rejects the call when the workspace is expired (read-only).
+func (s *projectService) verifyProjectWritable(ctx context.Context, projectID, userID string) (*domain.Project, error) {
+	project, err := s.verifyProjectAccess(ctx, projectID, userID)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.ensureWorkspaceWritable(ctx, project.WorkspaceID); err != nil {
+		return nil, err
+	}
+	return project, nil
+}
+
+// ensureWorkspaceWritable returns domain.ErrWorkspaceExpired when the workspace subscription has expired.
+func (s *projectService) ensureWorkspaceWritable(ctx context.Context, workspaceID string) error {
+	ws, err := s.workspaceRepo.GetWorkspaceByID(ctx, workspaceID)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return domain.ErrWorkspaceNotFound
+		}
+		return utils.NewAppError(http.StatusInternalServerError, "failed to get workspace", err)
+	}
+	return ws.EnsureWritable()
+}
+
+// GetProjectWorkspaceID returns the workspace ID of a project the user can access.
+func (s *projectService) GetProjectWorkspaceID(ctx context.Context, projectID, userID string) (string, error) {
+	projectID = strings.TrimSpace(projectID)
+	userID = strings.TrimSpace(userID)
+	if projectID == "" || userID == "" {
+		return "", domain.ErrInvalidInput
+	}
+	project, err := s.verifyProjectAccess(ctx, projectID, userID)
+	if err != nil {
+		return "", err
+	}
+	return project.WorkspaceID, nil
+}
+
 func (s *projectService) PullEnvironments(ctx context.Context, projectID, userID string) ([]*domain.Environment, error) {
 	projectID = strings.TrimSpace(projectID)
 	userID = strings.TrimSpace(userID)
@@ -701,7 +759,7 @@ func (s *projectService) UpsertEnvironment(ctx context.Context, projectID, userI
 		return nil, domain.ErrInvalidInput
 	}
 
-	if _, err := s.verifyProjectAccess(ctx, projectID, userID); err != nil {
+	if _, err := s.verifyProjectWritable(ctx, projectID, userID); err != nil {
 		return nil, err
 	}
 
@@ -748,7 +806,7 @@ func (s *projectService) DeleteEnvironment(ctx context.Context, projectID, envID
 		return domain.ErrInvalidInput
 	}
 
-	if _, err := s.verifyProjectAccess(ctx, projectID, userID); err != nil {
+	if _, err := s.verifyProjectWritable(ctx, projectID, userID); err != nil {
 		return err
 	}
 
@@ -774,7 +832,7 @@ func (s *projectService) SyncEnvironments(ctx context.Context, projectID, userID
 		return nil, domain.ErrInvalidInput
 	}
 
-	if _, err := s.verifyProjectAccess(ctx, projectID, userID); err != nil {
+	if _, err := s.verifyProjectWritable(ctx, projectID, userID); err != nil {
 		return nil, err
 	}
 
@@ -836,7 +894,7 @@ func (s *projectService) UpsertFolder(ctx context.Context, projectID, userID str
 		return nil, domain.ErrInvalidInput
 	}
 
-	if _, err := s.verifyProjectAccess(ctx, projectID, userID); err != nil {
+	if _, err := s.verifyProjectWritable(ctx, projectID, userID); err != nil {
 		return nil, err
 	}
 
@@ -877,7 +935,7 @@ func (s *projectService) DeleteFolder(ctx context.Context, projectID, folderID, 
 		return domain.ErrInvalidInput
 	}
 
-	if _, err := s.verifyProjectAccess(ctx, projectID, userID); err != nil {
+	if _, err := s.verifyProjectWritable(ctx, projectID, userID); err != nil {
 		return err
 	}
 
@@ -898,7 +956,7 @@ func (s *projectService) SyncFolders(ctx context.Context, projectID, userID stri
 		return nil, domain.ErrInvalidInput
 	}
 
-	if _, err := s.verifyProjectAccess(ctx, projectID, userID); err != nil {
+	if _, err := s.verifyProjectWritable(ctx, projectID, userID); err != nil {
 		return nil, err
 	}
 
@@ -961,7 +1019,7 @@ func (s *projectService) UpsertRequest(ctx context.Context, projectID, userID st
 		return nil, domain.ErrInvalidInput
 	}
 
-	if _, err := s.verifyProjectAccess(ctx, projectID, userID); err != nil {
+	if _, err := s.verifyProjectWritable(ctx, projectID, userID); err != nil {
 		return nil, err
 	}
 
@@ -1008,7 +1066,7 @@ func (s *projectService) DeleteRequest(ctx context.Context, projectID, requestID
 		return domain.ErrInvalidInput
 	}
 
-	if _, err := s.verifyProjectAccess(ctx, projectID, userID); err != nil {
+	if _, err := s.verifyProjectWritable(ctx, projectID, userID); err != nil {
 		return err
 	}
 
@@ -1029,7 +1087,7 @@ func (s *projectService) SyncRequests(ctx context.Context, projectID, userID str
 		return nil, domain.ErrInvalidInput
 	}
 
-	if _, err := s.verifyProjectAccess(ctx, projectID, userID); err != nil {
+	if _, err := s.verifyProjectWritable(ctx, projectID, userID); err != nil {
 		return nil, err
 	}
 
