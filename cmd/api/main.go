@@ -38,13 +38,20 @@ func NewApplication(
 	workspaceService ports.WorkspaceService,
 	projectService ports.ProjectService,
 	activityService ports.ActivityService,
+	readCache service.ProjectReadCache,
 	writeBehindBuffer *service.WriteBehindBuffer,
 ) *Application {
 	if s, ok := projectService.(interface{ SetWriteBehind(service.WriteBehindQueue) }); ok && writeBehindBuffer != nil {
 		s.SetWriteBehind(writeBehindBuffer)
 	}
+	if s, ok := projectService.(interface{ SetReadCache(service.ProjectReadCache) }); ok && readCache != nil {
+		s.SetReadCache(readCache)
+	}
 	if s, ok := activityService.(interface{ SetWriteBehind(service.WriteBehindQueue) }); ok && writeBehindBuffer != nil {
 		s.SetWriteBehind(writeBehindBuffer)
+	}
+	if writeBehindBuffer != nil && readCache != nil {
+		writeBehindBuffer.SetReadCache(readCache)
 	}
 	return &Application{
 		Router:            router,

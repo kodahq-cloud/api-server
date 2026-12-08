@@ -19,13 +19,23 @@ type redisStore struct {
 // NewRedisClient initializes and returns a go-redis Client instance
 func NewRedisClient(cfg *config.Config) *redis.Client {
 	addr := fmt.Sprintf("%s:%s", cfg.RedisHost, cfg.RedisPort)
+	poolSize := cfg.RedisPoolSize
+	if poolSize <= 0 {
+		poolSize = 100
+	}
+	minIdle := cfg.RedisMinIdleConns
+	if minIdle <= 0 {
+		minIdle = 20
+	}
 	client := redis.NewClient(&redis.Options{
-		Addr:     addr,
-		Password: cfg.RedisPassword,
-		DB:       cfg.RedisDB,
+		Addr:         addr,
+		Password:     cfg.RedisPassword,
+		DB:           cfg.RedisDB,
+		PoolSize:     poolSize,
+		MinIdleConns: minIdle,
 	})
 
-	log.Info().Str("addr", addr).Msg("Redis client initialized")
+	log.Info().Str("addr", addr).Int("pool_size", poolSize).Int("min_idle", minIdle).Msg("Redis client initialized")
 	return client
 }
 

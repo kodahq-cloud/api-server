@@ -42,6 +42,8 @@ type Config struct {
 	RedisPort            string        `mapstructure:"REDIS_PORT"`
 	RedisPassword        string        `mapstructure:"REDIS_PASSWORD"`
 	RedisDB              int           `mapstructure:"REDIS_DB"`
+	RedisPoolSize        int           `mapstructure:"REDIS_POOL_SIZE"`
+	RedisMinIdleConns    int           `mapstructure:"REDIS_MIN_IDLE_CONNS"`
 	FreeWorkspaceSeats   int           `mapstructure:"FREE_WORKSPACE_SEATS"`
 	MaxUserSessions      int           `mapstructure:"MAX_USER_SESSIONS"`
 	GRPCPort             string        `mapstructure:"GRPC_PORT"`
@@ -77,8 +79,8 @@ func LoadConfig(path string) (*Config, error) {
 	viper.SetDefault("DB_PASSWORD", "postgres")
 	viper.SetDefault("DB_NAME", "koda_api")
 	viper.SetDefault("DB_SSLMODE", "disable")
-	viper.SetDefault("DB_MAX_OPEN_CONNS", 25)
-	viper.SetDefault("DB_MAX_IDLE_CONNS", 25)
+	viper.SetDefault("DB_MAX_OPEN_CONNS", 100)
+	viper.SetDefault("DB_MAX_IDLE_CONNS", 50)
 	viper.SetDefault("DB_CONN_MAX_LIFETIME", "15m")
 	viper.SetDefault("DB_CONN_MAX_IDLE_TIME", "5m")
 	viper.SetDefault("TOKEN_SYMMETRIC_KEY", "12345678901234567890123456789012") // Must be 32 chars for PASETO v2
@@ -98,6 +100,8 @@ func LoadConfig(path string) (*Config, error) {
 	viper.SetDefault("REDIS_PORT", "6379")
 	viper.SetDefault("REDIS_PASSWORD", "")
 	viper.SetDefault("REDIS_DB", 0)
+	viper.SetDefault("REDIS_POOL_SIZE", 100)
+	viper.SetDefault("REDIS_MIN_IDLE_CONNS", 20)
 	viper.SetDefault("OTP_EXPIRATION", "10m")
 	viper.SetDefault("OTP_COOLDOWN", "3m")
 	viper.SetDefault("MAX_LOGIN_ATTEMPTS", 3)

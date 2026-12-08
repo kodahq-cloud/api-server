@@ -19,6 +19,7 @@ type projectService struct {
 	projectRepo   ports.ProjectRepository
 	workspaceRepo ports.WorkspaceRepository
 	writeBehind   WriteBehindQueue
+	readCache     ProjectReadCache
 }
 
 func NewProjectService(projectRepo ports.ProjectRepository, workspaceRepo ports.WorkspaceRepository) ports.ProjectService {
@@ -31,6 +32,11 @@ func NewProjectService(projectRepo ports.ProjectRepository, workspaceRepo ports.
 // SetWriteBehind attaches a Redis write-behind queue for batching upserts.
 func (s *projectService) SetWriteBehind(wb WriteBehindQueue) {
 	s.writeBehind = wb
+}
+
+// SetReadCache attaches a Redis read cache for Pull* queries.
+func (s *projectService) SetReadCache(rc ProjectReadCache) {
+	s.readCache = rc
 }
 
 // IsWriteBehindEnabled reports whether upserts are buffered via Redis write-behind.
@@ -753,10 +759,19 @@ func (s *projectService) PullEnvironments(ctx context.Context, projectID, userID
 		return nil, err
 	}
 
+	if s.readCache != nil {
+		if cached, ok := s.readCache.GetEnvironments(ctx, projectID); ok {
+			return cached, nil
+		}
+	}
+
 	envs, err := s.projectRepo.GetEnvironmentsByProject(ctx, projectID)
 	if err != nil {
 		log.Error().Err(err).Str("project_id", projectID).Msg("Failed to pull environments")
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to retrieve environments", err)
+	}
+	if s.readCache != nil {
+		s.readCache.SetEnvironments(ctx, projectID, envs)
 	}
 
 	return envs, nil
@@ -851,6 +866,9 @@ func (s *projectService) DeleteEnvironment(ctx context.Context, projectID, envID
 		log.Error().Err(err).Str("project_id", projectID).Str("env_id", envID).Msg("Failed to delete environment")
 		return utils.NewAppError(http.StatusInternalServerError, "failed to delete environment", err)
 	}
+	if s.readCache != nil {
+		s.readCache.InvalidateProject(ctx, projectID)
+	}
 
 	log.Info().Str("project_id", projectID).Str("env_id", envID).Msg("Environment deleted successfully")
 	return nil
@@ -923,10 +941,19 @@ func (s *projectService) PullFolders(ctx context.Context, projectID, userID stri
 		return nil, err
 	}
 
+	if s.readCache != nil {
+		if cached, ok := s.readCache.GetFolders(ctx, projectID); ok {
+			return cached, nil
+		}
+	}
+
 	folders, err := s.projectRepo.GetFoldersByProject(ctx, projectID)
 	if err != nil {
 		log.Error().Err(err).Str("project_id", projectID).Msg("Failed to get folders for project")
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to get folders", err)
+	}
+	if s.readCache != nil {
+		s.readCache.SetFolders(ctx, projectID, folders)
 	}
 
 	return folders, nil
@@ -1007,6 +1034,9 @@ func (s *projectService) DeleteFolder(ctx context.Context, projectID, folderID, 
 		log.Error().Err(err).Str("project_id", projectID).Str("folder_id", folderID).Msg("Failed to delete folder")
 		return utils.NewAppError(http.StatusInternalServerError, "failed to delete folder", err)
 	}
+	if s.readCache != nil {
+		s.readCache.InvalidateProject(ctx, projectID)
+	}
 
 	log.Info().Str("project_id", projectID).Str("folder_id", folderID).Msg("Folder deleted successfully")
 	return nil
@@ -1078,10 +1108,19 @@ func (s *projectService) PullRequests(ctx context.Context, projectID, userID str
 		return nil, err
 	}
 
+	if s.readCache != nil {
+		if cached, ok := s.readCache.GetRequests(ctx, projectID); ok {
+			return cached, nil
+		}
+	}
+
 	reqs, err := s.projectRepo.GetRequestsByProject(ctx, projectID)
 	if err != nil {
 		log.Error().Err(err).Str("project_id", projectID).Msg("Failed to get requests for project")
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to get requests", err)
+	}
+	if s.readCache != nil {
+		s.readCache.SetRequests(ctx, projectID, reqs)
 	}
 
 	return reqs, nil
@@ -1167,6 +1206,9 @@ func (s *projectService) DeleteRequest(ctx context.Context, projectID, requestID
 	if err := s.projectRepo.DeleteRequest(ctx, requestID); err != nil {
 		log.Error().Err(err).Str("project_id", projectID).Str("request_id", requestID).Msg("Failed to delete request")
 		return utils.NewAppError(http.StatusInternalServerError, "failed to delete request", err)
+	}
+	if s.readCache != nil {
+		s.readCache.InvalidateProject(ctx, projectID)
 	}
 
 	log.Info().Str("project_id", projectID).Str("request_id", requestID).Msg("Request deleted successfully")

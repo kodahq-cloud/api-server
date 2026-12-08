@@ -56,6 +56,7 @@ type WriteBehindBuffer struct {
 	projectRepo  ports.ProjectRepository
 	activityRepo ports.ActivityRepository
 	eventBus     ports.EventBus
+	readCache    ProjectReadCache
 
 	flushInterval time.Duration
 	maxBatchSize  int
@@ -66,6 +67,11 @@ type WriteBehindBuffer struct {
 	doneCh    chan struct{}
 	startOnce sync.Once
 	stopOnce  sync.Once
+}
+
+// SetReadCache attaches a ProjectReadCache to invalidate after flushing a project's batch.
+func (w *WriteBehindBuffer) SetReadCache(rc ProjectReadCache) {
+	w.readCache = rc
 }
 
 // NewWriteBehindBuffer creates a Redis-backed write-behind buffer for batching database writes.
@@ -346,41 +352,87 @@ func (w *WriteBehindBuffer) flushBatch(ctx context.Context, rawItems []string) e
 		}
 	}
 
-	for _, projectID := range projectOrder {
-		batch := byProject[projectID]
-
-		// 1. Environments
-		if len(batch.envs) > 0 && w.projectRepo != nil {
-			if err := w.projectRepo.SyncEnvironments(ctx, projectID, batch.envs); err != nil {
-				return fmt.Errorf("write-behind SyncEnvironments failed for project %s: %w", projectID, err)
-			}
-			w.publishEnvEvent(ctx, projectID, batch)
-		}
-
-		// 2. Folders (must run before Requests so validFolderIDs resolves newly created folders)
-		if len(batch.folders) > 0 && w.projectRepo != nil {
-			if err := w.projectRepo.SyncFolders(ctx, projectID, batch.folders); err != nil {
-				return fmt.Errorf("write-behind SyncFolders failed for project %s: %w", projectID, err)
+	const maxConcurrentProjects = 8
+	if len(projectOrder) <= 1 {
+		for _, projectID := range projectOrder {
+			if err := w.flushProjectBatch(ctx, projectID, byProject[projectID]); err != nil {
+				return err
 			}
 		}
+	} else {
+		sem := make(chan struct{}, maxConcurrentProjects)
+		var wg sync.WaitGroup
+		var errMu sync.Mutex
+		var firstErr error
 
-		// 3. Requests
-		if len(batch.requests) > 0 && w.projectRepo != nil {
-			if err := w.projectRepo.SyncRequests(ctx, projectID, batch.requests); err != nil {
-				return fmt.Errorf("write-behind SyncRequests failed for project %s: %w", projectID, err)
-			}
+		for _, projectID := range projectOrder {
+			pid := projectID
+			batch := byProject[pid]
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				sem <- struct{}{}
+				defer func() { <-sem }()
+
+				if err := w.flushProjectBatch(ctx, pid, batch); err != nil {
+					errMu.Lock()
+					if firstErr == nil {
+						firstErr = err
+					}
+					errMu.Unlock()
+				}
+			}()
 		}
-
-		// 4. Activity History
-		if len(batch.activities) > 0 && w.activityRepo != nil {
-			if err := w.activityRepo.InsertProjectActivities(ctx, batch.activities); err != nil {
-				return fmt.Errorf("write-behind InsertProjectActivities failed for project %s: %w", projectID, err)
-			}
-			w.publishActivityEvent(ctx, projectID, batch)
+		wg.Wait()
+		if firstErr != nil {
+			return firstErr
 		}
 	}
 
 	log.Info().Int("items", len(rawItems)).Int("projects", len(projectOrder)).Msg("Flushed write-behind batch to PostgreSQL")
+	return nil
+}
+
+func (w *WriteBehindBuffer) flushProjectBatch(ctx context.Context, projectID string, batch *projectBatch) error {
+	mutatedCollection := false
+
+	// 1. Environments
+	if len(batch.envs) > 0 && w.projectRepo != nil {
+		if err := w.projectRepo.SyncEnvironments(ctx, projectID, batch.envs); err != nil {
+			return fmt.Errorf("write-behind SyncEnvironments failed for project %s: %w", projectID, err)
+		}
+		mutatedCollection = true
+		w.publishEnvEvent(ctx, projectID, batch)
+	}
+
+	// 2. Folders (must run before Requests so validFolderIDs resolves newly created folders)
+	if len(batch.folders) > 0 && w.projectRepo != nil {
+		if err := w.projectRepo.SyncFolders(ctx, projectID, batch.folders); err != nil {
+			return fmt.Errorf("write-behind SyncFolders failed for project %s: %w", projectID, err)
+		}
+		mutatedCollection = true
+	}
+
+	// 3. Requests
+	if len(batch.requests) > 0 && w.projectRepo != nil {
+		if err := w.projectRepo.SyncRequests(ctx, projectID, batch.requests); err != nil {
+			return fmt.Errorf("write-behind SyncRequests failed for project %s: %w", projectID, err)
+		}
+		mutatedCollection = true
+	}
+
+	if mutatedCollection && w.readCache != nil {
+		w.readCache.InvalidateProject(ctx, projectID)
+	}
+
+	// 4. Activity History
+	if len(batch.activities) > 0 && w.activityRepo != nil {
+		if err := w.activityRepo.InsertProjectActivities(ctx, batch.activities); err != nil {
+			return fmt.Errorf("write-behind InsertProjectActivities failed for project %s: %w", projectID, err)
+		}
+		w.publishActivityEvent(ctx, projectID, batch)
+	}
+
 	return nil
 }
 

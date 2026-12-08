@@ -281,6 +281,18 @@ func (h *ProjectHandler) SetProjectMembers(ctx context.Context, req *pb.SetProje
 	}, nil
 }
 
+func parseLastSync(raw string) (time.Time, bool) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return time.Time{}, false
+	}
+	t, err := time.Parse(time.RFC3339, raw)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return t.UTC(), true
+}
+
 func (h *ProjectHandler) PullEnvironments(ctx context.Context, req *pb.PullEnvironmentsRequest) (*pb.PullEnvironmentsResponse, error) {
 	payload, ok := domain.GetAuthPayload(ctx)
 	if !ok || payload == nil || payload.UserID == "" {
@@ -292,8 +304,12 @@ func (h *ProjectHandler) PullEnvironments(ctx context.Context, req *pb.PullEnvir
 		return nil, toStatusError(err)
 	}
 
+	lastSync, hasLastSync := parseLastSync(req.GetLastSync())
 	var pbEnvs []*pb.Environment
 	for _, e := range envs {
+		if hasLastSync && !e.UpdatedAt.IsZero() && !e.UpdatedAt.After(lastSync) {
+			continue
+		}
 		pbEnvs = append(pbEnvs, domainEnvironmentToPB(e))
 	}
 
@@ -420,8 +436,12 @@ func (h *ProjectHandler) PullFolders(ctx context.Context, req *pb.PullFoldersReq
 		return nil, toStatusError(err)
 	}
 
+	lastSync, hasLastSync := parseLastSync(req.GetLastSync())
 	var pbFolders []*pb.Folder
 	for _, f := range folders {
+		if hasLastSync && !f.UpdatedAt.IsZero() && !f.UpdatedAt.After(lastSync) {
+			continue
+		}
 		pbFolders = append(pbFolders, domainFolderToPB(f))
 	}
 
@@ -506,8 +526,12 @@ func (h *ProjectHandler) PullRequests(ctx context.Context, req *pb.PullRequestsR
 		return nil, toStatusError(err)
 	}
 
+	lastSync, hasLastSync := parseLastSync(req.GetLastSync())
 	var pbReqs []*pb.Request
 	for _, r := range reqs {
+		if hasLastSync && !r.UpdatedAt.IsZero() && !r.UpdatedAt.After(lastSync) {
+			continue
+		}
 		pbReqs = append(pbReqs, domainRequestToPB(r))
 	}
 
