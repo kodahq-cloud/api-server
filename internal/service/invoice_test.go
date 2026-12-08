@@ -66,16 +66,29 @@ func (m *mockInvoiceRepository) GetPlans(ctx context.Context) ([]*domain.PlanPri
 	return []*domain.PlanPricing{
 		{
 			ID:                     "plan_pro",
-			Name:                   "Pro",
+			Name:                   "Pro (Bulanan)",
 			Type:                   "pro",
-			OriginalPricePerSeat:   50000.0,
-			DiscountedPricePerSeat: 25000.0,
+			OriginalPricePerSeat:   60000.0,
+			DiscountedPricePerSeat: 30000.0,
 			DiscountPercentage:     50.0,
 			MinSeats:               1,
 			MaxSeats:               100,
 			IncludedSeats:          1,
 			Currency:               "IDR",
 			BillingPeriod:          "monthly",
+		},
+		{
+			ID:                     "plan_pro_yearly",
+			Name:                   "Pro (Tahunan)",
+			Type:                   "pro",
+			OriginalPricePerSeat:   720000.0,
+			DiscountedPricePerSeat: 300000.0,
+			DiscountPercentage:     58.33,
+			MinSeats:               1,
+			MaxSeats:               100,
+			IncludedSeats:          1,
+			Currency:               "IDR",
+			BillingPeriod:          "yearly",
 		},
 	}, nil
 }
@@ -349,5 +362,139 @@ func TestInvoiceService_PayInvoiceByCallback(t *testing.T) {
 	updatedWS, _ := wsRepo.GetWorkspaceByID(ctx, "ws-cb")
 	if updatedWS.Status != domain.WorkspaceStatusActive || updatedWS.Seats != 5 || updatedWS.Type != domain.WorkspaceTypePro {
 		t.Errorf("expected workspace to be active pro with 5 seats, got: %+v", updatedWS)
+	}
+}
+
+func TestInvoiceService_YearlyPlanAndAddonProrate(t *testing.T) {
+	ctx := context.Background()
+	invRepo := newMockInvoiceRepository()
+	wsRepo := newMockWorkspaceRepository()
+	userRepo := newMockUserRepository()
+	svc := service.NewInvoiceService(invRepo, wsRepo, userRepo, nil)
+
+	_ = wsRepo.CreateWorkspace(ctx, &domain.Workspace{
+		ID:     "ws-yr",
+		Name:   "Yearly WS",
+		Type:   domain.WorkspaceTypeFree,
+		Seats:  2,
+		Status: domain.WorkspaceStatusActive,
+	})
+	_ = wsRepo.CreateWorkspaceUser(ctx, &domain.WorkspaceUser{
+		WorkspaceID: "ws-yr",
+		UserID:      "usr-owner",
+		Role:        domain.WorkspaceRoleOwner,
+		Status:      domain.WorkspaceStatusActive,
+	})
+
+	// Yearly subscription at 300.000/seat/year for 3 seats -> 900.000 and ~1 year duration
+	subInv, err := svc.CreateInvoice(ctx, "ws-yr", "usr-owner", ports.CreateInvoiceRequest{
+		Type:  domain.InvoiceTypeSubscription,
+		Seats: 3,
+		Price: 300000.0,
+	})
+	if err != nil {
+		t.Fatalf("expected yearly subscription to succeed, got %v", err)
+	}
+	if subInv.TotalAmount != 900000.0 {
+		t.Errorf("expected total amount 900000, got %v", subInv.TotalAmount)
+	}
+	if subInv.PeriodEnd.Sub(*subInv.PeriodStart) < 360*24*time.Hour {
+		t.Errorf("expected yearly period >= 360 days, got %v", subInv.PeriodEnd.Sub(*subInv.PeriodStart))
+	}
+
+	if _, err := svc.PayInvoice(ctx, subInv.ID, "usr-owner", "BC"); err != nil {
+		t.Fatalf("expected pay yearly subscription to succeed, got %v", err)
+	}
+
+	// Addon with Price=0 should infer yearly base price (300.000) and prorate
+	addonInv, err := svc.CreateInvoice(ctx, "ws-yr", "usr-owner", ports.CreateInvoiceRequest{
+		Type:  domain.InvoiceTypeAddon,
+		Seats: 1,
+		Price: 0,
+	})
+	if err != nil {
+		t.Fatalf("expected yearly addon to succeed, got %v", err)
+	}
+	if addonInv.Price != 300000.0 {
+		t.Errorf("expected addon base price 300000, got %v", addonInv.Price)
+	}
+	if addonInv.TotalAmount <= 290000.0 || addonInv.TotalAmount > 300000.0 {
+		t.Errorf("expected prorated yearly addon near 300000, got %v", addonInv.TotalAmount)
+	}
+
+	// Renewal with Price=0 should also infer yearly plan (300.000/seat) and extend by 1 year
+	renewInv, err := svc.CreateInvoice(ctx, "ws-yr", "usr-owner", ports.CreateInvoiceRequest{
+		Type:  domain.InvoiceTypeRenewal,
+		Seats: 3,
+		Price: 0,
+	})
+	if err != nil {
+		t.Fatalf("expected yearly renewal to succeed, got %v", err)
+	}
+	if renewInv.Price != 300000.0 || renewInv.TotalAmount != 900000.0 {
+		t.Errorf("expected renewal price 300000 and total 900000, got price=%v total=%v", renewInv.Price, renewInv.TotalAmount)
+	}
+	if renewInv.PeriodEnd.Sub(*renewInv.PeriodStart) < 360*24*time.Hour {
+		t.Errorf("expected renewal period >= 360 days, got %v", renewInv.PeriodEnd.Sub(*renewInv.PeriodStart))
+	}
+}
+
+func TestInvoiceService_MidCycleRenewalExtendsAndScalesAddonProrate(t *testing.T) {
+	ctx := context.Background()
+	invRepo := newMockInvoiceRepository()
+	wsRepo := newMockWorkspaceRepository()
+	userRepo := newMockUserRepository()
+	svc := service.NewInvoiceService(invRepo, wsRepo, userRepo, nil)
+
+	now := time.Now().UTC()
+	sixMonthsAgo := now.AddDate(0, -6, 0)
+	sixMonthsLeft := now.AddDate(0, 6, 0)
+
+	_ = wsRepo.CreateWorkspace(ctx, &domain.Workspace{
+		ID:                 "ws-mid",
+		Name:               "Mid Cycle WS",
+		Type:               domain.WorkspaceTypePro,
+		Seats:              4,
+		CurrentPeriodStart: &sixMonthsAgo,
+		SubscriptionEndAt:  &sixMonthsLeft,
+		Status:             domain.WorkspaceStatusActive,
+	})
+	_ = wsRepo.CreateWorkspaceUser(ctx, &domain.WorkspaceUser{
+		WorkspaceID: "ws-mid",
+		UserID:      "usr-owner",
+		Role:        domain.WorkspaceRoleOwner,
+		Status:      domain.WorkspaceStatusActive,
+	})
+
+	// Renew 1 year while 6 months remain -> total becomes ~18 months
+	renewInv, err := svc.CreateInvoice(ctx, "ws-mid", "usr-owner", ports.CreateInvoiceRequest{
+		Type:  domain.InvoiceTypeRenewal,
+		Seats: 4,
+		Price: 300000.0,
+	})
+	if err != nil {
+		t.Fatalf("expected mid-cycle renewal to succeed, got %v", err)
+	}
+	if _, err := svc.PayInvoice(ctx, renewInv.ID, "usr-owner", "BC"); err != nil {
+		t.Fatalf("expected pay renewal to succeed, got %v", err)
+	}
+
+	ws, _ := wsRepo.GetWorkspaceByID(ctx, "ws-mid")
+	remainingAfterRenew := ws.SubscriptionEndAt.Sub(now)
+	if remainingAfterRenew < 540*24*time.Hour || remainingAfterRenew > 560*24*time.Hour {
+		t.Errorf("expected ~18 months remaining (~547 days), got %v", remainingAfterRenew)
+	}
+
+	// Addon 1 seat with 18 months remaining should prorate > 1.0x yearly price (~450.000)
+	addonInv, err := svc.CreateInvoice(ctx, "ws-mid", "usr-owner", ports.CreateInvoiceRequest{
+		Type:  domain.InvoiceTypeAddon,
+		Seats: 1,
+		Price: 0,
+	})
+	if err != nil {
+		t.Fatalf("expected addon after 18m renewal to succeed, got %v", err)
+	}
+	if addonInv.TotalAmount < 440000.0 || addonInv.TotalAmount > 460000.0 {
+		t.Errorf("expected prorated addon for 18 months ~450000, got %v", addonInv.TotalAmount)
 	}
 }

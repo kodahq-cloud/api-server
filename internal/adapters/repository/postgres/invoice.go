@@ -264,6 +264,7 @@ func (r *invoiceRepository) GetPlanByType(ctx context.Context, planType string) 
 		Select("id", "name", "type", "original_price_per_seat", "discounted_price_per_seat", "discount_percentage", "min_seats", "max_seats", "included_seats", "currency", "billing_period", "features", "is_active", "sort_order").
 		From("plans").
 		Where(sq.Eq{"type": planType, "is_active": true}).
+		OrderBy("sort_order ASC").
 		Limit(1).
 		ToSql()
 

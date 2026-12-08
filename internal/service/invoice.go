@@ -69,17 +69,6 @@ func (s *invoiceService) CreateInvoice(ctx context.Context, workspaceID, userID 
 	if workspaceID == "" || userID == "" || req.Seats <= 0 {
 		return nil, domain.ErrInvalidInput
 	}
-	if req.Price <= 0 {
-		if s.invoiceRepo != nil {
-			proPlan, err := s.invoiceRepo.GetPlanByType(ctx, "pro")
-			if err == nil && proPlan != nil && proPlan.DiscountedPricePerSeat > 0 {
-				req.Price = proPlan.DiscountedPricePerSeat
-			}
-		}
-		if req.Price <= 0 {
-			req.Price = 150000.0 // Default Rp 150.000 / seat / month
-		}
-	}
 
 	// Verify user is owner or admin of the workspace
 	member, err := s.workspaceRepo.GetWorkspaceUser(ctx, workspaceID, userID)
@@ -102,6 +91,9 @@ func (s *invoiceService) CreateInvoice(ctx context.Context, workspaceID, userID 
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to get workspace", err)
 	}
 
+	resolvedPrice, billingPeriod := s.resolveProPlanPricing(ctx, req.Price, req.Type, ws)
+	req.Price = resolvedPrice
+
 	now := time.Now().UTC()
 	var periodStart, periodEnd *time.Time
 	var totalAmount float64
@@ -109,7 +101,7 @@ func (s *invoiceService) CreateInvoice(ctx context.Context, workspaceID, userID 
 	switch req.Type {
 	case domain.InvoiceTypeSubscription:
 		pStart := now
-		pEnd := now.AddDate(0, 1, 0)
+		pEnd := addBillingPeriod(pStart, billingPeriod)
 		periodStart = &pStart
 		periodEnd = &pEnd
 		totalAmount = float64(req.Seats) * req.Price
@@ -124,7 +116,7 @@ func (s *invoiceService) CreateInvoice(ctx context.Context, workspaceID, userID 
 			ws.CurrentPeriodStart = &pStart
 		}
 
-		cycleDuration := ws.SubscriptionEndAt.Sub(*ws.CurrentPeriodStart)
+		cycleDuration := addBillingPeriod(now, billingPeriod).Sub(now)
 		remaining := ws.SubscriptionEndAt.Sub(now)
 
 		if remaining <= 0 || cycleDuration <= 0 {
@@ -132,14 +124,11 @@ func (s *invoiceService) CreateInvoice(ctx context.Context, workspaceID, userID 
 		}
 
 		ratio := remaining.Seconds() / cycleDuration.Seconds()
-		if ratio > 1.0 {
-			ratio = 1.0
-		}
 		if ratio < 0.0 {
 			ratio = 0.0
 		}
 
-		// Calculate prorated price rounded to 2 decimal places
+		// Calculate prorated price rounded to 2 decimal places (scales > 1.0 if remaining exceeds 1 plan cycle)
 		rawAmount := (float64(req.Seats) * req.Price) * ratio
 		totalAmount = math.Round(rawAmount*100) / 100
 
@@ -158,7 +147,7 @@ func (s *invoiceService) CreateInvoice(ctx context.Context, workspaceID, userID 
 		} else {
 			pStart = now
 		}
-		pEnd := pStart.AddDate(0, 1, 0)
+		pEnd := addBillingPeriod(pStart, billingPeriod)
 		periodStart = &pStart
 		periodEnd = &pEnd
 		totalAmount = float64(req.Seats) * req.Price
@@ -308,13 +297,7 @@ func (s *invoiceService) PayInvoice(ctx context.Context, invoiceID, userID, paym
 		ws.UpdatedAt = now
 
 	case domain.InvoiceTypeRenewal:
-		ws.CurrentPeriodStart = inv.PeriodStart
-		ws.SubscriptionEndAt = inv.PeriodEnd
-		if inv.Seats > 0 {
-			ws.Seats = inv.Seats
-		}
-		ws.Status = domain.WorkspaceStatusActive
-		ws.UpdatedAt = now
+		applyRenewalToWorkspace(ws, inv, now)
 	}
 
 	if err := s.workspaceRepo.UpdateWorkspace(ctx, ws); err != nil {
@@ -382,13 +365,7 @@ func (s *invoiceService) PayInvoiceByCallback(ctx context.Context, invoiceID, pa
 		ws.UpdatedAt = now
 
 	case domain.InvoiceTypeRenewal:
-		ws.CurrentPeriodStart = inv.PeriodStart
-		ws.SubscriptionEndAt = inv.PeriodEnd
-		if inv.Seats > 0 {
-			ws.Seats = inv.Seats
-		}
-		ws.Status = domain.WorkspaceStatusActive
-		ws.UpdatedAt = now
+		applyRenewalToWorkspace(ws, inv, now)
 	}
 
 	if err := s.workspaceRepo.UpdateWorkspace(ctx, ws); err != nil {
@@ -425,7 +402,11 @@ func (s *invoiceService) GetPlans(ctx context.Context) ([]*domain.PlanPricing, e
 		}
 	}
 
-	plans := []*domain.PlanPricing{
+	return defaultProPlans(), nil
+}
+
+func defaultProPlans() []*domain.PlanPricing {
+	return []*domain.PlanPricing{
 		{
 			ID:                     "plan_free",
 			Name:                   "Free",
@@ -447,10 +428,10 @@ func (s *invoiceService) GetPlans(ctx context.Context) ([]*domain.PlanPricing, e
 		},
 		{
 			ID:                     "plan_pro",
-			Name:                   "Pro",
+			Name:                   "Pro (Bulanan)",
 			Type:                   "pro",
-			OriginalPricePerSeat:   50000.0,
-			DiscountedPricePerSeat: 25000.0,
+			OriginalPricePerSeat:   60000.0,
+			DiscountedPricePerSeat: 30000.0,
 			DiscountPercentage:     50.0,
 			MinSeats:               1,
 			MaxSeats:               1000,
@@ -465,6 +446,118 @@ func (s *invoiceService) GetPlans(ctx context.Context) ([]*domain.PlanPricing, e
 				"Priority Email & Community Support",
 			},
 		},
+		{
+			ID:                     "plan_pro_yearly",
+			Name:                   "Pro (Tahunan)",
+			Type:                   "pro",
+			OriginalPricePerSeat:   720000.0,
+			DiscountedPricePerSeat: 300000.0,
+			DiscountPercentage:     58.33,
+			MinSeats:               1,
+			MaxSeats:               1000,
+			IncludedSeats:          1,
+			Currency:               "IDR",
+			BillingPeriod:          "yearly",
+			Features: []string{
+				"Unlimited Team Members & Seats",
+				"High-speed Cloud Sync",
+				"Granular Role-based Access Controls",
+				"Client-side RSA-4096 & AES-256 Encryption",
+				"Priority Email & Community Support",
+				"Hemat 2 Bulan (Bayar 10 Bulan)",
+			},
+		},
 	}
-	return plans, nil
+}
+
+func addBillingPeriod(start time.Time, billingPeriod string) time.Time {
+	if strings.EqualFold(billingPeriod, "yearly") {
+		return start.AddDate(1, 0, 0)
+	}
+	return start.AddDate(0, 1, 0)
+}
+
+func applyRenewalToWorkspace(ws *domain.Workspace, inv *domain.Invoice, now time.Time) {
+	if ws.CurrentPeriodStart == nil || ws.SubscriptionEndAt == nil || !ws.SubscriptionEndAt.After(now) {
+		ws.CurrentPeriodStart = inv.PeriodStart
+	}
+	if ws.SubscriptionEndAt != nil && ws.SubscriptionEndAt.After(now) && inv.PeriodStart != nil && inv.PeriodEnd != nil {
+		added := inv.PeriodEnd.Sub(*inv.PeriodStart)
+		extended := ws.SubscriptionEndAt.Add(added)
+		ws.SubscriptionEndAt = &extended
+	} else {
+		ws.SubscriptionEndAt = inv.PeriodEnd
+	}
+	if inv.Seats > 0 {
+		ws.Seats = inv.Seats
+	}
+	ws.Status = domain.WorkspaceStatusActive
+	ws.UpdatedAt = now
+}
+
+func isYearlyWorkspaceCycle(ws *domain.Workspace) bool {
+	if ws == nil || ws.SubscriptionEndAt == nil {
+		return false
+	}
+	if time.Until(*ws.SubscriptionEndAt) > 60*24*time.Hour {
+		return true
+	}
+	if ws.CurrentPeriodStart != nil && ws.SubscriptionEndAt.Sub(*ws.CurrentPeriodStart) > 60*24*time.Hour {
+		return true
+	}
+	return false
+}
+
+func (s *invoiceService) resolveProPlanPricing(ctx context.Context, reqPrice float64, invType domain.InvoiceType, ws *domain.Workspace) (float64, string) {
+	var plans []*domain.PlanPricing
+	if s.invoiceRepo != nil {
+		if dbPlans, err := s.invoiceRepo.GetPlans(ctx); err == nil && len(dbPlans) > 0 {
+			plans = dbPlans
+		}
+	}
+	if len(plans) == 0 {
+		plans = defaultProPlans()
+	}
+
+	var proMonthly, proYearly *domain.PlanPricing
+	for _, p := range plans {
+		if p == nil || p.Type != "pro" {
+			continue
+		}
+		if strings.EqualFold(p.BillingPeriod, "yearly") {
+			proYearly = p
+		} else if proMonthly == nil {
+			proMonthly = p
+		}
+	}
+
+	if reqPrice > 0 {
+		if proYearly != nil && math.Abs(reqPrice-proYearly.DiscountedPricePerSeat) < 0.01 {
+			return proYearly.DiscountedPricePerSeat, "yearly"
+		}
+		if proMonthly != nil && math.Abs(reqPrice-proMonthly.DiscountedPricePerSeat) < 0.01 {
+			return proMonthly.DiscountedPricePerSeat, "monthly"
+		}
+		if invType == domain.InvoiceTypeAddon && isYearlyWorkspaceCycle(ws) {
+			return reqPrice, "yearly"
+		}
+		return reqPrice, "monthly"
+	}
+
+	if (invType == domain.InvoiceTypeAddon || invType == domain.InvoiceTypeRenewal) && isYearlyWorkspaceCycle(ws) && proYearly != nil && proYearly.DiscountedPricePerSeat > 0 {
+		return proYearly.DiscountedPricePerSeat, "yearly"
+	}
+	if proMonthly != nil && proMonthly.DiscountedPricePerSeat > 0 {
+		return proMonthly.DiscountedPricePerSeat, "monthly"
+	}
+	if s.invoiceRepo != nil {
+		if proPlan, err := s.invoiceRepo.GetPlanByType(ctx, "pro"); err == nil && proPlan != nil && proPlan.DiscountedPricePerSeat > 0 {
+			period := proPlan.BillingPeriod
+			if period == "" {
+				period = "monthly"
+			}
+			return proPlan.DiscountedPricePerSeat, period
+		}
+	}
+	return 30000.0, "monthly"
 }
