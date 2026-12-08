@@ -605,6 +605,96 @@ func (h *ProjectHandler) SyncRequests(ctx context.Context, req *pb.SyncRequestsR
 	}, nil
 }
 
+func (h *ProjectHandler) PullTestSuites(ctx context.Context, req *pb.PullTestSuitesRequest) (*pb.PullTestSuitesResponse, error) {
+	payload, ok := domain.GetAuthPayload(ctx)
+	if !ok || payload == nil || payload.UserID == "" {
+		return nil, status.Errorf(codes.Unauthenticated, "unauthorized")
+	}
+
+	suites, err := h.projectService.PullTestSuites(ctx, req.GetProjectId(), payload.UserID)
+	if err != nil {
+		return nil, toStatusError(err)
+	}
+
+	lastSync, hasLastSync := parseLastSync(req.GetLastSync())
+	var pbSuites []*pb.TestSuite
+	for _, s := range suites {
+		if hasLastSync && !s.UpdatedAt.IsZero() && !s.UpdatedAt.After(lastSync) {
+			continue
+		}
+		pbSuites = append(pbSuites, domainTestSuiteToPB(s))
+	}
+
+	return &pb.PullTestSuitesResponse{
+		TestSuites: pbSuites,
+	}, nil
+}
+
+func (h *ProjectHandler) UpsertTestSuite(ctx context.Context, req *pb.UpsertTestSuiteRequest) (*pb.UpsertTestSuiteResponse, error) {
+	payload, ok := domain.GetAuthPayload(ctx)
+	if !ok || payload == nil || payload.UserID == "" {
+		return nil, status.Errorf(codes.Unauthenticated, "unauthorized")
+	}
+
+	domSuite := pbTestSuiteToDomain(req.GetTestSuite())
+	if domSuite == nil {
+		return nil, status.Errorf(codes.InvalidArgument, "test suite data required")
+	}
+
+	saved, err := h.projectService.UpsertTestSuite(ctx, req.GetProjectId(), payload.UserID, domSuite)
+	if err != nil {
+		return nil, toStatusError(err)
+	}
+
+	return &pb.UpsertTestSuiteResponse{
+		TestSuite: domainTestSuiteToPB(saved),
+	}, nil
+}
+
+func (h *ProjectHandler) DeleteTestSuite(ctx context.Context, req *pb.DeleteTestSuiteRequest) (*pb.DeleteTestSuiteResponse, error) {
+	payload, ok := domain.GetAuthPayload(ctx)
+	if !ok || payload == nil || payload.UserID == "" {
+		return nil, status.Errorf(codes.Unauthenticated, "unauthorized")
+	}
+
+	err := h.projectService.DeleteTestSuite(ctx, req.GetProjectId(), req.GetTestSuiteId(), payload.UserID)
+	if err != nil {
+		return nil, toStatusError(err)
+	}
+
+	return &pb.DeleteTestSuiteResponse{
+		Message: "Test suite deleted successfully",
+	}, nil
+}
+
+func (h *ProjectHandler) SyncTestSuites(ctx context.Context, req *pb.SyncTestSuitesRequest) (*pb.SyncTestSuitesResponse, error) {
+	payload, ok := domain.GetAuthPayload(ctx)
+	if !ok || payload == nil || payload.UserID == "" {
+		return nil, status.Errorf(codes.Unauthenticated, "unauthorized")
+	}
+
+	var domSuites []*domain.TestSuite
+	for _, ps := range req.GetTestSuites() {
+		if s := pbTestSuiteToDomain(ps); s != nil {
+			domSuites = append(domSuites, s)
+		}
+	}
+
+	res, err := h.projectService.SyncTestSuites(ctx, req.GetProjectId(), payload.UserID, domSuites)
+	if err != nil {
+		return nil, toStatusError(err)
+	}
+
+	var pbSuites []*pb.TestSuite
+	for _, s := range res {
+		pbSuites = append(pbSuites, domainTestSuiteToPB(s))
+	}
+
+	return &pb.SyncTestSuitesResponse{
+		TestSuites: pbSuites,
+	}, nil
+}
+
 func domainFolderToPB(f *domain.Folder) *pb.Folder {
 	if f == nil {
 		return nil
@@ -799,6 +889,48 @@ func domainProjectWithRoleToPB(p *domain.ProjectWithRole) *pb.Project {
 		Status:      string(p.Status),
 		CreatedAt:   p.CreatedAt.UTC().Format(time.RFC3339),
 		UpdatedAt:   p.UpdatedAt.UTC().Format(time.RFC3339),
+	}
+}
+
+func domainTestSuiteToPB(s *domain.TestSuite) *pb.TestSuite {
+	if s == nil {
+		return nil
+	}
+
+	config := ""
+	if s.Config != nil {
+		config = *s.Config
+	}
+
+	return &pb.TestSuite{
+		Id:        s.ID,
+		ProjectId: s.ProjectID,
+		Name:      s.Name,
+		Config:    config,
+		Sort:      int32(s.Sort),
+		CreatedAt: s.CreatedAt.UTC().Format(time.RFC3339),
+		UpdatedAt: s.UpdatedAt.UTC().Format(time.RFC3339),
+	}
+}
+
+func pbTestSuiteToDomain(ps *pb.TestSuite) *domain.TestSuite {
+	if ps == nil {
+		return nil
+	}
+
+	id := strings.TrimPrefix(ps.GetId(), "suite-")
+	var config *string
+	if ps.GetConfig() != "" {
+		cfg := ps.GetConfig()
+		config = &cfg
+	}
+
+	return &domain.TestSuite{
+		ID:        id,
+		ProjectID: ps.GetProjectId(),
+		Name:      ps.GetName(),
+		Config:    config,
+		Sort:      int(ps.GetSort()),
 	}
 }
 

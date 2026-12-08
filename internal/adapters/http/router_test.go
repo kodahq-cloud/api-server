@@ -244,6 +244,22 @@ func (d *dummyProjectService) SyncRequests(ctx context.Context, projectID, userI
 	return requests, nil
 }
 
+func (d *dummyProjectService) PullTestSuites(ctx context.Context, projectID, userID string) ([]*domain.TestSuite, error) {
+	return []*domain.TestSuite{}, nil
+}
+
+func (d *dummyProjectService) UpsertTestSuite(ctx context.Context, projectID, userID string, suite *domain.TestSuite) (*domain.TestSuite, error) {
+	return suite, nil
+}
+
+func (d *dummyProjectService) DeleteTestSuite(ctx context.Context, projectID, testSuiteID, userID string) error {
+	return nil
+}
+
+func (d *dummyProjectService) SyncTestSuites(ctx context.Context, projectID, userID string, suites []*domain.TestSuite) ([]*domain.TestSuite, error) {
+	return suites, nil
+}
+
 
 type dummyInvoiceService struct{}
 

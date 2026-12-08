@@ -1269,5 +1269,111 @@ func (s *projectService) SyncRequests(ctx context.Context, projectID, userID str
 	return s.projectRepo.GetRequestsByProject(ctx, projectID)
 }
 
+func (s *projectService) PullTestSuites(ctx context.Context, projectID, userID string) ([]*domain.TestSuite, error) {
+	projectID = strings.TrimSpace(projectID)
+	userID = strings.TrimSpace(userID)
+
+	if projectID == "" || userID == "" {
+		return nil, domain.ErrInvalidInput
+	}
+
+	if _, err := s.verifyProjectAccess(ctx, projectID, userID); err != nil {
+		return nil, err
+	}
+
+	suites, err := s.projectRepo.GetTestSuitesByProject(ctx, projectID)
+	if err != nil {
+		log.Error().Err(err).Str("project_id", projectID).Msg("Failed to get test suites for project")
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to get test suites", err)
+	}
+	return suites, nil
+}
+
+func (s *projectService) UpsertTestSuite(ctx context.Context, projectID, userID string, suite *domain.TestSuite) (*domain.TestSuite, error) {
+	projectID = strings.TrimSpace(projectID)
+	userID = strings.TrimSpace(userID)
+
+	if projectID == "" || userID == "" || suite == nil {
+		return nil, domain.ErrInvalidInput
+	}
+
+	if _, err := s.verifyProjectWritable(ctx, projectID, userID); err != nil {
+		return nil, err
+	}
+
+	sID := strings.TrimPrefix(suite.ID, "suite-")
+	if _, err := uuid.Parse(sID); err != nil {
+		id, err := uuid.NewV7()
+		if err != nil {
+			id = uuid.Must(uuid.NewRandom())
+		}
+		suite.ID = id.String()
+	} else {
+		suite.ID = sID
+	}
+	suite.ProjectID = projectID
+
+	if err := s.projectRepo.UpsertTestSuite(ctx, suite); err != nil {
+		log.Error().Err(err).Str("project_id", projectID).Str("test_suite_id", suite.ID).Msg("Failed to upsert test suite")
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to upsert test suite", err)
+	}
+
+	return s.projectRepo.GetTestSuiteByID(ctx, suite.ID)
+}
+
+func (s *projectService) DeleteTestSuite(ctx context.Context, projectID, testSuiteID, userID string) error {
+	projectID = strings.TrimSpace(projectID)
+	testSuiteID = strings.TrimPrefix(strings.TrimSpace(testSuiteID), "suite-")
+	userID = strings.TrimSpace(userID)
+
+	if projectID == "" || testSuiteID == "" || userID == "" {
+		return domain.ErrInvalidInput
+	}
+
+	if _, err := s.verifyProjectWritable(ctx, projectID, userID); err != nil {
+		return err
+	}
+
+	if err := s.projectRepo.DeleteTestSuite(ctx, testSuiteID); err != nil {
+		log.Error().Err(err).Str("project_id", projectID).Str("test_suite_id", testSuiteID).Msg("Failed to delete test suite")
+		return utils.NewAppError(http.StatusInternalServerError, "failed to delete test suite", err)
+	}
+	return nil
+}
+
+func (s *projectService) SyncTestSuites(ctx context.Context, projectID, userID string, suites []*domain.TestSuite) ([]*domain.TestSuite, error) {
+	projectID = strings.TrimSpace(projectID)
+	userID = strings.TrimSpace(userID)
+
+	if projectID == "" || userID == "" {
+		return nil, domain.ErrInvalidInput
+	}
+
+	if _, err := s.verifyProjectWritable(ctx, projectID, userID); err != nil {
+		return nil, err
+	}
+
+	for _, suite := range suites {
+		sID := strings.TrimPrefix(suite.ID, "suite-")
+		if _, err := uuid.Parse(sID); err != nil {
+			id, err := uuid.NewV7()
+			if err != nil {
+				id = uuid.Must(uuid.NewRandom())
+			}
+			suite.ID = id.String()
+		} else {
+			suite.ID = sID
+		}
+		suite.ProjectID = projectID
+	}
+
+	if err := s.projectRepo.SyncTestSuites(ctx, projectID, suites); err != nil {
+		log.Error().Err(err).Str("project_id", projectID).Msg("Failed to sync test suites")
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to sync test suites", err)
+	}
+
+	return s.projectRepo.GetTestSuitesByProject(ctx, projectID)
+}
+
 
 

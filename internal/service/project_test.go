@@ -209,6 +209,26 @@ func (m *mockProjectRepository) SyncRequests(ctx context.Context, projectID stri
 	return nil
 }
 
+func (m *mockProjectRepository) GetTestSuitesByProject(ctx context.Context, projectID string) ([]*domain.TestSuite, error) {
+	return []*domain.TestSuite{}, nil
+}
+
+func (m *mockProjectRepository) GetTestSuiteByID(ctx context.Context, id string) (*domain.TestSuite, error) {
+	return &domain.TestSuite{ID: id}, nil
+}
+
+func (m *mockProjectRepository) UpsertTestSuite(ctx context.Context, suite *domain.TestSuite) error {
+	return nil
+}
+
+func (m *mockProjectRepository) DeleteTestSuite(ctx context.Context, id string) error {
+	return nil
+}
+
+func (m *mockProjectRepository) SyncTestSuites(ctx context.Context, projectID string, suites []*domain.TestSuite) error {
+	return nil
+}
+
 
 
 func TestProjectService_PullProjects_SuccessOwner(t *testing.T) {

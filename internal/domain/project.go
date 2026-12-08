@@ -159,5 +159,15 @@ type Request struct {
 	UpdatedAt time.Time   `db:"updated_at" json:"updated_at"`
 }
 
+type TestSuite struct {
+	ID        string    `db:"id" json:"id"`
+	ProjectID string    `db:"project_id" json:"project_id"`
+	Name      string    `db:"name" json:"name"`
+	Config    *string   `db:"config" json:"config,omitempty"`
+	Sort      int       `db:"sort" json:"sort"`
+	CreatedAt time.Time `db:"created_at" json:"created_at"`
+	UpdatedAt time.Time `db:"updated_at" json:"updated_at"`
+}
+
 
 

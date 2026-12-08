@@ -129,6 +129,22 @@ func (m *mockProjectService) SyncRequests(ctx context.Context, projectID, userID
 	return requests, nil
 }
 
+func (m *mockProjectService) PullTestSuites(ctx context.Context, projectID, userID string) ([]*domain.TestSuite, error) {
+	return []*domain.TestSuite{}, nil
+}
+
+func (m *mockProjectService) UpsertTestSuite(ctx context.Context, projectID, userID string, suite *domain.TestSuite) (*domain.TestSuite, error) {
+	return suite, nil
+}
+
+func (m *mockProjectService) DeleteTestSuite(ctx context.Context, projectID, testSuiteID, userID string) error {
+	return nil
+}
+
+func (m *mockProjectService) SyncTestSuites(ctx context.Context, projectID, userID string, suites []*domain.TestSuite) ([]*domain.TestSuite, error) {
+	return suites, nil
+}
+
 
 
 func TestProjectHandler_PullProjects(t *testing.T) {

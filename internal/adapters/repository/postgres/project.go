@@ -1097,4 +1097,178 @@ func (r *projectRepository) SyncRequests(ctx context.Context, projectID string, 
 	return nil
 }
 
+func (r *projectRepository) GetTestSuitesByProject(ctx context.Context, projectID string) ([]*domain.TestSuite, error) {
+	query := `
+		SELECT id, project_id, name, config, sort, created_at, updated_at
+		FROM test_suites
+		WHERE project_id = $1
+		ORDER BY sort ASC, created_at ASC
+	`
+	rows, err := r.db.QueryContext(ctx, query, projectID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get test suites by project: %w", err)
+	}
+	defer rows.Close()
+
+	var suites []*domain.TestSuite
+	for rows.Next() {
+		var item domain.TestSuite
+		var config sql.NullString
+		if err := rows.Scan(
+			&item.ID,
+			&item.ProjectID,
+			&item.Name,
+			&config,
+			&item.Sort,
+			&item.CreatedAt,
+			&item.UpdatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("failed to scan test suite: %w", err)
+		}
+		if config.Valid {
+			cfg := config.String
+			item.Config = &cfg
+		}
+		suites = append(suites, &item)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("row error: %w", err)
+	}
+
+	return suites, nil
+}
+
+func (r *projectRepository) GetTestSuiteByID(ctx context.Context, id string) (*domain.TestSuite, error) {
+	query := `
+		SELECT id, project_id, name, config, sort, created_at, updated_at
+		FROM test_suites
+		WHERE id = $1
+	`
+	row := r.db.QueryRowContext(ctx, query, id)
+
+	var item domain.TestSuite
+	var config sql.NullString
+	if err := row.Scan(
+		&item.ID,
+		&item.ProjectID,
+		&item.Name,
+		&config,
+		&item.Sort,
+		&item.CreatedAt,
+		&item.UpdatedAt,
+	); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, domain.ErrNotFound
+		}
+		return nil, fmt.Errorf("failed to get test suite by id: %w", err)
+	}
+
+	if config.Valid {
+		cfg := config.String
+		item.Config = &cfg
+	}
+
+	return &item, nil
+}
+
+func (r *projectRepository) UpsertTestSuite(ctx context.Context, suite *domain.TestSuite) error {
+	if suite.ID == "" {
+		id, err := uuid.NewV7()
+		if err != nil {
+			id = uuid.Must(uuid.NewRandom())
+		}
+		suite.ID = id.String()
+	}
+
+	query := `
+		INSERT INTO test_suites (id, project_id, name, config, sort, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+		ON CONFLICT (id) DO UPDATE SET
+			name = EXCLUDED.name,
+			config = EXCLUDED.config,
+			sort = EXCLUDED.sort,
+			updated_at = CURRENT_TIMESTAMP
+	`
+	_, err := r.db.ExecContext(ctx, query, suite.ID, suite.ProjectID, suite.Name, suite.Config, suite.Sort)
+	if err != nil {
+		return fmt.Errorf("failed to upsert test suite: %w", err)
+	}
+
+	return nil
+}
+
+func (r *projectRepository) DeleteTestSuite(ctx context.Context, id string) error {
+	_, err := r.db.ExecContext(ctx, `DELETE FROM test_suites WHERE id = $1`, id)
+	if err != nil {
+		return fmt.Errorf("failed to delete test suite: %w", err)
+	}
+	return nil
+}
+
+func (r *projectRepository) SyncTestSuites(ctx context.Context, projectID string, suites []*domain.TestSuite) error {
+	if len(suites) == 0 {
+		return nil
+	}
+
+	dedup := make(map[string]*domain.TestSuite, len(suites))
+	order := make([]string, 0, len(suites))
+	for _, suite := range suites {
+		if suite.ID == "" {
+			id, err := uuid.NewV7()
+			if err != nil {
+				id = uuid.Must(uuid.NewRandom())
+			}
+			suite.ID = id.String()
+		}
+		suite.ProjectID = projectID
+		if _, exists := dedup[suite.ID]; !exists {
+			order = append(order, suite.ID)
+		}
+		dedup[suite.ID] = suite
+	}
+
+	tx, err := r.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	const maxSuitesPerInsert = 500
+	for start := 0; start < len(order); start += maxSuitesPerInsert {
+		end := min(start+maxSuitesPerInsert, len(order))
+		insert := r.builder.
+			Insert("test_suites").
+			Columns("id", "project_id", "name", "config", "sort", "created_at", "updated_at")
+		for _, id := range order[start:end] {
+			suite := dedup[id]
+			insert = insert.Values(
+				suite.ID, suite.ProjectID, suite.Name, suite.Config, suite.Sort,
+				sq.Expr("CURRENT_TIMESTAMP"), sq.Expr("CURRENT_TIMESTAMP"),
+			)
+		}
+		query, args, err := insert.Suffix(`
+			ON CONFLICT (id) DO UPDATE SET
+				name = EXCLUDED.name,
+				config = EXCLUDED.config,
+				sort = EXCLUDED.sort,
+				updated_at = CURRENT_TIMESTAMP
+		`).ToSql()
+		if err != nil {
+			return fmt.Errorf("failed to build batch upsert test suites query: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, query, args...); err != nil {
+			return fmt.Errorf("failed to batch upsert test suites in sync: %w", err)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("failed to commit test suite sync transaction: %w", err)
+	}
+
+	return nil
+}
+
 

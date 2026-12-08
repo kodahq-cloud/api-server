@@ -35,6 +35,11 @@ type ProjectRepository interface {
 	UpsertRequest(ctx context.Context, req *domain.Request) error
 	DeleteRequest(ctx context.Context, id string) error
 	SyncRequests(ctx context.Context, projectID string, requests []*domain.Request) error
+	GetTestSuitesByProject(ctx context.Context, projectID string) ([]*domain.TestSuite, error)
+	GetTestSuiteByID(ctx context.Context, id string) (*domain.TestSuite, error)
+	UpsertTestSuite(ctx context.Context, suite *domain.TestSuite) error
+	DeleteTestSuite(ctx context.Context, id string) error
+	SyncTestSuites(ctx context.Context, projectID string, suites []*domain.TestSuite) error
 }
 
 type ProjectService interface {
@@ -59,6 +64,10 @@ type ProjectService interface {
 	UpsertRequest(ctx context.Context, projectID, userID string, req *domain.Request) (*domain.Request, error)
 	DeleteRequest(ctx context.Context, projectID, requestID, userID string) error
 	SyncRequests(ctx context.Context, projectID, userID string, requests []*domain.Request) ([]*domain.Request, error)
+	PullTestSuites(ctx context.Context, projectID, userID string) ([]*domain.TestSuite, error)
+	UpsertTestSuite(ctx context.Context, projectID, userID string, suite *domain.TestSuite) (*domain.TestSuite, error)
+	DeleteTestSuite(ctx context.Context, projectID, testSuiteID, userID string) error
+	SyncTestSuites(ctx context.Context, projectID, userID string, suites []*domain.TestSuite) ([]*domain.TestSuite, error)
 }
 
 
