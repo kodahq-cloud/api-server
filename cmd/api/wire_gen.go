@@ -103,6 +103,7 @@ func InitializeApplication(cfg *config.Config) (*Application, error) {
 	grpcAuthHandler := grpc.NewAuthHandler(authService, userService, validate)
 	activityRepository := postgres.NewActivityRepository(db)
 	activityService := service.NewActivityService(activityRepository, projectRepository, workspaceRepository, userRepository)
+	writeBehindBuffer := service.NewWriteBehindBuffer(client, projectRepository, activityRepository, eventBus)
 	grpcWorkspaceHandler := grpc.NewWorkspaceHandler(workspaceService, userService, eventBus, activityService)
 	grpcProjectHandler := grpc.NewProjectHandler(projectService, activityService, eventBus)
 	grpcInvoiceHandler := grpc.NewInvoiceHandler(invoiceService, paymentService, userRepository, eventBus)
@@ -115,6 +116,6 @@ func InitializeApplication(cfg *config.Config) (*Application, error) {
 	if err != nil {
 		return nil, err
 	}
-	application := NewApplication(mux, server, cfg, workspaceService, activityService)
+	application := NewApplication(mux, server, cfg, workspaceService, projectService, activityService, writeBehindBuffer)
 	return application, nil
 }

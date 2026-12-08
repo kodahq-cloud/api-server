@@ -86,6 +86,7 @@ func InitializeApplication(cfg *config.Config) (*Application, error) {
 		service.NewPaymentService,
 		service.NewChatService,
 		service.NewActivityService,
+		service.NewWriteBehindBuffer,
 		handler.NewUserHandler,
 		handler.NewAuthHandler,
 		handler.NewWorkspaceHandler,

@@ -18,6 +18,7 @@ import (
 type projectService struct {
 	projectRepo   ports.ProjectRepository
 	workspaceRepo ports.WorkspaceRepository
+	writeBehind   WriteBehindQueue
 }
 
 func NewProjectService(projectRepo ports.ProjectRepository, workspaceRepo ports.WorkspaceRepository) ports.ProjectService {
@@ -25,6 +26,16 @@ func NewProjectService(projectRepo ports.ProjectRepository, workspaceRepo ports.
 		projectRepo:   projectRepo,
 		workspaceRepo: workspaceRepo,
 	}
+}
+
+// SetWriteBehind attaches a Redis write-behind queue for batching upserts.
+func (s *projectService) SetWriteBehind(wb WriteBehindQueue) {
+	s.writeBehind = wb
+}
+
+// IsWriteBehindEnabled reports whether upserts are buffered via Redis write-behind.
+func (s *projectService) IsWriteBehindEnabled() bool {
+	return s.writeBehind != nil
 }
 
 func (s *projectService) PullProjects(ctx context.Context, workspaceID, userID string, lastSync *time.Time) ([]*domain.ProjectWithRole, error) {
@@ -759,7 +770,8 @@ func (s *projectService) UpsertEnvironment(ctx context.Context, projectID, userI
 		return nil, domain.ErrInvalidInput
 	}
 
-	if _, err := s.verifyProjectWritable(ctx, projectID, userID); err != nil {
+	proj, err := s.verifyProjectWritable(ctx, projectID, userID)
+	if err != nil {
 		return nil, err
 	}
 
@@ -771,6 +783,7 @@ func (s *projectService) UpsertEnvironment(ctx context.Context, projectID, userI
 		env.ID = id.String()
 	}
 
+	now := time.Now().UTC()
 	for _, v := range env.Values {
 		if _, err := uuid.Parse(v.ID); err != nil {
 			vid, err := uuid.NewV7()
@@ -780,9 +793,22 @@ func (s *projectService) UpsertEnvironment(ctx context.Context, projectID, userI
 			v.ID = vid.String()
 		}
 		v.EnvID = env.ID
+		v.CreatedAt = now
+		v.UpdatedAt = now
 	}
 
 	env.ProjectID = projectID
+	env.CreatedAt = now
+	env.UpdatedAt = now
+
+	if s.writeBehind != nil {
+		if err := s.writeBehind.EnqueueEnvironments(ctx, projectID, proj.WorkspaceID, userID, []*domain.Environment{env}); err == nil {
+			return env, nil
+		} else {
+			log.Warn().Err(err).Str("project_id", projectID).Str("env_id", env.ID).Msg("Write-behind enqueue failed, falling back to direct DB upsert")
+		}
+	}
+
 	if err := s.projectRepo.UpsertEnvironment(ctx, env); err != nil {
 		log.Error().Err(err).Str("project_id", projectID).Str("env_id", env.ID).Msg("Failed to upsert environment")
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to save environment", err)
@@ -815,6 +841,12 @@ func (s *projectService) DeleteEnvironment(ctx context.Context, projectID, envID
 		return nil
 	}
 
+	if s.writeBehind != nil {
+		if err := s.writeBehind.Flush(ctx); err != nil {
+			log.Warn().Err(err).Str("project_id", projectID).Msg("Failed to flush write-behind buffer before DeleteEnvironment")
+		}
+	}
+
 	if err := s.projectRepo.DeleteEnvironment(ctx, envID); err != nil {
 		log.Error().Err(err).Str("project_id", projectID).Str("env_id", envID).Msg("Failed to delete environment")
 		return utils.NewAppError(http.StatusInternalServerError, "failed to delete environment", err)
@@ -832,10 +864,12 @@ func (s *projectService) SyncEnvironments(ctx context.Context, projectID, userID
 		return nil, domain.ErrInvalidInput
 	}
 
-	if _, err := s.verifyProjectWritable(ctx, projectID, userID); err != nil {
+	proj, err := s.verifyProjectWritable(ctx, projectID, userID)
+	if err != nil {
 		return nil, err
 	}
 
+	now := time.Now().UTC()
 	for _, env := range envs {
 		if _, err := uuid.Parse(env.ID); err != nil {
 			id, err := uuid.NewV7()
@@ -845,6 +879,8 @@ func (s *projectService) SyncEnvironments(ctx context.Context, projectID, userID
 			env.ID = id.String()
 		}
 		env.ProjectID = projectID
+		env.CreatedAt = now
+		env.UpdatedAt = now
 		for _, v := range env.Values {
 			if _, err := uuid.Parse(v.ID); err != nil {
 				vid, err := uuid.NewV7()
@@ -854,6 +890,16 @@ func (s *projectService) SyncEnvironments(ctx context.Context, projectID, userID
 				v.ID = vid.String()
 			}
 			v.EnvID = env.ID
+			v.CreatedAt = now
+			v.UpdatedAt = now
+		}
+	}
+
+	if s.writeBehind != nil {
+		if err := s.writeBehind.EnqueueEnvironments(ctx, projectID, proj.WorkspaceID, userID, envs); err == nil {
+			return envs, nil
+		} else {
+			log.Warn().Err(err).Str("project_id", projectID).Msg("Write-behind enqueue failed, falling back to direct DB sync environments")
 		}
 	}
 
@@ -894,7 +940,8 @@ func (s *projectService) UpsertFolder(ctx context.Context, projectID, userID str
 		return nil, domain.ErrInvalidInput
 	}
 
-	if _, err := s.verifyProjectWritable(ctx, projectID, userID); err != nil {
+	proj, err := s.verifyProjectWritable(ctx, projectID, userID)
+	if err != nil {
 		return nil, err
 	}
 
@@ -917,6 +964,17 @@ func (s *projectService) UpsertFolder(ctx context.Context, projectID, userID str
 		}
 	}
 	folder.ProjectID = projectID
+	now := time.Now().UTC()
+	folder.CreatedAt = now
+	folder.UpdatedAt = now
+
+	if s.writeBehind != nil {
+		if err := s.writeBehind.EnqueueFolders(ctx, projectID, proj.WorkspaceID, userID, []*domain.Folder{folder}); err == nil {
+			return folder, nil
+		} else {
+			log.Warn().Err(err).Str("project_id", projectID).Str("folder_id", folder.ID).Msg("Write-behind enqueue failed, falling back to direct DB upsert folder")
+		}
+	}
 
 	if err := s.projectRepo.UpsertFolder(ctx, folder); err != nil {
 		log.Error().Err(err).Str("project_id", projectID).Str("folder_id", folder.ID).Msg("Failed to upsert folder")
@@ -939,6 +997,12 @@ func (s *projectService) DeleteFolder(ctx context.Context, projectID, folderID, 
 		return err
 	}
 
+	if s.writeBehind != nil {
+		if err := s.writeBehind.Flush(ctx); err != nil {
+			log.Warn().Err(err).Str("project_id", projectID).Msg("Failed to flush write-behind buffer before DeleteFolder")
+		}
+	}
+
 	if err := s.projectRepo.DeleteFolder(ctx, folderID); err != nil {
 		log.Error().Err(err).Str("project_id", projectID).Str("folder_id", folderID).Msg("Failed to delete folder")
 		return utils.NewAppError(http.StatusInternalServerError, "failed to delete folder", err)
@@ -956,10 +1020,12 @@ func (s *projectService) SyncFolders(ctx context.Context, projectID, userID stri
 		return nil, domain.ErrInvalidInput
 	}
 
-	if _, err := s.verifyProjectWritable(ctx, projectID, userID); err != nil {
+	proj, err := s.verifyProjectWritable(ctx, projectID, userID)
+	if err != nil {
 		return nil, err
 	}
 
+	now := time.Now().UTC()
 	for _, folder := range folders {
 		fID := strings.TrimPrefix(folder.ID, "folder-")
 		if _, err := uuid.Parse(fID); err != nil {
@@ -980,6 +1046,16 @@ func (s *projectService) SyncFolders(ctx context.Context, projectID, userID stri
 			}
 		}
 		folder.ProjectID = projectID
+		folder.CreatedAt = now
+		folder.UpdatedAt = now
+	}
+
+	if s.writeBehind != nil {
+		if err := s.writeBehind.EnqueueFolders(ctx, projectID, proj.WorkspaceID, userID, folders); err == nil {
+			return folders, nil
+		} else {
+			log.Warn().Err(err).Str("project_id", projectID).Msg("Write-behind enqueue failed, falling back to direct DB sync folders")
+		}
 	}
 
 	if err := s.projectRepo.SyncFolders(ctx, projectID, folders); err != nil {
@@ -1019,7 +1095,8 @@ func (s *projectService) UpsertRequest(ctx context.Context, projectID, userID st
 		return nil, domain.ErrInvalidInput
 	}
 
-	if _, err := s.verifyProjectWritable(ctx, projectID, userID); err != nil {
+	proj, err := s.verifyProjectWritable(ctx, projectID, userID)
+	if err != nil {
 		return nil, err
 	}
 
@@ -1048,6 +1125,17 @@ func (s *projectService) UpsertRequest(ctx context.Context, projectID, userID st
 		reqType = "rest"
 	}
 	req.Type = domain.RequestType(reqType)
+	now := time.Now().UTC()
+	req.CreatedAt = now
+	req.UpdatedAt = now
+
+	if s.writeBehind != nil {
+		if err := s.writeBehind.EnqueueRequests(ctx, projectID, proj.WorkspaceID, userID, []*domain.Request{req}); err == nil {
+			return req, nil
+		} else {
+			log.Warn().Err(err).Str("project_id", projectID).Str("request_id", req.ID).Msg("Write-behind enqueue failed, falling back to direct DB upsert request")
+		}
+	}
 
 	if err := s.projectRepo.UpsertRequest(ctx, req); err != nil {
 		log.Error().Err(err).Str("project_id", projectID).Str("request_id", req.ID).Msg("Failed to upsert request")
@@ -1070,6 +1158,12 @@ func (s *projectService) DeleteRequest(ctx context.Context, projectID, requestID
 		return err
 	}
 
+	if s.writeBehind != nil {
+		if err := s.writeBehind.Flush(ctx); err != nil {
+			log.Warn().Err(err).Str("project_id", projectID).Msg("Failed to flush write-behind buffer before DeleteRequest")
+		}
+	}
+
 	if err := s.projectRepo.DeleteRequest(ctx, requestID); err != nil {
 		log.Error().Err(err).Str("project_id", projectID).Str("request_id", requestID).Msg("Failed to delete request")
 		return utils.NewAppError(http.StatusInternalServerError, "failed to delete request", err)
@@ -1087,10 +1181,12 @@ func (s *projectService) SyncRequests(ctx context.Context, projectID, userID str
 		return nil, domain.ErrInvalidInput
 	}
 
-	if _, err := s.verifyProjectWritable(ctx, projectID, userID); err != nil {
+	proj, err := s.verifyProjectWritable(ctx, projectID, userID)
+	if err != nil {
 		return nil, err
 	}
 
+	now := time.Now().UTC()
 	for _, req := range requests {
 		rID := strings.TrimPrefix(req.ID, "req-")
 		if _, err := uuid.Parse(rID); err != nil {
@@ -1111,6 +1207,16 @@ func (s *projectService) SyncRequests(ctx context.Context, projectID, userID str
 			}
 		}
 		req.ProjectID = projectID
+		req.CreatedAt = now
+		req.UpdatedAt = now
+	}
+
+	if s.writeBehind != nil {
+		if err := s.writeBehind.EnqueueRequests(ctx, projectID, proj.WorkspaceID, userID, requests); err == nil {
+			return requests, nil
+		} else {
+			log.Warn().Err(err).Str("project_id", projectID).Msg("Write-behind enqueue failed, falling back to direct DB sync requests")
+		}
 	}
 
 	if err := s.projectRepo.SyncRequests(ctx, projectID, requests); err != nil {

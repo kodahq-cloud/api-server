@@ -21,6 +21,7 @@ type activityService struct {
 	projectRepo   ports.ProjectRepository
 	workspaceRepo ports.WorkspaceRepository
 	userRepo      ports.UserRepository
+	writeBehind   WriteBehindQueue
 }
 
 func NewActivityService(
@@ -35,6 +36,16 @@ func NewActivityService(
 		workspaceRepo: workspaceRepo,
 		userRepo:      userRepo,
 	}
+}
+
+// SetWriteBehind attaches a Redis write-behind queue for batching activity inserts.
+func (s *activityService) SetWriteBehind(wb WriteBehindQueue) {
+	s.writeBehind = wb
+}
+
+// IsWriteBehindEnabled reports whether activity inserts are buffered via Redis write-behind.
+func (s *activityService) IsWriteBehindEnabled() bool {
+	return s.writeBehind != nil
 }
 
 // loadAccessibleProject verifies the user may access the project and returns the project with its workspace.
@@ -147,6 +158,14 @@ func (s *activityService) PushProjectActivities(ctx context.Context, projectID, 
 			OccurredAt:  occurredAt,
 		})
 		accepted = append(accepted, a.ID)
+	}
+
+	if s.writeBehind != nil && len(toStore) > 0 {
+		if err := s.writeBehind.EnqueueActivities(ctx, projectID, ws.ID, userID, toStore); err == nil {
+			return accepted, ws.ID, nil
+		} else {
+			log.Warn().Err(err).Str("project_id", projectID).Msg("Write-behind activity enqueue failed, falling back to direct DB insert")
+		}
 	}
 
 	if err := s.activityRepo.InsertProjectActivities(ctx, toStore); err != nil {

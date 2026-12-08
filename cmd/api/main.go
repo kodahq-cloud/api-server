@@ -22,20 +22,38 @@ import (
 )
 
 type Application struct {
-	Router           *chi.Mux
-	GRPCServer       *grpcadapter.Server
-	Config           *config.Config
-	WorkspaceService ports.WorkspaceService
-	ActivityService  ports.ActivityService
+	Router            *chi.Mux
+	GRPCServer        *grpcadapter.Server
+	Config            *config.Config
+	WorkspaceService  ports.WorkspaceService
+	ProjectService    ports.ProjectService
+	ActivityService   ports.ActivityService
+	WriteBehindBuffer *service.WriteBehindBuffer
 }
 
-func NewApplication(router *chi.Mux, grpcServer *grpcadapter.Server, cfg *config.Config, workspaceService ports.WorkspaceService, activityService ports.ActivityService) *Application {
+func NewApplication(
+	router *chi.Mux,
+	grpcServer *grpcadapter.Server,
+	cfg *config.Config,
+	workspaceService ports.WorkspaceService,
+	projectService ports.ProjectService,
+	activityService ports.ActivityService,
+	writeBehindBuffer *service.WriteBehindBuffer,
+) *Application {
+	if s, ok := projectService.(interface{ SetWriteBehind(service.WriteBehindQueue) }); ok && writeBehindBuffer != nil {
+		s.SetWriteBehind(writeBehindBuffer)
+	}
+	if s, ok := activityService.(interface{ SetWriteBehind(service.WriteBehindQueue) }); ok && writeBehindBuffer != nil {
+		s.SetWriteBehind(writeBehindBuffer)
+	}
 	return &Application{
-		Router:           router,
-		GRPCServer:       grpcServer,
-		Config:           cfg,
-		WorkspaceService: workspaceService,
-		ActivityService:  activityService,
+		Router:            router,
+		GRPCServer:        grpcServer,
+		Config:            cfg,
+		WorkspaceService:  workspaceService,
+		ProjectService:    projectService,
+		ActivityService:   activityService,
+		WriteBehindBuffer: writeBehindBuffer,
 	}
 }
 
@@ -81,6 +99,10 @@ func main() {
 	service.StartWorkspaceCleaner(cleanerCtx, app.WorkspaceService)
 	// Purge activity history beyond the retention window (7 days Free, 60 days Pro)
 	service.StartActivityCleaner(cleanerCtx, app.ActivityService)
+	// Start Redis write-behind buffer worker (flushes every 4s or 500 items)
+	if app.WriteBehindBuffer != nil {
+		app.WriteBehindBuffer.Start(cleanerCtx)
+	}
 
 	// 5. Configure HTTP Server (RESTful API & Webhooks)
 	httpSrv := &http.Server{
@@ -125,6 +147,13 @@ func main() {
 
 	if err := httpSrv.Shutdown(ctx); err != nil {
 		logApp.Error().Err(err).Msg("HTTP server forced to shutdown")
+	}
+
+	if app.WriteBehindBuffer != nil {
+		wbCtx, wbCancel := context.WithTimeout(context.Background(), 15*time.Second)
+		app.WriteBehindBuffer.Stop(wbCtx)
+		wbCancel()
+		logApp.Info().Msg("Write-behind buffer flushed and stopped")
 	}
 
 	logApp.Info().Msg("Application stopped gracefully")

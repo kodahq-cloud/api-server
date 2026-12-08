@@ -22,6 +22,13 @@ type ProjectHandler struct {
 	eventBus        ports.EventBus
 }
 
+func isWriteBehindActive(svc any) bool {
+	if c, ok := svc.(interface{ IsWriteBehindEnabled() bool }); ok {
+		return c.IsWriteBehindEnabled()
+	}
+	return false
+}
+
 func NewProjectHandler(projectService ports.ProjectService, activityService ports.ActivityService, eventBus ports.EventBus) *ProjectHandler {
 	return &ProjectHandler{
 		projectService:  projectService,
@@ -311,7 +318,7 @@ func (h *ProjectHandler) UpsertEnvironment(ctx context.Context, req *pb.UpsertEn
 		return nil, toStatusError(err)
 	}
 
-	if h.eventBus != nil {
+	if h.eventBus != nil && !isWriteBehindActive(h.projectService) {
 		wsID, _ := h.projectService.GetProjectWorkspaceID(ctx, req.GetProjectId(), payload.UserID)
 		envJSON, _ := json.Marshal(saved)
 		_ = h.eventBus.PublishWorkspaceEvent(ctx, wsID, &pb.WorkspaceEvent{
@@ -379,7 +386,7 @@ func (h *ProjectHandler) SyncEnvironments(ctx context.Context, req *pb.SyncEnvir
 		return nil, toStatusError(err)
 	}
 
-	if h.eventBus != nil {
+	if h.eventBus != nil && !isWriteBehindActive(h.projectService) {
 		wsID, _ := h.projectService.GetProjectWorkspaceID(ctx, req.GetProjectId(), payload.UserID)
 		envJSON, _ := json.Marshal(res)
 		_ = h.eventBus.PublishWorkspaceEvent(ctx, wsID, &pb.WorkspaceEvent{

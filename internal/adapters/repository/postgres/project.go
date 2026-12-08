@@ -566,14 +566,13 @@ func (r *projectRepository) DeleteEnvironment(ctx context.Context, id string) er
 }
 
 func (r *projectRepository) SyncEnvironments(ctx context.Context, projectID string, envs []*domain.Environment) error {
-	tx, err := r.db.BeginTxx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("failed to begin transaction: %w", err)
+	if len(envs) == 0 {
+		return nil
 	}
-	defer func() {
-		_ = tx.Rollback()
-	}()
 
+	// Deduplicate by ID (last wins) to avoid PostgreSQL "ON CONFLICT DO UPDATE command cannot affect row a second time".
+	dedup := make(map[string]*domain.Environment, len(envs))
+	order := make([]string, 0, len(envs))
 	for _, env := range envs {
 		if env.ID == "" {
 			id, err := uuid.NewV7()
@@ -583,24 +582,33 @@ func (r *projectRepository) SyncEnvironments(ctx context.Context, projectID stri
 			env.ID = id.String()
 		}
 		env.ProjectID = projectID
-
-		_, err = tx.ExecContext(ctx, `
-			INSERT INTO environments (id, project_id, name, color, created_at, updated_at)
-			VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-			ON CONFLICT (id) DO UPDATE SET
-				name = EXCLUDED.name,
-				color = EXCLUDED.color,
-				updated_at = CURRENT_TIMESTAMP
-		`, env.ID, env.ProjectID, env.Name, env.Color)
-		if err != nil {
-			return fmt.Errorf("failed to upsert environment in sync: %w", err)
+		if _, exists := dedup[env.ID]; !exists {
+			order = append(order, env.ID)
 		}
+		dedup[env.ID] = env
+	}
 
-		_, err = tx.ExecContext(ctx, `DELETE FROM environment_values WHERE env_id = $1`, env.ID)
-		if err != nil {
-			return fmt.Errorf("failed to clear values for sync: %w", err)
-		}
+	tx, err := r.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer func() {
+		_ = tx.Rollback()
+	}()
 
+	envInsert := r.builder.
+		Insert("environments").
+		Columns("id", "project_id", "name", "color", "created_at", "updated_at")
+	envIDs := make([]string, 0, len(order))
+	var allValues []*domain.EnvironmentValue
+
+	for _, id := range order {
+		env := dedup[id]
+		envIDs = append(envIDs, env.ID)
+		envInsert = envInsert.Values(
+			env.ID, env.ProjectID, env.Name, env.Color,
+			sq.Expr("CURRENT_TIMESTAMP"), sq.Expr("CURRENT_TIMESTAMP"),
+		)
 		for _, val := range env.Values {
 			if val.ID == "" {
 				valID, err := uuid.NewV7()
@@ -610,14 +618,49 @@ func (r *projectRepository) SyncEnvironments(ctx context.Context, projectID stri
 				val.ID = valID.String()
 			}
 			val.EnvID = env.ID
+			allValues = append(allValues, val)
+		}
+	}
 
-			_, err = tx.ExecContext(ctx, `
-				INSERT INTO environment_values (id, env_id, name, value, created_at, updated_at)
-				VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-			`, val.ID, val.EnvID, val.Name, val.Value)
-			if err != nil {
-				return fmt.Errorf("failed to insert value in sync: %w", err)
-			}
+	envQuery, envArgs, err := envInsert.Suffix(`
+		ON CONFLICT (id) DO UPDATE SET
+			name = EXCLUDED.name,
+			color = EXCLUDED.color,
+			updated_at = CURRENT_TIMESTAMP
+	`).ToSql()
+	if err != nil {
+		return fmt.Errorf("failed to build batch upsert environments query: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, envQuery, envArgs...); err != nil {
+		return fmt.Errorf("failed to batch upsert environments in sync: %w", err)
+	}
+
+	delQuery, delArgs, err := r.builder.Delete("environment_values").Where(sq.Eq{"env_id": envIDs}).ToSql()
+	if err != nil {
+		return fmt.Errorf("failed to build clear values query for sync: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, delQuery, delArgs...); err != nil {
+		return fmt.Errorf("failed to clear values for sync: %w", err)
+	}
+
+	const maxValuesPerInsert = 1000
+	for start := 0; start < len(allValues); start += maxValuesPerInsert {
+		end := min(start+maxValuesPerInsert, len(allValues))
+		valInsert := r.builder.
+			Insert("environment_values").
+			Columns("id", "env_id", "name", "value", "created_at", "updated_at")
+		for _, val := range allValues[start:end] {
+			valInsert = valInsert.Values(
+				val.ID, val.EnvID, val.Name, val.Value,
+				sq.Expr("CURRENT_TIMESTAMP"), sq.Expr("CURRENT_TIMESTAMP"),
+			)
+		}
+		valQuery, valArgs, err := valInsert.ToSql()
+		if err != nil {
+			return fmt.Errorf("failed to build batch insert environment values query: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, valQuery, valArgs...); err != nil {
+			return fmt.Errorf("failed to batch insert values in sync: %w", err)
 		}
 	}
 
@@ -746,14 +789,12 @@ func (r *projectRepository) DeleteFolder(ctx context.Context, id string) error {
 }
 
 func (r *projectRepository) SyncFolders(ctx context.Context, projectID string, folders []*domain.Folder) error {
-	tx, err := r.db.BeginTxx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("failed to begin transaction: %w", err)
+	if len(folders) == 0 {
+		return nil
 	}
-	defer func() {
-		_ = tx.Rollback()
-	}()
 
+	dedup := make(map[string]*domain.Folder, len(folders))
+	order := make([]string, 0, len(folders))
 	for _, folder := range folders {
 		if folder.ID == "" {
 			id, err := uuid.NewV7()
@@ -763,26 +804,52 @@ func (r *projectRepository) SyncFolders(ctx context.Context, projectID string, f
 			folder.ID = id.String()
 		}
 		folder.ProjectID = projectID
-
-		var parentID any = nil
-		if folder.ParentID != nil && *folder.ParentID != "" {
-			pID := strings.TrimPrefix(*folder.ParentID, "folder-")
-			if _, err := uuid.Parse(pID); err == nil {
-				parentID = pID
-			}
+		if _, exists := dedup[folder.ID]; !exists {
+			order = append(order, folder.ID)
 		}
+		dedup[folder.ID] = folder
+	}
 
-		_, err = tx.ExecContext(ctx, `
-			INSERT INTO folders (id, parent_id, project_id, name, sort, created_at, updated_at)
-			VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+	tx, err := r.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	const maxFoldersPerInsert = 500
+	for start := 0; start < len(order); start += maxFoldersPerInsert {
+		end := min(start+maxFoldersPerInsert, len(order))
+		insert := r.builder.
+			Insert("folders").
+			Columns("id", "parent_id", "project_id", "name", "sort", "created_at", "updated_at")
+		for _, id := range order[start:end] {
+			folder := dedup[id]
+			var parentID any = nil
+			if folder.ParentID != nil && *folder.ParentID != "" {
+				pID := strings.TrimPrefix(*folder.ParentID, "folder-")
+				if _, err := uuid.Parse(pID); err == nil {
+					parentID = pID
+				}
+			}
+			insert = insert.Values(
+				folder.ID, parentID, folder.ProjectID, folder.Name, folder.Sort,
+				sq.Expr("CURRENT_TIMESTAMP"), sq.Expr("CURRENT_TIMESTAMP"),
+			)
+		}
+		query, args, err := insert.Suffix(`
 			ON CONFLICT (id) DO UPDATE SET
 				parent_id = EXCLUDED.parent_id,
 				name = EXCLUDED.name,
 				sort = EXCLUDED.sort,
 				updated_at = CURRENT_TIMESTAMP
-		`, folder.ID, parentID, folder.ProjectID, folder.Name, folder.Sort)
+		`).ToSql()
 		if err != nil {
-			return fmt.Errorf("failed to upsert folder in sync: %w", err)
+			return fmt.Errorf("failed to build batch upsert folders query: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, query, args...); err != nil {
+			return fmt.Errorf("failed to batch upsert folders in sync: %w", err)
 		}
 	}
 
@@ -935,6 +1002,34 @@ func (r *projectRepository) DeleteRequest(ctx context.Context, id string) error 
 }
 
 func (r *projectRepository) SyncRequests(ctx context.Context, projectID string, requests []*domain.Request) error {
+	if len(requests) == 0 {
+		return nil
+	}
+
+	dedup := make(map[string]*domain.Request, len(requests))
+	order := make([]string, 0, len(requests))
+	for _, req := range requests {
+		if req.ID == "" {
+			id, err := uuid.NewV7()
+			if err != nil {
+				id = uuid.Must(uuid.NewRandom())
+			}
+			req.ID = id.String()
+		}
+		req.ProjectID = projectID
+
+		reqType := strings.ToLower(strings.TrimSpace(string(req.Type)))
+		if reqType != "rest" && reqType != "graphql" && reqType != "grpc" && reqType != "websocket" {
+			reqType = "rest"
+		}
+		req.Type = domain.RequestType(reqType)
+
+		if _, exists := dedup[req.ID]; !exists {
+			order = append(order, req.ID)
+		}
+		dedup[req.ID] = req
+	}
+
 	tx, err := r.db.BeginTxx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("failed to begin transaction: %w", err)
@@ -956,35 +1051,29 @@ func (r *projectRepository) SyncRequests(ctx context.Context, projectID string, 
 		folderRows.Close()
 	}
 
-	for _, req := range requests {
-		if req.ID == "" {
-			id, err := uuid.NewV7()
-			if err != nil {
-				id = uuid.Must(uuid.NewRandom())
-			}
-			req.ID = id.String()
-		}
-		req.ProjectID = projectID
-
-		reqType := strings.ToLower(strings.TrimSpace(string(req.Type)))
-		if reqType != "rest" && reqType != "graphql" && reqType != "grpc" && reqType != "websocket" {
-			reqType = "rest"
-		}
-		req.Type = domain.RequestType(reqType)
-
-		var folderID any = nil
-		if req.FolderID != nil && *req.FolderID != "" {
-			fID := strings.TrimPrefix(*req.FolderID, "folder-")
-			if _, err := uuid.Parse(fID); err == nil {
-				if validFolderIDs[fID] {
-					folderID = fID
+	const maxRequestsPerInsert = 500
+	for start := 0; start < len(order); start += maxRequestsPerInsert {
+		end := min(start+maxRequestsPerInsert, len(order))
+		insert := r.builder.
+			Insert("requests").
+			Columns("id", "folder_id", "project_id", "name", "type", "config", "sort", "created_at", "updated_at")
+		for _, id := range order[start:end] {
+			req := dedup[id]
+			var folderID any = nil
+			if req.FolderID != nil && *req.FolderID != "" {
+				fID := strings.TrimPrefix(*req.FolderID, "folder-")
+				if _, err := uuid.Parse(fID); err == nil {
+					if validFolderIDs[fID] {
+						folderID = fID
+					}
 				}
 			}
+			insert = insert.Values(
+				req.ID, folderID, req.ProjectID, req.Name, req.Type, req.Config, req.Sort,
+				sq.Expr("CURRENT_TIMESTAMP"), sq.Expr("CURRENT_TIMESTAMP"),
+			)
 		}
-
-		_, err = tx.ExecContext(ctx, `
-			INSERT INTO requests (id, folder_id, project_id, name, type, config, sort, created_at, updated_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+		query, args, err := insert.Suffix(`
 			ON CONFLICT (id) DO UPDATE SET
 				folder_id = EXCLUDED.folder_id,
 				name = EXCLUDED.name,
@@ -992,9 +1081,12 @@ func (r *projectRepository) SyncRequests(ctx context.Context, projectID string, 
 				config = EXCLUDED.config,
 				sort = EXCLUDED.sort,
 				updated_at = CURRENT_TIMESTAMP
-		`, req.ID, folderID, req.ProjectID, req.Name, req.Type, req.Config, req.Sort)
+		`).ToSql()
 		if err != nil {
-			return fmt.Errorf("failed to upsert request in sync: %w", err)
+			return fmt.Errorf("failed to build batch upsert requests query: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, query, args...); err != nil {
+			return fmt.Errorf("failed to batch upsert requests in sync: %w", err)
 		}
 	}
 
