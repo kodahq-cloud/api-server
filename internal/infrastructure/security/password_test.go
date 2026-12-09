@@ -26,3 +26,10 @@ func TestPasswordHashing(t *testing.T) {
 		t.Error("expected wrong password to fail check")
 	}
 }
+
+func TestDefaultAdminBcryptHash(t *testing.T) {
+	hash := "$2b$10$bFOny39i3AHJv./B/sCEAeuOOtbMtjP6iRdw6rcV1vnyilPf7TyOa"
+	if err := security.CheckPassword("sa@passsa", hash); err != nil {
+		t.Errorf("expected default admin password to match hash, got: %v", err)
+	}
+}
