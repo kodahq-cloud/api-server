@@ -1,7 +1,7 @@
 CREATE TABLE IF NOT EXISTS plans (
     id VARCHAR(50) PRIMARY KEY,
     name VARCHAR(100) NOT NULL,
-    type VARCHAR(50) NOT NULL UNIQUE,
+    type VARCHAR(50) NOT NULL,
     original_price_per_seat NUMERIC(15, 2) NOT NULL DEFAULT 0,
     discounted_price_per_seat NUMERIC(15, 2) NOT NULL DEFAULT 0,
     discount_percentage NUMERIC(5, 2) NOT NULL DEFAULT 0,
@@ -14,7 +14,8 @@ CREATE TABLE IF NOT EXISTS plans (
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     sort_order INT NOT NULL DEFAULT 0,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT plans_type_billing_period_key UNIQUE (type, billing_period)
 );
 
 -- Seed initial plans
@@ -38,10 +39,10 @@ VALUES
 ),
 (
     'plan_pro',
-    'Pro',
+    'Pro (Bulanan)',
     'pro',
-    50000.0,
-    25000.0,
+    60000.0,
+    30000.0,
     50.0,
     1,
     100,
@@ -51,6 +52,22 @@ VALUES
     '["Unlimited Team Members & Seats", "High-speed Cloud Sync", "Granular Role-based Access Controls", "Client-side RSA-4096 & AES-256 Encryption", "Priority Email & Community Support"]'::jsonb,
     TRUE,
     2
+),
+(
+    'plan_pro_yearly',
+    'Pro (Tahunan)',
+    'pro',
+    720000.0,
+    300000.0,
+    58.33,
+    1,
+    100,
+    1,
+    'IDR',
+    'yearly',
+    '["Unlimited Team Members & Seats", "High-speed Cloud Sync", "Granular Role-based Access Controls", "Client-side RSA-4096 & AES-256 Encryption", "Priority Email & Community Support", "Hemat 2 Bulan (Bayar 10 Bulan)"]'::jsonb,
+    TRUE,
+    3
 ),
 (
     'plan_enterprise',
@@ -66,7 +83,7 @@ VALUES
     'monthly',
     '["Everything in Pro", "Custom Seat Allocations", "Dedicated Support Manager", "Custom SLAs & Compliance Reports", "Custom SSO & Identity Integrations"]'::jsonb,
     TRUE,
-    3
+    4
 )
 ON CONFLICT (id) DO UPDATE SET
     name = EXCLUDED.name,
@@ -79,4 +96,6 @@ ON CONFLICT (id) DO UPDATE SET
     currency = EXCLUDED.currency,
     billing_period = EXCLUDED.billing_period,
     features = EXCLUDED.features,
+    is_active = EXCLUDED.is_active,
+    sort_order = EXCLUDED.sort_order,
     updated_at = CURRENT_TIMESTAMP;

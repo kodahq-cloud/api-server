@@ -1,0 +1,188 @@
+{
+  "version": "1.0",
+  "exportedAt": "2026-12-09T10:30:00.000Z",
+  "project": {
+    "name": "Koda API - Admin REST API"
+  },
+  "folders": [
+    {
+      "id": "folder-admin-auth",
+      "name": "Auth",
+      "parent_id": "",
+      "sort": 0
+    },
+    {
+      "id": "folder-admin-dashboard",
+      "name": "Dashboard",
+      "parent_id": "",
+      "sort": 1
+    },
+    {
+      "id": "folder-admin-users",
+      "name": "Users",
+      "parent_id": "",
+      "sort": 2
+    },
+    {
+      "id": "folder-admin-payment-configs",
+      "name": "Payment Configs",
+      "parent_id": "",
+      "sort": 3
+    }
+  ],
+  "requests": [
+    {
+      "id": "req-admin-login",
+      "name": "Admin Login",
+      "method": "POST",
+      "url": "{{base_url}}/admin/login",
+      "folder_id": "folder-admin-auth",
+      "protocol": "rest",
+      "sort": 0,
+      "headers": [
+        { "key": "Content-Type", "value": "application/json", "enabled": true }
+      ],
+      "queryParams": [],
+      "bodyType": "json",
+      "body": "{\n  \"email\": \"admin@kodahq.cloud\",\n  \"password\": \"your_admin_password\"\n}",
+      "postResponseScript": "if (res.status === 200 && res.body?.data?.access_token) {\n  koda.env.set('admin_token', res.body.data.access_token);\n}"
+    },
+    {
+      "id": "req-admin-me",
+      "name": "Get Admin Profile",
+      "method": "GET",
+      "url": "{{base_url}}/admin/me",
+      "folder_id": "folder-admin-auth",
+      "protocol": "rest",
+      "sort": 1,
+      "headers": [
+        { "key": "Authorization", "value": "Bearer {{admin_token}}", "enabled": true }
+      ],
+      "queryParams": [],
+      "bodyType": "none",
+      "body": ""
+    },
+    {
+      "id": "req-admin-dashboard",
+      "name": "Get Dashboard Stats (Max 1 Year)",
+      "method": "GET",
+      "url": "{{base_url}}/admin/dashboard",
+      "folder_id": "folder-admin-dashboard",
+      "protocol": "rest",
+      "sort": 0,
+      "headers": [
+        { "key": "Authorization", "value": "Bearer {{admin_token}}", "enabled": true }
+      ],
+      "queryParams": [
+        { "key": "start_date", "value": "2026-11-09", "enabled": true },
+        { "key": "end_date", "value": "2026-12-09", "enabled": true }
+      ],
+      "bodyType": "none",
+      "body": ""
+    },
+    {
+      "id": "req-admin-users-list",
+      "name": "List Users",
+      "method": "GET",
+      "url": "{{base_url}}/admin/users",
+      "folder_id": "folder-admin-users",
+      "protocol": "rest",
+      "sort": 0,
+      "headers": [
+        { "key": "Authorization", "value": "Bearer {{admin_token}}", "enabled": true }
+      ],
+      "queryParams": [
+        { "key": "page", "value": "1", "enabled": true },
+        { "key": "limit", "value": "20", "enabled": true },
+        { "key": "search", "value": "", "enabled": false },
+        { "key": "plan", "value": "pro", "enabled": false },
+        { "key": "status", "value": "active", "enabled": false }
+      ],
+      "bodyType": "none",
+      "body": ""
+    },
+    {
+      "id": "req-admin-user-detail",
+      "name": "Get User Detail",
+      "method": "GET",
+      "url": "{{base_url}}/admin/users/{{user_id}}",
+      "folder_id": "folder-admin-users",
+      "protocol": "rest",
+      "sort": 1,
+      "headers": [
+        { "key": "Authorization", "value": "Bearer {{admin_token}}", "enabled": true }
+      ],
+      "queryParams": [],
+      "bodyType": "none",
+      "body": ""
+    },
+    {
+      "id": "req-admin-payment-configs-list",
+      "name": "List Payment Method Configs",
+      "method": "GET",
+      "url": "{{base_url}}/admin/payment-configs",
+      "folder_id": "folder-admin-payment-configs",
+      "protocol": "rest",
+      "sort": 0,
+      "headers": [
+        { "key": "Authorization", "value": "Bearer {{admin_token}}", "enabled": true }
+      ],
+      "queryParams": [],
+      "bodyType": "none",
+      "body": ""
+    },
+    {
+      "id": "req-admin-payment-configs-upsert",
+      "name": "Setup Payment Method Configs (Batch)",
+      "method": "PUT",
+      "url": "{{base_url}}/admin/payment-configs",
+      "folder_id": "folder-admin-payment-configs",
+      "protocol": "rest",
+      "sort": 1,
+      "headers": [
+        { "key": "Authorization", "value": "Bearer {{admin_token}}", "enabled": true },
+        { "key": "Content-Type", "value": "application/json", "enabled": true }
+      ],
+      "queryParams": [],
+      "bodyType": "json",
+      "body": "{\n  \"methods\": [\n    {\n      \"code\": \"NQ\",\n      \"name\": \"Nobu QRIS\",\n      \"is_enabled\": true,\n      \"min_amount\": 10000,\n      \"sort_order\": 1\n    },\n    {\n      \"code\": \"SP\",\n      \"name\": \"ShopeePay QRIS\",\n      \"is_enabled\": true,\n      \"min_amount\": 10000,\n      \"sort_order\": 2\n    },\n    {\n      \"code\": \"BC\",\n      \"name\": \"BCA Virtual Account\",\n      \"is_enabled\": false,\n      \"min_amount\": 50000,\n      \"sort_order\": 3\n    }\n  ]\n}"
+    },
+    {
+      "id": "req-admin-payment-configs-delete",
+      "name": "Delete Payment Method Config",
+      "method": "DELETE",
+      "url": "{{base_url}}/admin/payment-configs/BC",
+      "folder_id": "folder-admin-payment-configs",
+      "protocol": "rest",
+      "sort": 2,
+      "headers": [
+        { "key": "Authorization", "value": "Bearer {{admin_token}}", "enabled": true }
+      ],
+      "queryParams": [],
+      "bodyType": "none",
+      "body": ""
+    }
+  ],
+  "environments": [
+    {
+      "id": "env-admin-local",
+      "name": "Local Admin",
+      "color": "#3b82f6",
+      "variables": [
+        { "id": "var-local-base-url", "key": "base_url", "value": "http://localhost:8080", "enabled": true },
+        { "id": "var-local-token", "key": "admin_token", "value": "", "enabled": true },
+        { "id": "var-local-user-id", "key": "user_id", "value": "", "enabled": true }
+      ]
+    },
+    {
+      "id": "env-admin-prod",
+      "name": "Production Admin",
+      "color": "#10b981",
+      "variables": [
+        { "id": "var-prod-base-url", "key": "base_url", "value": "https://api.kodahq.cloud", "enabled": true },
+        { "id": "var-prod-token", "key": "admin_token", "value": "", "enabled": true },
+        { "id": "var-prod-user-id", "key": "user_id", "value": "", "enabled": true }
+      ]
+    }
+  ]
+}

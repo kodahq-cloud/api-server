@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -52,8 +53,9 @@ type Config struct {
 	DuitkuAPIKey         string        `mapstructure:"DUITKU_API_KEY"`
 	DuitkuSandbox        bool          `mapstructure:"DUITKU_SANDBOX"`
 	DutikuSandbox        bool          `mapstructure:"DUTIKU_SANDBOX"`
-	DuitkuCallbackURL    string        `mapstructure:"DUITKU_CALLBACK_URL"`
-	DuitkuReturnURL      string        `mapstructure:"DUITKU_RETURN_URL"`
+	DuitkuCallbackURL            string        `mapstructure:"DUITKU_CALLBACK_URL"`
+	DuitkuReturnURL              string        `mapstructure:"DUITKU_RETURN_URL"`
+	DuitkuEnabledPaymentMethods  string        `mapstructure:"DUITKU_ENABLED_PAYMENT_METHODS"`
 	SentryDSN            string        `mapstructure:"SENTRY_DSN"`
 	S3Endpoint           string        `mapstructure:"S3_ENDPOINT"`
 	S3Region             string        `mapstructure:"S3_REGION"`
@@ -116,6 +118,7 @@ func LoadConfig(path string) (*Config, error) {
 	viper.SetDefault("DUTIKU_SANDBOX", true)
 	viper.SetDefault("DUITKU_CALLBACK_URL", "")
 	viper.SetDefault("DUITKU_RETURN_URL", "")
+	viper.SetDefault("DUITKU_ENABLED_PAYMENT_METHODS", "")
 	viper.SetDefault("SENTRY_DSN", "")
 	viper.SetDefault("S3_ENDPOINT", "")
 	viper.SetDefault("S3_REGION", "us-east-1")
@@ -180,5 +183,21 @@ func (c *Config) DuitkuBaseURL() string {
 		return "https://sandbox.duitku.com"
 	}
 	return "https://passport.duitku.com"
+}
+
+// AllowedDuitkuPaymentMethods parses DUITKU_ENABLED_PAYMENT_METHODS (comma-separated Duitku codes).
+// Returns an empty map when unconfigured, meaning all methods returned by Duitku are allowed.
+func (c *Config) AllowedDuitkuPaymentMethods() map[string]struct{} {
+	allowed := make(map[string]struct{})
+	if c == nil || strings.TrimSpace(c.DuitkuEnabledPaymentMethods) == "" {
+		return allowed
+	}
+	for _, raw := range strings.Split(c.DuitkuEnabledPaymentMethods, ",") {
+		code := strings.ToUpper(strings.TrimSpace(raw))
+		if code != "" {
+			allowed[code] = struct{}{}
+		}
+	}
+	return allowed
 }
 

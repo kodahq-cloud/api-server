@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/kodahq-cloud/api-server/internal/domain"
@@ -23,24 +25,31 @@ import (
 type paymentService struct {
 	cfg        *config.Config
 	httpClient *http.Client
+	configRepo ports.PaymentMethodConfigRepository
 }
 
-func NewPaymentService(cfg *config.Config) ports.PaymentService {
+func NewPaymentService(cfg *config.Config, configRepo ports.PaymentMethodConfigRepository) ports.PaymentService {
 	return &paymentService{
 		cfg: cfg,
 		httpClient: &http.Client{
 			Timeout: 15 * time.Second,
 		},
+		configRepo: configRepo,
 	}
 }
 
-func NewPaymentServiceWithClient(cfg *config.Config, httpClient *http.Client) ports.PaymentService {
+func NewPaymentServiceWithClient(cfg *config.Config, httpClient *http.Client, configRepo ...ports.PaymentMethodConfigRepository) ports.PaymentService {
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: 15 * time.Second}
+	}
+	var repo ports.PaymentMethodConfigRepository
+	if len(configRepo) > 0 {
+		repo = configRepo[0]
 	}
 	return &paymentService{
 		cfg:        cfg,
 		httpClient: httpClient,
+		configRepo: repo,
 	}
 }
 
@@ -116,6 +125,23 @@ func (s *paymentService) GetPaymentMethods(ctx context.Context, amount int64) (*
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to parse payment gateway response", err)
 	}
 
+	if filtered, applied, err := s.filterPaymentMethodsByDB(ctx, paymentResp.PaymentFee, amount); err != nil {
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to load payment method configs", err)
+	} else if applied {
+		paymentResp.PaymentFee = filtered
+		return &paymentResp, nil
+	}
+
+	if allowed := s.cfg.AllowedDuitkuPaymentMethods(); len(allowed) > 0 {
+		filtered := make([]domain.PaymentFeeItem, 0, len(paymentResp.PaymentFee))
+		for _, item := range paymentResp.PaymentFee {
+			if _, ok := allowed[strings.ToUpper(strings.TrimSpace(item.PaymentMethod))]; ok {
+				filtered = append(filtered, item)
+			}
+		}
+		paymentResp.PaymentFee = filtered
+	}
+
 	return &paymentResp, nil
 }
 
@@ -138,6 +164,10 @@ type duitkuInquiryPayload struct {
 func (s *paymentService) RequestTransaction(ctx context.Context, req domain.DuitkuInquiryRequest) (*domain.DuitkuInquiryResponse, error) {
 	if req.PaymentAmount <= 0 || req.MerchantOrderID == "" || req.PaymentMethod == "" {
 		return nil, domain.ErrInvalidInput
+	}
+
+	if err := s.validatePaymentMethodAllowed(ctx, req.PaymentMethod, req.PaymentAmount); err != nil {
+		return nil, err
 	}
 
 	// Signature formula: HMAC_SHA256(merchantCode + merchantOrderId + paymentAmount, apiKey)
@@ -286,4 +316,112 @@ func (s *paymentService) VerifyCallbackSignature(merchantCode, amountStr, mercha
 	stringToSign := fmt.Sprintf("%s%s%s", merchantCode, amountStr, merchantOrderID)
 	expectedSignature := generateHmacSha256(stringToSign, s.cfg.DuitkuAPIKey)
 	return hmac.Equal([]byte(expectedSignature), []byte(receivedSignature))
+}
+
+func (s *paymentService) ListPaymentMethodConfigs(ctx context.Context) ([]domain.PaymentMethodConfig, error) {
+	if s.configRepo == nil {
+		return []domain.PaymentMethodConfig{}, nil
+	}
+	configs, err := s.configRepo.ListPaymentMethodConfigs(ctx)
+	if err != nil {
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to list payment method configs", err)
+	}
+	return configs, nil
+}
+
+func (s *paymentService) UpsertPaymentMethodConfig(ctx context.Context, cfg *domain.PaymentMethodConfig) error {
+	if s.configRepo == nil {
+		return utils.NewAppError(http.StatusServiceUnavailable, "payment method config repository unavailable", nil)
+	}
+	if cfg == nil || strings.TrimSpace(cfg.Code) == "" || cfg.MinAmount < 0 {
+		return utils.NewAppError(http.StatusBadRequest, "invalid payment method config", domain.ErrInvalidInput)
+	}
+	if err := s.configRepo.UpsertPaymentMethodConfig(ctx, cfg); err != nil {
+		return utils.NewAppError(http.StatusInternalServerError, "failed to save payment method config", err)
+	}
+	return nil
+}
+
+func (s *paymentService) DeletePaymentMethodConfig(ctx context.Context, code string) error {
+	if s.configRepo == nil {
+		return utils.NewAppError(http.StatusServiceUnavailable, "payment method config repository unavailable", nil)
+	}
+	if strings.TrimSpace(code) == "" {
+		return utils.NewAppError(http.StatusBadRequest, "payment method code is required", domain.ErrInvalidInput)
+	}
+	if err := s.configRepo.DeletePaymentMethodConfig(ctx, code); err != nil {
+		return utils.NewAppError(http.StatusInternalServerError, "failed to delete payment method config", err)
+	}
+	return nil
+}
+
+func (s *paymentService) filterPaymentMethodsByDB(ctx context.Context, items []domain.PaymentFeeItem, amount int64) ([]domain.PaymentFeeItem, bool, error) {
+	if s.configRepo == nil {
+		return nil, false, nil
+	}
+	configs, err := s.configRepo.ListPaymentMethodConfigs(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(configs) == 0 {
+		return nil, false, nil
+	}
+
+	byCode := make(map[string]domain.PaymentMethodConfig, len(configs))
+	orderIdx := make(map[string]int, len(configs))
+	for i, c := range configs {
+		code := strings.ToUpper(strings.TrimSpace(c.Code))
+		byCode[code] = c
+		orderIdx[code] = i
+	}
+
+	filtered := make([]domain.PaymentFeeItem, 0, len(items))
+	for _, item := range items {
+		code := strings.ToUpper(strings.TrimSpace(item.PaymentMethod))
+		cfg, ok := byCode[code]
+		if !ok || !cfg.IsEnabled || amount < cfg.MinAmount {
+			continue
+		}
+		filtered = append(filtered, item)
+	}
+
+	sort.SliceStable(filtered, func(i, j int) bool {
+		ci := strings.ToUpper(strings.TrimSpace(filtered[i].PaymentMethod))
+		cj := strings.ToUpper(strings.TrimSpace(filtered[j].PaymentMethod))
+		return orderIdx[ci] < orderIdx[cj]
+	})
+
+	return filtered, true, nil
+}
+
+func (s *paymentService) validatePaymentMethodAllowed(ctx context.Context, paymentMethod string, amount int64) error {
+	code := strings.ToUpper(strings.TrimSpace(paymentMethod))
+
+	if s.configRepo != nil {
+		configs, err := s.configRepo.ListPaymentMethodConfigs(ctx)
+		if err != nil {
+			return utils.NewAppError(http.StatusInternalServerError, "failed to load payment method configs", err)
+		}
+		if len(configs) > 0 {
+			for _, c := range configs {
+				if strings.ToUpper(strings.TrimSpace(c.Code)) == code {
+					if !c.IsEnabled {
+						return utils.NewAppError(http.StatusBadRequest, fmt.Sprintf("payment method %s is not enabled", paymentMethod), domain.ErrInvalidInput)
+					}
+					if amount < c.MinAmount {
+						return utils.NewAppError(http.StatusBadRequest, fmt.Sprintf("payment method %s requires minimum amount %d", paymentMethod, c.MinAmount), domain.ErrInvalidInput)
+					}
+					return nil
+				}
+			}
+			return utils.NewAppError(http.StatusBadRequest, fmt.Sprintf("payment method %s is not enabled", paymentMethod), domain.ErrInvalidInput)
+		}
+	}
+
+	if allowed := s.cfg.AllowedDuitkuPaymentMethods(); len(allowed) > 0 {
+		if _, ok := allowed[code]; !ok {
+			return utils.NewAppError(http.StatusBadRequest, fmt.Sprintf("payment method %s is not enabled", paymentMethod), domain.ErrInvalidInput)
+		}
+	}
+	return nil
 }

@@ -48,6 +48,20 @@ func (d *dummyPaymentService) VerifyCallbackSignature(merchantCode, amountStr, m
 	return receivedSignature == "valid_sig"
 }
 
+func (d *dummyPaymentService) ListPaymentMethodConfigs(ctx context.Context) ([]domain.PaymentMethodConfig, error) {
+	return []domain.PaymentMethodConfig{
+		{Code: "NQ", Name: "Nobu QRIS", IsEnabled: true, MinAmount: 10000, SortOrder: 1},
+	}, nil
+}
+
+func (d *dummyPaymentService) UpsertPaymentMethodConfig(ctx context.Context, cfg *domain.PaymentMethodConfig) error {
+	return nil
+}
+
+func (d *dummyPaymentService) DeletePaymentMethodConfig(ctx context.Context, code string) error {
+	return nil
+}
+
 type dummyInvoiceServiceForPayment struct {
 	payCallbackCalled bool
 }

@@ -1,10 +1,14 @@
 package handler
 
 import (
+	"encoding/json"
 	"net/http"
 	"strconv"
 
+	"github.com/go-chi/chi/v5"
+	"github.com/kodahq-cloud/api-server/internal/domain"
 	"github.com/kodahq-cloud/api-server/internal/ports"
+	"github.com/kodahq-cloud/api-server/pkg/utils"
 
 	"github.com/rs/zerolog/log"
 )
@@ -94,4 +98,73 @@ func (h *PaymentHandler) HandleDuitkuCallback(w http.ResponseWriter, r *http.Req
 	w.Header().Set("Content-Type", "text/plain")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte("OK"))
+}
+
+// ListPaymentMethodConfigs handles GET /payment/configs to list configured payment method rules
+func (h *PaymentHandler) ListPaymentMethodConfigs(w http.ResponseWriter, r *http.Request) {
+	configs, err := h.paymentService.ListPaymentMethodConfigs(r.Context())
+	if err != nil {
+		ResponseError(w, r, err)
+		return
+	}
+	ResponseOK(w, r, "Payment method configs retrieved successfully", configs)
+}
+
+type upsertPaymentMethodConfigsBody struct {
+	Code      string                       `json:"code"`
+	Name      string                       `json:"name"`
+	IsEnabled *bool                        `json:"is_enabled"`
+	MinAmount int64                        `json:"min_amount"`
+	SortOrder int                          `json:"sort_order"`
+	Methods   []domain.PaymentMethodConfig `json:"methods"`
+}
+
+// UpsertPaymentMethodConfigs handles PUT /payment/configs for single or batch setup of payment methods
+func (h *PaymentHandler) UpsertPaymentMethodConfigs(w http.ResponseWriter, r *http.Request) {
+	var body upsertPaymentMethodConfigsBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, "invalid request body", err))
+		return
+	}
+
+	items := body.Methods
+	if len(items) == 0 && body.Code != "" {
+		enabled := true
+		if body.IsEnabled != nil {
+			enabled = *body.IsEnabled
+		}
+		items = []domain.PaymentMethodConfig{
+			{
+				Code:      body.Code,
+				Name:      body.Name,
+				IsEnabled: enabled,
+				MinAmount: body.MinAmount,
+				SortOrder: body.SortOrder,
+			},
+		}
+	}
+
+	if len(items) == 0 {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, "methods or code is required", domain.ErrInvalidInput))
+		return
+	}
+
+	for i := range items {
+		if err := h.paymentService.UpsertPaymentMethodConfig(r.Context(), &items[i]); err != nil {
+			ResponseError(w, r, err)
+			return
+		}
+	}
+
+	ResponseOK(w, r, "Payment method configs saved successfully", items)
+}
+
+// DeletePaymentMethodConfig handles DELETE /payment/configs/{code}
+func (h *PaymentHandler) DeletePaymentMethodConfig(w http.ResponseWriter, r *http.Request) {
+	code := chi.URLParam(r, "code")
+	if err := h.paymentService.DeletePaymentMethodConfig(r.Context(), code); err != nil {
+		ResponseError(w, r, err)
+		return
+	}
+	ResponseOK(w, r, "Payment method config deleted successfully", nil)
 }

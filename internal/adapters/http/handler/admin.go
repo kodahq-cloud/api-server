@@ -1,0 +1,109 @@
+package handler
+
+import (
+	"encoding/json"
+	"net/http"
+	"strconv"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-playground/validator/v10"
+	"github.com/kodahq-cloud/api-server/internal/domain"
+	"github.com/kodahq-cloud/api-server/internal/ports"
+	"github.com/kodahq-cloud/api-server/pkg/utils"
+)
+
+type AdminHandler struct {
+	adminService ports.AdminService
+	validate     *validator.Validate
+}
+
+func NewAdminHandler(adminService ports.AdminService, validate *validator.Validate) *AdminHandler {
+	return &AdminHandler{
+		adminService: adminService,
+		validate:     validate,
+	}
+}
+
+func (h *AdminHandler) Login(w http.ResponseWriter, r *http.Request) {
+	var req domain.AdminLoginRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, "invalid json request body", err))
+		return
+	}
+
+	if err := h.validate.StructCtx(r.Context(), &req); err != nil {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, err.Error(), err))
+		return
+	}
+
+	res, err := h.adminService.Login(r.Context(), req)
+	if err != nil {
+		ResponseError(w, r, err)
+		return
+	}
+
+	ResponseOK(w, r, "Admin login successful", res)
+}
+
+func (h *AdminHandler) GetMe(w http.ResponseWriter, r *http.Request) {
+	payload, ok := domain.GetAuthPayload(r.Context())
+	if !ok || payload == nil {
+		ResponseError(w, r, utils.NewAppError(http.StatusUnauthorized, "unauthorized"))
+		return
+	}
+
+	admin, err := h.adminService.GetProfile(r.Context(), payload.UserID)
+	if err != nil {
+		ResponseError(w, r, err)
+		return
+	}
+
+	ResponseOK(w, r, "Admin profile retrieved successfully", admin)
+}
+
+func (h *AdminHandler) ListUsers(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	page, _ := strconv.Atoi(q.Get("page"))
+	limit, _ := strconv.Atoi(q.Get("limit"))
+
+	res, err := h.adminService.ListUsers(r.Context(), domain.AdminUserListFilter{
+		Page:   page,
+		Limit:  limit,
+		Search: q.Get("search"),
+		Plan:   q.Get("plan"),
+		Status: q.Get("status"),
+	})
+	if err != nil {
+		ResponseError(w, r, err)
+		return
+	}
+
+	ResponseOK(w, r, "Users retrieved successfully", res)
+}
+
+func (h *AdminHandler) GetUserDetail(w http.ResponseWriter, r *http.Request) {
+	userID := chi.URLParam(r, "id")
+	if userID == "" {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, "user id is required", domain.ErrInvalidInput))
+		return
+	}
+
+	res, err := h.adminService.GetUserDetail(r.Context(), userID)
+	if err != nil {
+		ResponseError(w, r, err)
+		return
+	}
+
+	ResponseOK(w, r, "User detail retrieved successfully", res)
+}
+
+func (h *AdminHandler) GetDashboard(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	res, err := h.adminService.GetDashboard(r.Context(), q.Get("start_date"), q.Get("end_date"))
+	if err != nil {
+		ResponseError(w, r, err)
+		return
+	}
+
+	ResponseOK(w, r, "Admin dashboard retrieved successfully", res)
+}

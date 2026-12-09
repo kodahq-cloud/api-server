@@ -74,6 +74,7 @@ type RefreshTokenResponse struct {
 type TokenPayload struct {
 	ID        string    `json:"id"`
 	UserID    string    `json:"user_id"`
+	Role      string    `json:"role,omitempty"`
 	IssuedAt  time.Time `json:"issued_at"`
 	ExpiredAt time.Time `json:"expired_at"`
 }

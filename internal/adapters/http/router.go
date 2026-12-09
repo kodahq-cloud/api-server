@@ -19,6 +19,7 @@ func NewRouter(
 	invoiceHandler *handler.InvoiceHandler,
 	releaseHandler *handler.ReleaseHandler,
 	paymentHandler *handler.PaymentHandler,
+	adminHandler *handler.AdminHandler,
 	tokenMaker ports.TokenMaker,
 ) *chi.Mux {
 	r := chi.NewRouter()
@@ -86,6 +87,30 @@ func NewRouter(
 			r.Get("/invoices/{id}", invoiceHandler.GetInvoiceByID)
 			r.Post("/invoices/{id}/pay", invoiceHandler.PayInvoice)
 		}
+	})
+
+	// Admin REST API
+	r.Route("/admin", func(r chi.Router) {
+		if adminHandler != nil {
+			r.Post("/login", adminHandler.Login)
+		}
+
+		r.Group(func(r chi.Router) {
+			r.Use(customMiddleware.AdminAuthMiddleware(tokenMaker))
+
+			if adminHandler != nil {
+				r.Get("/me", adminHandler.GetMe)
+				r.Get("/dashboard", adminHandler.GetDashboard)
+				r.Get("/users", adminHandler.ListUsers)
+				r.Get("/users/{id}", adminHandler.GetUserDetail)
+			}
+
+			if paymentHandler != nil {
+				r.Get("/payment-configs", paymentHandler.ListPaymentMethodConfigs)
+				r.Put("/payment-configs", paymentHandler.UpsertPaymentMethodConfigs)
+				r.Delete("/payment-configs/{code}", paymentHandler.DeletePaymentMethodConfig)
+			}
+		})
 	})
 
 	return r

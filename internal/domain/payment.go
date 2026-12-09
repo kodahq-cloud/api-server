@@ -1,5 +1,18 @@
 package domain
 
+import "time"
+
+// PaymentMethodConfig stores server-side visibility and minimum amount rules per Duitku method code.
+type PaymentMethodConfig struct {
+	Code      string    `db:"code" json:"code"`
+	Name      string    `db:"name" json:"name"`
+	IsEnabled bool      `db:"is_enabled" json:"is_enabled"`
+	MinAmount int64     `db:"min_amount" json:"min_amount"`
+	SortOrder int       `db:"sort_order" json:"sort_order"`
+	CreatedAt time.Time `db:"created_at" json:"created_at"`
+	UpdatedAt time.Time `db:"updated_at" json:"updated_at"`
+}
+
 // PaymentFeeItem represents a payment method channel returned by Duitku
 type PaymentFeeItem struct {
 	PaymentMethod string `json:"paymentMethod"`

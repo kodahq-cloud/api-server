@@ -80,5 +80,20 @@ func TestLoadConfig_DefaultsWhenFileNotFound(t *testing.T) {
 	if cfg.DuitkuBaseURL() != "https://passport.duitku.com" {
 		t.Errorf("expected production base url, got %s", cfg.DuitkuBaseURL())
 	}
+
+	if got := cfg.AllowedDuitkuPaymentMethods(); len(got) != 0 {
+		t.Errorf("expected empty allowed payment methods by default, got %v", got)
+	}
+
+	cfg.DuitkuEnabledPaymentMethods = " sp , NQ , ,gq "
+	allowed := cfg.AllowedDuitkuPaymentMethods()
+	if len(allowed) != 3 {
+		t.Fatalf("expected 3 allowed payment methods, got %d", len(allowed))
+	}
+	for _, code := range []string{"SP", "NQ", "GQ"} {
+		if _, ok := allowed[code]; !ok {
+			t.Errorf("expected %s to be allowed", code)
+		}
+	}
 }
 
