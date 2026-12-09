@@ -52,7 +52,7 @@
         "raw": "{\n  \"email\": \"admin@kodahq.cloud\",\n  \"password\": \"your_admin_password\"\n}",
         "json": "{\n  \"email\": \"admin@kodahq.cloud\",\n  \"password\": \"your_admin_password\"\n}"
       },
-      "testScript": "if (res.status === 200 && res.body?.data?.access_token) {\n  koda.env.set('admin_token', res.body.data.access_token);\n}"
+      "testScript": "ka.test(\"Admin login success & save token\", function () {\n  ka.response.to.have.status(200);\n  var res = ka.response.json();\n  ka.expect(res && res.data && res.data.access_token).to.be.ok;\n  ka.environment.set(\"admin_token\", res.data.access_token);\n});"
     },
     {
       "id": "req-admin-me",
