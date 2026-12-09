@@ -28,8 +28,8 @@ func TestUserRepository_All(t *testing.T) {
 	now := time.Now().UTC()
 
 	// 1. Create (Success & Error)
-	mock.ExpectExec(regexp.QuoteMeta(`INSERT INTO users (id,name,email,email_verified,password,public_key,encrypted_private_key,status,timezone,language,theme,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`)).
-		WithArgs("usr-1", "John", "john@example.com", false, "pwd", "pub", "priv", domain.UserStatusActive, "UTC", "en", "system", now, now).
+	mock.ExpectExec(regexp.QuoteMeta(`INSERT INTO users (id,name,email,email_verified,password,public_key,encrypted_private_key,status,timezone,language,theme,plan,current_period_start,subscription_end_at,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`)).
+		WithArgs("usr-1", "John", "john@example.com", false, "pwd", "pub", "priv", domain.UserStatusActive, "UTC", "en", "system", domain.SubscriptionPlanFree, nil, nil, now, now).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	err = repo.Create(ctx, &domain.User{
@@ -53,8 +53,8 @@ func TestUserRepository_All(t *testing.T) {
 	_ = repo.Create(ctx, &domain.User{Name: "No ID"})
 
 	// 2. Update (Success & Error)
-	mock.ExpectExec(regexp.QuoteMeta(`UPDATE users SET name = $1, email = $2, email_verified = $3, password = $4, public_key = $5, encrypted_private_key = $6, updated_at = $7, status = $8, timezone = $9, language = $10, theme = $11 WHERE id = $12`)).
-		WithArgs("John Updated", "john@example.com", true, "pwd", "pub", "priv", now, domain.UserStatusActive, "Asia/Jakarta", "id", "dark", "usr-1").
+	mock.ExpectExec(regexp.QuoteMeta(`UPDATE users SET name = $1, email = $2, email_verified = $3, password = $4, public_key = $5, encrypted_private_key = $6, updated_at = $7, status = $8, timezone = $9, language = $10, theme = $11, current_period_start = $12, subscription_end_at = $13 WHERE id = $14`)).
+		WithArgs("John Updated", "john@example.com", true, "pwd", "pub", "priv", now, domain.UserStatusActive, "Asia/Jakarta", "id", "dark", nil, nil, "usr-1").
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	err = repo.Update(ctx, &domain.User{
@@ -80,10 +80,10 @@ func TestUserRepository_All(t *testing.T) {
 	_ = repo.Update(ctx, &domain.User{ID: "usr-err"})
 
 	// 3. FindByID (Found, Not Found, DB Error)
-	rows := sqlmock.NewRows([]string{"id", "name", "email", "email_verified", "password", "public_key", "encrypted_private_key", "status", "timezone", "language", "theme", "created_at", "updated_at"}).
-		AddRow("usr-1", "John", "john@example.com", true, "pwd", "pub", "priv", domain.UserStatusActive, "UTC", "en", "system", now, now)
+	rows := sqlmock.NewRows([]string{"id", "name", "email", "email_verified", "password", "public_key", "encrypted_private_key", "status", "timezone", "language", "theme", "plan", "current_period_start", "subscription_end_at", "created_at", "updated_at"}).
+		AddRow("usr-1", "John", "john@example.com", true, "pwd", "pub", "priv", domain.UserStatusActive, "UTC", "en", "system", "free", nil, nil, now, now)
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, email, email_verified, password, public_key, encrypted_private_key, status, COALESCE(timezone, 'UTC') as timezone, COALESCE(language, 'en') as language, COALESCE(theme, 'system') as theme, created_at, updated_at FROM users WHERE id = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, email, email_verified, password, public_key, encrypted_private_key, status, COALESCE(timezone, 'UTC') as timezone, COALESCE(language, 'en') as language, COALESCE(theme, 'system') as theme, COALESCE(plan, 'free') as plan, current_period_start, subscription_end_at, created_at, updated_at FROM users WHERE id = $1`)).
 		WithArgs("usr-1").
 		WillReturnRows(rows)
 
@@ -92,7 +92,7 @@ func TestUserRepository_All(t *testing.T) {
 		t.Errorf("FindByID failed: %v", err)
 	}
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, email, email_verified, password, public_key, encrypted_private_key, status, COALESCE(timezone, 'UTC') as timezone, COALESCE(language, 'en') as language, COALESCE(theme, 'system') as theme, created_at, updated_at FROM users WHERE id = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, email, email_verified, password, public_key, encrypted_private_key, status, COALESCE(timezone, 'UTC') as timezone, COALESCE(language, 'en') as language, COALESCE(theme, 'system') as theme, COALESCE(plan, 'free') as plan, current_period_start, subscription_end_at, created_at, updated_at FROM users WHERE id = $1`)).
 		WithArgs("non-existent").
 		WillReturnError(sql.ErrNoRows)
 
@@ -101,16 +101,16 @@ func TestUserRepository_All(t *testing.T) {
 		t.Errorf("expected ErrUserNotFound, got %v", err)
 	}
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, email, email_verified, password, public_key, encrypted_private_key, status, COALESCE(timezone, 'UTC') as timezone, COALESCE(language, 'en') as language, COALESCE(theme, 'system') as theme, created_at, updated_at FROM users WHERE id = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, email, email_verified, password, public_key, encrypted_private_key, status, COALESCE(timezone, 'UTC') as timezone, COALESCE(language, 'en') as language, COALESCE(theme, 'system') as theme, COALESCE(plan, 'free') as plan, current_period_start, subscription_end_at, created_at, updated_at FROM users WHERE id = $1`)).
 		WithArgs("error-id").
 		WillReturnError(errors.New("conn lost"))
 	_, _ = repo.FindByID(ctx, "error-id")
 
 	// 4. FindByEmail (Found, Not Found, DB Error)
-	rowsEmail := sqlmock.NewRows([]string{"id", "name", "email", "email_verified", "password", "public_key", "encrypted_private_key", "status", "timezone", "language", "theme", "created_at", "updated_at"}).
-		AddRow("usr-1", "John", "john@example.com", true, "pwd", "pub", "priv", domain.UserStatusActive, "UTC", "en", "system", now, now)
+	rowsEmail := sqlmock.NewRows([]string{"id", "name", "email", "email_verified", "password", "public_key", "encrypted_private_key", "status", "timezone", "language", "theme", "plan", "current_period_start", "subscription_end_at", "created_at", "updated_at"}).
+		AddRow("usr-1", "John", "john@example.com", true, "pwd", "pub", "priv", domain.UserStatusActive, "UTC", "en", "system", "free", nil, nil, now, now)
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, email, email_verified, password, public_key, encrypted_private_key, status, COALESCE(timezone, 'UTC') as timezone, COALESCE(language, 'en') as language, COALESCE(theme, 'system') as theme, created_at, updated_at FROM users WHERE email = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, email, email_verified, password, public_key, encrypted_private_key, status, COALESCE(timezone, 'UTC') as timezone, COALESCE(language, 'en') as language, COALESCE(theme, 'system') as theme, COALESCE(plan, 'free') as plan, current_period_start, subscription_end_at, created_at, updated_at FROM users WHERE email = $1`)).
 		WithArgs("john@example.com").
 		WillReturnRows(rowsEmail)
 
@@ -119,7 +119,7 @@ func TestUserRepository_All(t *testing.T) {
 		t.Errorf("FindByEmail failed: %v", err)
 	}
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, email, email_verified, password, public_key, encrypted_private_key, status, COALESCE(timezone, 'UTC') as timezone, COALESCE(language, 'en') as language, COALESCE(theme, 'system') as theme, created_at, updated_at FROM users WHERE email = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, email, email_verified, password, public_key, encrypted_private_key, status, COALESCE(timezone, 'UTC') as timezone, COALESCE(language, 'en') as language, COALESCE(theme, 'system') as theme, COALESCE(plan, 'free') as plan, current_period_start, subscription_end_at, created_at, updated_at FROM users WHERE email = $1`)).
 		WithArgs("notfound@example.com").
 		WillReturnError(sql.ErrNoRows)
 
@@ -128,16 +128,16 @@ func TestUserRepository_All(t *testing.T) {
 		t.Errorf("expected ErrUserNotFound, got %v", err)
 	}
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, email, email_verified, password, public_key, encrypted_private_key, status, COALESCE(timezone, 'UTC') as timezone, COALESCE(language, 'en') as language, COALESCE(theme, 'system') as theme, created_at, updated_at FROM users WHERE email = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, email, email_verified, password, public_key, encrypted_private_key, status, COALESCE(timezone, 'UTC') as timezone, COALESCE(language, 'en') as language, COALESCE(theme, 'system') as theme, COALESCE(plan, 'free') as plan, current_period_start, subscription_end_at, created_at, updated_at FROM users WHERE email = $1`)).
 		WithArgs("err@example.com").
 		WillReturnError(errors.New("query error"))
 	_, _ = repo.FindByEmail(ctx, "err@example.com")
 
 	// 5. List (Success & Error)
-	rowsList := sqlmock.NewRows([]string{"id", "name", "email", "email_verified", "password", "public_key", "encrypted_private_key", "status", "timezone", "language", "theme", "created_at", "updated_at"}).
-		AddRow("usr-1", "John", "john@example.com", true, "pwd", "pub", "priv", domain.UserStatusActive, "UTC", "en", "system", now, now)
+	rowsList := sqlmock.NewRows([]string{"id", "name", "email", "email_verified", "password", "public_key", "encrypted_private_key", "status", "timezone", "language", "theme", "plan", "current_period_start", "subscription_end_at", "created_at", "updated_at"}).
+		AddRow("usr-1", "John", "john@example.com", true, "pwd", "pub", "priv", domain.UserStatusActive, "UTC", "en", "system", "free", nil, nil, now, now)
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, email, email_verified, password, public_key, encrypted_private_key, status, COALESCE(timezone, 'UTC') as timezone, COALESCE(language, 'en') as language, COALESCE(theme, 'system') as theme, created_at, updated_at FROM users ORDER BY created_at DESC LIMIT 10 OFFSET 0`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, email, email_verified, password, public_key, encrypted_private_key, status, COALESCE(timezone, 'UTC') as timezone, COALESCE(language, 'en') as language, COALESCE(theme, 'system') as theme, COALESCE(plan, 'free') as plan, current_period_start, subscription_end_at, created_at, updated_at FROM users ORDER BY created_at DESC LIMIT 10 OFFSET 0`)).
 		WillReturnRows(rowsList)
 
 	users, err := repo.List(ctx, 10, 0)
@@ -163,8 +163,8 @@ func TestWorkspaceRepository_All(t *testing.T) {
 	now := time.Now().UTC()
 
 	// 1. CreateWorkspace (Success & Error)
-	mock.ExpectExec(regexp.QuoteMeta(`INSERT INTO workspaces (id,name,type,seats,current_period_start,subscription_end_at,status,deleted_at,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`)).
-		WithArgs("ws-1", "My Workspace", domain.WorkspaceTypeFree, 2, nil, nil, domain.WorkspaceStatusActive, nil, now, now).
+	mock.ExpectExec(regexp.QuoteMeta(`INSERT INTO workspaces (id,name,type,seats,current_period_start,subscription_end_at,status,is_default,deleted_at,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`)).
+		WithArgs("ws-1", "My Workspace", domain.WorkspaceTypeFree, 2, nil, nil, domain.WorkspaceStatusActive, false, nil, now, now).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	err = repo.CreateWorkspace(ctx, &domain.Workspace{
@@ -182,10 +182,10 @@ func TestWorkspaceRepository_All(t *testing.T) {
 	_ = repo.CreateWorkspace(ctx, &domain.Workspace{Name: "Auto WS"})
 
 	// 2. GetWorkspaceByID (Found, Not Found, DB Error)
-	rows := sqlmock.NewRows([]string{"id", "name", "type", "seats", "current_period_start", "subscription_end_at", "status", "deleted_at", "created_at", "updated_at"}).
-		AddRow("ws-1", "My Workspace", "free", 2, nil, nil, domain.WorkspaceStatusActive, nil, now, now)
+	rows := sqlmock.NewRows([]string{"id", "name", "type", "seats", "current_period_start", "subscription_end_at", "status", "is_default", "deleted_at", "created_at", "updated_at"}).
+		AddRow("ws-1", "My Workspace", "free", 2, nil, nil, domain.WorkspaceStatusActive, false, nil, now, now)
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, type, seats, current_period_start, subscription_end_at, status, deleted_at, created_at, updated_at FROM workspaces WHERE id = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, type, seats, current_period_start, subscription_end_at, status, COALESCE(is_default, FALSE) as is_default, deleted_at, created_at, updated_at FROM workspaces WHERE id = $1`)).
 		WithArgs("ws-1").
 		WillReturnRows(rows)
 
@@ -194,7 +194,7 @@ func TestWorkspaceRepository_All(t *testing.T) {
 		t.Errorf("GetWorkspaceByID failed: %v", err)
 	}
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, type, seats, current_period_start, subscription_end_at, status, deleted_at, created_at, updated_at FROM workspaces WHERE id = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, type, seats, current_period_start, subscription_end_at, status, COALESCE(is_default, FALSE) as is_default, deleted_at, created_at, updated_at FROM workspaces WHERE id = $1`)).
 		WithArgs("non-existent").
 		WillReturnError(sql.ErrNoRows)
 
@@ -203,14 +203,14 @@ func TestWorkspaceRepository_All(t *testing.T) {
 		t.Errorf("expected ErrNotFound, got %v", err)
 	}
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, type, seats, current_period_start, subscription_end_at, status, deleted_at, created_at, updated_at FROM workspaces WHERE id = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, type, seats, current_period_start, subscription_end_at, status, COALESCE(is_default, FALSE) as is_default, deleted_at, created_at, updated_at FROM workspaces WHERE id = $1`)).
 		WithArgs("ws-err").
 		WillReturnError(errors.New("db error"))
 	_, _ = repo.GetWorkspaceByID(ctx, "ws-err")
 
 	// 3. UpdateWorkspace (Success & Error)
-	mock.ExpectExec(regexp.QuoteMeta(`UPDATE workspaces SET name = $1, type = $2, seats = $3, current_period_start = $4, subscription_end_at = $5, status = $6, deleted_at = $7, updated_at = $8 WHERE id = $9`)).
-		WithArgs("Renamed Workspace", domain.WorkspaceTypeFree, 2, nil, nil, domain.WorkspaceStatusActive, nil, now, "ws-1").
+	mock.ExpectExec(regexp.QuoteMeta(`UPDATE workspaces SET name = $1, type = $2, seats = $3, current_period_start = $4, subscription_end_at = $5, status = $6, is_default = $7, deleted_at = $8, updated_at = $9 WHERE id = $10`)).
+		WithArgs("Renamed Workspace", domain.WorkspaceTypeFree, 2, nil, nil, domain.WorkspaceStatusActive, false, nil, now, "ws-1").
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	err = repo.UpdateWorkspace(ctx, &domain.Workspace{
@@ -286,11 +286,11 @@ func TestWorkspaceRepository_All(t *testing.T) {
 	_, _ = repo.GetWorkspaceUser(ctx, "ws-1", "usr-3")
 
 	// 6. ListUserWorkspaces (Success & Error & Delta)
-	listRows := sqlmock.NewRows([]string{"id", "name", "type", "seats", "current_period_start", "subscription_end_at", "status", "deleted_at", "created_at", "updated_at", "role", "dek_encrypted", "member_status"}).
-		AddRow("ws-1", "My Workspace", "free", 2, nil, nil, domain.WorkspaceStatusActive, nil, now, now, domain.WorkspaceRoleOwner, "enc-dek", domain.WorkspaceStatusActive)
+	listRows := sqlmock.NewRows([]string{"id", "name", "type", "seats", "current_period_start", "subscription_end_at", "status", "is_default", "deleted_at", "created_at", "updated_at", "role", "dek_encrypted", "member_status"}).
+		AddRow("ws-1", "My Workspace", "free", 2, nil, nil, domain.WorkspaceStatusActive, false, nil, now, now, domain.WorkspaceRoleOwner, "enc-dek", domain.WorkspaceStatusActive)
 
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT 
-				w.id, w.name, w.type, w.seats, w.current_period_start, w.subscription_end_at, w.status, w.deleted_at, w.created_at, w.updated_at,
+				w.id, w.name, w.type, w.seats, w.current_period_start, w.subscription_end_at, w.status, COALESCE(w.is_default, FALSE) as is_default, w.deleted_at, w.created_at, w.updated_at,
 				wu.role, wu.dek_encrypted, wu.status AS member_status
 			FROM workspaces w
 			JOIN workspace_users wu ON w.id = wu.workspace_id
@@ -306,11 +306,11 @@ func TestWorkspaceRepository_All(t *testing.T) {
 	}
 
 	// 6b. ListUserWorkspaces with lastSync
-	deltaRows := sqlmock.NewRows([]string{"id", "name", "type", "seats", "current_period_start", "subscription_end_at", "status", "deleted_at", "created_at", "updated_at", "role", "dek_encrypted", "member_status"}).
-		AddRow("ws-1", "My Workspace", "free", 2, nil, nil, domain.WorkspaceStatusActive, nil, now, now, domain.WorkspaceRoleOwner, "enc-dek", domain.WorkspaceStatusActive)
+	deltaRows := sqlmock.NewRows([]string{"id", "name", "type", "seats", "current_period_start", "subscription_end_at", "status", "is_default", "deleted_at", "created_at", "updated_at", "role", "dek_encrypted", "member_status"}).
+		AddRow("ws-1", "My Workspace", "free", 2, nil, nil, domain.WorkspaceStatusActive, false, nil, now, now, domain.WorkspaceRoleOwner, "enc-dek", domain.WorkspaceStatusActive)
 
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT 
-				w.id, w.name, w.type, w.seats, w.current_period_start, w.subscription_end_at, w.status, w.deleted_at, w.created_at, w.updated_at,
+				w.id, w.name, w.type, w.seats, w.current_period_start, w.subscription_end_at, w.status, COALESCE(w.is_default, FALSE) as is_default, w.deleted_at, w.created_at, w.updated_at,
 				wu.role, wu.dek_encrypted, wu.status AS member_status
 			FROM workspaces w
 			JOIN workspace_users wu ON w.id = wu.workspace_id
@@ -327,7 +327,7 @@ func TestWorkspaceRepository_All(t *testing.T) {
 	}
 
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT 
-				w.id, w.name, w.type, w.seats, w.current_period_start, w.subscription_end_at, w.status, w.deleted_at, w.created_at, w.updated_at,
+				w.id, w.name, w.type, w.seats, w.current_period_start, w.subscription_end_at, w.status, COALESCE(w.is_default, FALSE) as is_default, w.deleted_at, w.created_at, w.updated_at,
 				wu.role, wu.dek_encrypted, wu.status AS member_status
 			FROM workspaces w
 			JOIN workspace_users wu ON w.id = wu.workspace_id

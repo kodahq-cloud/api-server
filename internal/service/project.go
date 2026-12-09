@@ -18,6 +18,7 @@ import (
 type projectService struct {
 	projectRepo   ports.ProjectRepository
 	workspaceRepo ports.WorkspaceRepository
+	userRepo      ports.UserRepository
 	writeBehind   WriteBehindQueue
 	readCache     ProjectReadCache
 }
@@ -27,6 +28,11 @@ func NewProjectService(projectRepo ports.ProjectRepository, workspaceRepo ports.
 		projectRepo:   projectRepo,
 		workspaceRepo: workspaceRepo,
 	}
+}
+
+// SetUserRepo attaches the user repository for checking user-level subscription status.
+func (s *projectService) SetUserRepo(u ports.UserRepository) {
+	s.userRepo = u
 }
 
 // SetWriteBehind attaches a Redis write-behind queue for batching upserts.
@@ -113,7 +119,7 @@ func (s *projectService) CreateProject(ctx context.Context, workspaceID, userID,
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to get workspace", err)
 	}
 
-	if err := ws.EnsureWritable(); err != nil {
+	if err := s.ensureWritableForUser(ctx, ws, userID); err != nil {
 		return nil, err
 	}
 
@@ -181,7 +187,7 @@ func (s *projectService) UpdateProject(ctx context.Context, projectID, userID, n
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to get workspace", err)
 	}
 
-	if err := ws.EnsureWritable(); err != nil {
+	if err := s.ensureWritableForUser(ctx, ws, userID); err != nil {
 		return nil, err
 	}
 
@@ -251,7 +257,7 @@ func (s *projectService) DeleteProject(ctx context.Context, projectID, userID st
 		return utils.NewAppError(http.StatusInternalServerError, "failed to get workspace", err)
 	}
 
-	if err := ws.EnsureWritable(); err != nil {
+	if err := s.ensureWritableForUser(ctx, ws, userID); err != nil {
 		return err
 	}
 
@@ -715,10 +721,40 @@ func (s *projectService) verifyProjectWritable(ctx context.Context, projectID, u
 	if err != nil {
 		return nil, err
 	}
-	if err := s.ensureWorkspaceWritable(ctx, project.WorkspaceID); err != nil {
+	if err := s.ensureWritableForUserID(ctx, project.WorkspaceID, userID); err != nil {
 		return nil, err
 	}
 	return project, nil
+}
+
+// ensureWritableForUser checks the user's Pro subscription status when userRepo is configured,
+// falling back to workspace-level expiry only when userRepo is nil.
+func (s *projectService) ensureWritableForUser(ctx context.Context, ws *domain.Workspace, userID string) error {
+	if s.userRepo != nil && userID != "" {
+		user, err := s.userRepo.FindByID(ctx, userID)
+		if err != nil {
+			if errors.Is(err, domain.ErrUserNotFound) {
+				return domain.ErrUserNotFound
+			}
+			return utils.NewAppError(http.StatusInternalServerError, "failed to verify user", err)
+		}
+		return user.EnsureProActive()
+	}
+	return ws.EnsureWritable()
+}
+
+func (s *projectService) ensureWritableForUserID(ctx context.Context, workspaceID, userID string) error {
+	if s.userRepo != nil && userID != "" {
+		user, err := s.userRepo.FindByID(ctx, userID)
+		if err != nil {
+			if errors.Is(err, domain.ErrUserNotFound) {
+				return domain.ErrUserNotFound
+			}
+			return utils.NewAppError(http.StatusInternalServerError, "failed to verify user", err)
+		}
+		return user.EnsureProActive()
+	}
+	return s.ensureWorkspaceWritable(ctx, workspaceID)
 }
 
 // ensureWorkspaceWritable returns domain.ErrWorkspaceExpired when the workspace subscription has expired.

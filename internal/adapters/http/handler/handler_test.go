@@ -109,6 +109,10 @@ func (m *mockAuthService) Logout(ctx context.Context, tokenID string) error {
 	return nil
 }
 
+func (m *mockAuthService) DowngradeToFree(ctx context.Context, userID string) (*domain.UserResponse, error) {
+	return &domain.UserResponse{ID: userID, Plan: domain.SubscriptionPlanFree}, nil
+}
+
 type mockUserService struct {
 	getUserByIDFunc   func(ctx context.Context, id string) (*domain.UserResponse, error)
 	lookupByEmailFunc func(ctx context.Context, email string) (*domain.UserResponse, error)
@@ -470,7 +474,7 @@ type mockWorkspaceService struct {
 func (m *mockWorkspaceService) CreateWorkspace(ctx context.Context, userID, name string, seats int) (*domain.Workspace, error) {
 	return nil, nil
 }
-func (m *mockWorkspaceService) CreateWorkspaceWithDEK(ctx context.Context, userID, name, dekEncrypted string, seats int) (*domain.Workspace, error) {
+func (m *mockWorkspaceService) CreateWorkspaceWithDEK(ctx context.Context, userID, name, dekEncrypted string, seats int, isDefault ...bool) (*domain.Workspace, error) {
 	if m.createWorkspaceWithDEKFunc != nil {
 		return m.createWorkspaceWithDEKFunc(ctx, userID, name, dekEncrypted, seats)
 	}

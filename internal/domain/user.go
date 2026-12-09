@@ -1,10 +1,16 @@
 package domain
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 const (
 	UserStatusActive     = "active"
 	UserStatusInvitation = "invitation"
+
+	SubscriptionPlanFree = "free"
+	SubscriptionPlanPro  = "pro"
 )
 
 // User entity
@@ -17,11 +23,46 @@ type User struct {
 	PublicKey           string    `db:"public_key" json:"public_key"`
 	EncryptedPrivateKey string    `db:"encrypted_private_key" json:"encrypted_private_key"`
 	Status              string    `db:"status" json:"status"`
-	Timezone            string    `db:"timezone" json:"timezone"`
-	Language            string    `db:"language" json:"language"`
-	Theme               string    `db:"theme" json:"theme"`
-	CreatedAt           time.Time `db:"created_at" json:"created_at"`
-	UpdatedAt           time.Time `db:"updated_at" json:"updated_at"`
+	Timezone            string     `db:"timezone" json:"timezone"`
+	Language            string     `db:"language" json:"language"`
+	Theme               string     `db:"theme" json:"theme"`
+	Plan                string     `db:"plan" json:"plan"`
+	CurrentPeriodStart  *time.Time `db:"current_period_start" json:"current_period_start,omitempty"`
+	SubscriptionEndAt   *time.Time `db:"subscription_end_at" json:"subscription_end_at,omitempty"`
+	CreatedAt           time.Time  `db:"created_at" json:"created_at"`
+	UpdatedAt           time.Time  `db:"updated_at" json:"updated_at"`
+}
+
+// IsPro reports whether the user is on the Pro plan (even if currently expired).
+func (u *User) IsPro() bool {
+	if u == nil {
+		return false
+	}
+	return strings.EqualFold(u.Plan, SubscriptionPlanPro)
+}
+
+// IsSubscriptionExpired reports whether a Pro user's subscription has passed its end timestamp.
+func (u *User) IsSubscriptionExpired() bool {
+	if !u.IsPro() || u.SubscriptionEndAt == nil {
+		return false
+	}
+	return time.Now().UTC().After(*u.SubscriptionEndAt)
+}
+
+// IsProActive reports whether the user has an active (non-expired) Pro subscription.
+func (u *User) IsProActive() bool {
+	return u.IsPro() && !u.IsSubscriptionExpired()
+}
+
+// EnsureProActive returns an error if the user is not an active Pro subscriber.
+func (u *User) EnsureProActive() error {
+	if !u.IsPro() {
+		return ErrProSubscriptionRequired
+	}
+	if u.IsSubscriptionExpired() {
+		return ErrUserSubscriptionExpired
+	}
+	return nil
 }
 
 // UserResponse DTO
@@ -33,10 +74,13 @@ type UserResponse struct {
 	PublicKey           string    `json:"public_key"`
 	EncryptedPrivateKey string    `json:"encrypted_private_key,omitempty"`
 	Status              string    `json:"status"`
-	Timezone            string    `json:"timezone"`
-	Language            string    `json:"language"`
-	Theme               string    `json:"theme"`
-	CreatedAt           time.Time `json:"created_at"`
+	Timezone            string     `json:"timezone"`
+	Language            string     `json:"language"`
+	Theme               string     `json:"theme"`
+	Plan                string     `json:"plan"`
+	CurrentPeriodStart  *time.Time `json:"current_period_start,omitempty"`
+	SubscriptionEndAt   *time.Time `json:"subscription_end_at,omitempty"`
+	CreatedAt           time.Time  `json:"created_at"`
 }
 
 func (u *User) ToResponse() *UserResponse {
@@ -52,6 +96,10 @@ func (u *User) ToResponse() *UserResponse {
 	if theme == "" {
 		theme = "system"
 	}
+	plan := u.Plan
+	if plan == "" {
+		plan = SubscriptionPlanFree
+	}
 	return &UserResponse{
 		ID:                  u.ID,
 		Name:                u.Name,
@@ -63,6 +111,9 @@ func (u *User) ToResponse() *UserResponse {
 		Timezone:            tz,
 		Language:            lang,
 		Theme:               theme,
+		Plan:                plan,
+		CurrentPeriodStart:  u.CurrentPeriodStart,
+		SubscriptionEndAt:   u.SubscriptionEndAt,
 		CreatedAt:           u.CreatedAt,
 	}
 }

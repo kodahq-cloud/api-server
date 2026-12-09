@@ -54,6 +54,7 @@ func (h *InvoiceHandler) CreateInvoice(ctx context.Context, req *pb.CreateInvoic
 
 	inv, err := h.invoiceService.CreateInvoice(ctx, req.GetWorkspaceId(), payload.UserID, ports.CreateInvoiceRequest{
 		Type:          invType,
+		PlanID:        req.GetPlanId(),
 		Seats:         int(req.GetSeats()),
 		Price:         req.GetPrice(),
 		PaymentMethod: req.GetPaymentMethod(),
@@ -333,9 +334,16 @@ func domainInvoiceToPB(inv *domain.Invoice) *pb.Invoice {
 		paidAt = inv.PaidAt.Format("2006-01-02T15:04:05Z07:00")
 	}
 
+	wsID := ""
+	if inv.WorkspaceID != nil {
+		wsID = *inv.WorkspaceID
+	}
+
 	return &pb.Invoice{
 		Id:            inv.ID,
-		WorkspaceId:   inv.WorkspaceID,
+		UserId:        inv.UserID,
+		WorkspaceId:   wsID,
+		PlanId:        inv.PlanID,
 		Type:          invType,
 		Amount:        int64(inv.TotalAmount),
 		Price:         inv.Price,

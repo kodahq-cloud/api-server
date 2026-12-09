@@ -53,22 +53,24 @@ func TestChatService_SendMessage_BlockedWhenWorkspaceExpired(t *testing.T) {
 	svc := service.NewChatService(chatRepo, projectRepo, wsRepo, userRepo, nil)
 
 	end := time.Now().UTC().Add(-time.Hour)
+	_ = userRepo.Create(ctx, &domain.User{ID: "usr-owner", Email: "owner@test.com", Name: "Owner", Plan: domain.SubscriptionPlanPro, SubscriptionEndAt: &end})
 	_ = wsRepo.CreateWorkspace(ctx, &domain.Workspace{ID: "ws-1", Type: domain.WorkspaceTypePro, Status: domain.WorkspaceStatusActive, SubscriptionEndAt: &end})
 	_ = wsRepo.CreateWorkspaceUser(ctx, &domain.WorkspaceUser{ID: "wm-1", WorkspaceID: "ws-1", UserID: "usr-owner", Role: domain.WorkspaceRoleOwner, Status: domain.WorkspaceStatusActive})
 	_ = projectRepo.CreateProject(ctx, &domain.Project{ID: "proj-1", WorkspaceID: "ws-1", Name: "P", Status: domain.ProjectStatusActive})
 
 	_, err := svc.SendMessage(ctx, "proj-1", "usr-owner", "Owner", "cipher", nil)
-	if !errors.Is(err, domain.ErrWorkspaceExpired) {
-		t.Fatalf("expected ErrWorkspaceExpired, got %v", err)
+	if !errors.Is(err, domain.ErrUserSubscriptionExpired) {
+		t.Fatalf("expected ErrUserSubscriptionExpired, got %v", err)
 	}
 	if chatRepo.created != 0 {
 		t.Fatalf("message must not be stored when expired, stored %d", chatRepo.created)
 	}
 
 	// Renewal makes chat writable again.
-	ws, _ := wsRepo.GetWorkspaceByID(ctx, "ws-1")
+	u, _ := userRepo.FindByID(ctx, "usr-owner")
 	future := time.Now().UTC().Add(24 * time.Hour)
-	ws.SubscriptionEndAt = &future
+	u.SubscriptionEndAt = &future
+	_ = userRepo.Update(ctx, u)
 	if _, err := svc.SendMessage(ctx, "proj-1", "usr-owner", "Owner", "cipher", nil); err != nil {
 		t.Fatalf("expected chat to work after renewal, got %v", err)
 	}
@@ -84,11 +86,12 @@ func TestWorkspaceService_UpdateWorkspace_BlockedWhenExpired(t *testing.T) {
 	svc := service.NewWorkspaceService(wsRepo, userRepo)
 
 	end := time.Now().UTC().Add(-time.Hour)
+	_ = userRepo.Create(ctx, &domain.User{ID: "usr-owner", Email: "owner@test.com", Name: "Owner", Plan: domain.SubscriptionPlanPro, SubscriptionEndAt: &end})
 	_ = wsRepo.CreateWorkspace(ctx, &domain.Workspace{ID: "ws-1", Name: "Old", Type: domain.WorkspaceTypePro, Status: domain.WorkspaceStatusActive, SubscriptionEndAt: &end})
 	_ = wsRepo.CreateWorkspaceUser(ctx, &domain.WorkspaceUser{ID: "wm-1", WorkspaceID: "ws-1", UserID: "usr-owner", Role: domain.WorkspaceRoleOwner, Status: domain.WorkspaceStatusActive})
 
-	if _, err := svc.UpdateWorkspace(ctx, "ws-1", "usr-owner", "New"); !errors.Is(err, domain.ErrWorkspaceExpired) {
-		t.Fatalf("expected ErrWorkspaceExpired, got %v", err)
+	if _, err := svc.UpdateWorkspace(ctx, "ws-1", "usr-owner", "New"); !errors.Is(err, domain.ErrUserSubscriptionExpired) {
+		t.Fatalf("expected ErrUserSubscriptionExpired, got %v", err)
 	}
 	ws, _ := wsRepo.GetWorkspaceByID(ctx, "ws-1")
 	if ws.Name != "Old" {
@@ -109,8 +112,11 @@ func TestInvoiceService_Payment_PublishesSubscriptionChanged(t *testing.T) {
 	_ = wsRepo.CreateWorkspace(ctx, &domain.Workspace{ID: "ws-1", Type: domain.WorkspaceTypePro, Seats: 3, Status: domain.WorkspaceStatusActive, SubscriptionEndAt: &end})
 	pStart := now
 	pEnd := now.AddDate(0, 1, 0)
+	_ = userRepo.Create(ctx, &domain.User{ID: "usr-1", Email: "u@example.com", Name: "U", Plan: domain.SubscriptionPlanPro, SubscriptionEndAt: &end})
+	_ = wsRepo.CreateWorkspaceUser(ctx, &domain.WorkspaceUser{ID: "wu-1", WorkspaceID: "ws-1", UserID: "usr-1", Role: domain.WorkspaceRoleOwner, Status: domain.WorkspaceStatusActive, DEKEncrypted: "dek"})
+	ws1 := "ws-1"
 	_ = invRepo.CreateInvoice(ctx, &domain.Invoice{
-		ID: "inv-1", WorkspaceID: "ws-1", Type: domain.InvoiceTypeRenewal, Seats: 3,
+		ID: "inv-1", UserID: "usr-1", WorkspaceID: &ws1, Type: domain.InvoiceTypeRenewal, Seats: 1,
 		PeriodStart: &pStart, PeriodEnd: &pEnd, Status: domain.InvoiceStatusPending, CreatedAt: now, UpdatedAt: now,
 	})
 
@@ -124,8 +130,8 @@ func TestInvoiceService_Payment_PublishesSubscriptionChanged(t *testing.T) {
 	if ev.GetType() != pb.EventType_EVENT_TYPE_SUBSCRIPTION_CHANGED || ev.GetWorkspaceId() != "ws-1" {
 		t.Fatalf("unexpected event: %+v", ev)
 	}
-	ws, _ := wsRepo.GetWorkspaceByID(ctx, "ws-1")
-	if ws.IsExpired() {
-		t.Fatal("workspace must not be expired after renewal payment")
+	u, _ := userRepo.FindByID(ctx, "usr-1")
+	if u.IsSubscriptionExpired() {
+		t.Fatal("user subscription must not be expired after renewal payment")
 	}
 }

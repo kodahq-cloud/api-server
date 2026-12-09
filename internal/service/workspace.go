@@ -30,6 +30,20 @@ func NewWorkspaceService(workspaceRepo ports.WorkspaceRepository, userRepo ports
 	}
 }
 
+func (s *workspaceService) ensureUserProActive(ctx context.Context, userID string) (*domain.User, error) {
+	user, err := s.userRepo.FindByID(ctx, userID)
+	if err != nil {
+		if errors.Is(err, domain.ErrUserNotFound) {
+			return nil, domain.ErrUserNotFound
+		}
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to verify user", err)
+	}
+	if err := user.EnsureProActive(); err != nil {
+		return nil, err
+	}
+	return user, nil
+}
+
 func (s *workspaceService) CreateWorkspace(ctx context.Context, userID, name string, seats int) (*domain.Workspace, error) {
 	userID = strings.TrimSpace(userID)
 	name = strings.TrimSpace(name)
@@ -38,33 +52,15 @@ func (s *workspaceService) CreateWorkspace(ctx context.Context, userID, name str
 		return nil, domain.ErrInvalidInput
 	}
 
-	wsType := domain.WorkspaceTypePro
-	wsStatus := domain.WorkspaceStatusInactive
-	if seats <= 2 {
-		wsType = domain.WorkspaceTypeFree
-		wsStatus = domain.WorkspaceStatusActive
-		seats = 2
-
-		// Check if user already owns an active Free workspace
-		userWorkspaces, err := s.workspaceRepo.ListUserWorkspaces(ctx, userID, nil)
-		if err != nil {
-			return nil, utils.NewAppError(http.StatusInternalServerError, "failed to check user workspaces", err)
-		}
-		for _, w := range userWorkspaces {
-			if w.Role == domain.WorkspaceRoleOwner && w.Type == domain.WorkspaceTypeFree && w.Status == domain.WorkspaceStatusActive {
-				return nil, utils.NewAppError(http.StatusBadRequest, "maximum 1 Free workspace allowed per account; you already own a Free workspace", domain.ErrInvalidInput)
-			}
-		}
-	} else if seats <= 0 {
-		seats = 5
+	user, err := s.ensureUserProActive(ctx, userID)
+	if err != nil {
+		return nil, err
 	}
 
-	user, err := s.userRepo.FindByID(ctx, userID)
-	if err != nil {
-		if errors.Is(err, domain.ErrUserNotFound) {
-			return nil, domain.ErrUserNotFound
-		}
-		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to verify user", err)
+	wsType := domain.WorkspaceTypePro
+	wsStatus := domain.WorkspaceStatusActive
+	if seats <= 0 {
+		seats = 1
 	}
 
 	now := time.Now().UTC()
@@ -189,16 +185,16 @@ func (s *workspaceService) UpdateWorkspace(ctx context.Context, workspaceID, use
 		return nil, utils.NewAppError(http.StatusForbidden, "only owner or admin can update workspace", domain.ErrUnauthorized)
 	}
 
+	if _, err := s.ensureUserProActive(ctx, userID); err != nil {
+		return nil, err
+	}
+
 	ws, err := s.workspaceRepo.GetWorkspaceByID(ctx, workspaceID)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
 			return nil, domain.ErrWorkspaceNotFound
 		}
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to get workspace", err)
-	}
-
-	if err := ws.EnsureWritable(); err != nil {
-		return nil, err
 	}
 
 	ws.Name = name
@@ -235,17 +231,17 @@ func (s *workspaceService) AddWorkspaceUser(ctx context.Context, workspaceID, cu
 		return nil, domain.ErrInvalidInput
 	}
 
-	// Verify workspace exists and check seat capacity
-	ws, err := s.workspaceRepo.GetWorkspaceByID(ctx, workspaceID)
+	if _, err := s.ensureUserProActive(ctx, currentUserID); err != nil {
+		return nil, err
+	}
+
+	// Verify workspace exists
+	_, err := s.workspaceRepo.GetWorkspaceByID(ctx, workspaceID)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
 			return nil, domain.ErrWorkspaceNotFound
 		}
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to get workspace", err)
-	}
-
-	if ws.IsExpired() {
-		return nil, domain.ErrWorkspaceExpired
 	}
 
 	// Verify current user is owner or admin
@@ -268,15 +264,6 @@ func (s *workspaceService) AddWorkspaceUser(ctx context.Context, workspaceID, cu
 			return nil, domain.ErrUserNotFound
 		}
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to find target user", err)
-	}
-
-	// Check seat limit
-	activeSeats, err := s.workspaceRepo.GetActiveWorkspaceUserCount(ctx, workspaceID)
-	if err != nil {
-		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to check seat capacity", err)
-	}
-	if activeSeats >= ws.Seats {
-		return nil, domain.ErrSeatsLimitReached
 	}
 
 	now := time.Now().UTC()
@@ -304,7 +291,7 @@ func (s *workspaceService) AddWorkspaceUser(ctx context.Context, workspaceID, cu
 	return member, nil
 }
 
-func (s *workspaceService) CreateWorkspaceWithDEK(ctx context.Context, userID, name, dekEncrypted string, seats int) (*domain.Workspace, error) {
+func (s *workspaceService) CreateWorkspaceWithDEK(ctx context.Context, userID, name, dekEncrypted string, seats int, isDefault ...bool) (*domain.Workspace, error) {
 	userID = strings.TrimSpace(userID)
 	name = strings.TrimSpace(name)
 	dekEncrypted = strings.TrimSpace(dekEncrypted)
@@ -313,34 +300,17 @@ func (s *workspaceService) CreateWorkspaceWithDEK(ctx context.Context, userID, n
 		return nil, domain.ErrInvalidInput
 	}
 
-	wsType := domain.WorkspaceTypePro
-	wsStatus := domain.WorkspaceStatusInactive
-	if seats <= 2 {
-		wsType = domain.WorkspaceTypeFree
-		wsStatus = domain.WorkspaceStatusActive
-		seats = 2
-
-		// Check if user already owns an active Free workspace
-		userWorkspaces, err := s.workspaceRepo.ListUserWorkspaces(ctx, userID, nil)
-		if err != nil {
-			return nil, utils.NewAppError(http.StatusInternalServerError, "failed to check user workspaces", err)
-		}
-		for _, w := range userWorkspaces {
-			if w.Role == domain.WorkspaceRoleOwner && w.Type == domain.WorkspaceTypeFree && w.Status == domain.WorkspaceStatusActive {
-				return nil, utils.NewAppError(http.StatusBadRequest, "maximum 1 Free workspace allowed per account; you already own a Free workspace", domain.ErrInvalidInput)
-			}
-		}
-	} else if seats <= 0 {
-		seats = 5
-	}
-
-	user, err := s.userRepo.FindByID(ctx, userID)
+	user, err := s.ensureUserProActive(ctx, userID)
 	if err != nil {
-		if errors.Is(err, domain.ErrUserNotFound) {
-			return nil, domain.ErrUserNotFound
-		}
-		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to verify user", err)
+		return nil, err
 	}
+
+	wsType := domain.WorkspaceTypePro
+	wsStatus := domain.WorkspaceStatusActive
+	if seats <= 0 {
+		seats = 1
+	}
+	markDefault := len(isDefault) > 0 && isDefault[0]
 
 	now := time.Now().UTC()
 	wsID, err := uuid.NewV7()
@@ -356,6 +326,7 @@ func (s *workspaceService) CreateWorkspaceWithDEK(ctx context.Context, userID, n
 		CurrentPeriodStart: nil,
 		SubscriptionEndAt:  nil,
 		Status:             wsStatus,
+		IsDefault:          markDefault,
 		CreatedAt:          now,
 		UpdatedAt:          now,
 	}
@@ -441,6 +412,13 @@ func (s *workspaceService) DeleteWorkspace(ctx context.Context, workspaceID, use
 			return domain.ErrWorkspaceNotFound
 		}
 		return utils.NewAppError(http.StatusInternalServerError, "failed to get workspace", err)
+	}
+
+	if ws.IsDefault {
+		return domain.ErrCannotDeleteDefaultWS
+	}
+	if err := user.EnsureProActive(); err != nil {
+		return err
 	}
 
 	now := time.Now().UTC()
@@ -708,14 +686,8 @@ func (s *workspaceService) GetTeams(ctx context.Context, workspaceID, userID str
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to get workspace teams", err)
 	}
 
-	seatsLimit := ws.Seats
-	if seatsLimit <= 0 {
-		if ws.Type == domain.WorkspaceTypeFree {
-			seatsLimit = 2
-		} else {
-			seatsLimit = 5
-		}
-	}
+	currentUser, err := s.userRepo.FindByID(ctx, userID)
+	isUserExpired := err == nil && currentUser != nil && currentUser.IsSubscriptionExpired()
 
 	usedSeats, err := s.workspaceRepo.GetActiveWorkspaceUserCount(ctx, workspaceID)
 	if err != nil {
@@ -726,11 +698,11 @@ func (s *workspaceService) GetTeams(ctx context.Context, workspaceID, userID str
 		WorkspaceID:        ws.ID,
 		WorkspaceName:      ws.Name,
 		Type:               ws.Type,
-		SeatsLimit:         seatsLimit,
+		SeatsLimit:         0, // Unlimited seats under user-level Pro subscription
 		SeatsUsed:          usedSeats,
 		CurrentPeriodStart: ws.CurrentPeriodStart,
 		SubscriptionEndAt:  ws.SubscriptionEndAt,
-		IsExpired:          ws.IsExpired(),
+		IsExpired:          isUserExpired,
 		Members:            teams,
 	}
 
@@ -756,17 +728,17 @@ func (s *workspaceService) InviteMemberByEmail(
 		role = domain.WorkspaceRoleMember
 	}
 
-	// Verify workspace exists and check seat capacity
-	ws, err := s.workspaceRepo.GetWorkspaceByID(ctx, workspaceID)
+	if _, err := s.ensureUserProActive(ctx, currentUserID); err != nil {
+		return nil, err
+	}
+
+	// Verify workspace exists
+	_, err := s.workspaceRepo.GetWorkspaceByID(ctx, workspaceID)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
 			return nil, domain.ErrWorkspaceNotFound
 		}
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to get workspace", err)
-	}
-
-	if ws.IsExpired() {
-		return nil, domain.ErrWorkspaceExpired
 	}
 
 	// Verify current user is owner or admin
@@ -780,15 +752,6 @@ func (s *workspaceService) InviteMemberByEmail(
 
 	if currentMember.Role != domain.WorkspaceRoleOwner && currentMember.Role != domain.WorkspaceRoleAdmin {
 		return nil, utils.NewAppError(http.StatusForbidden, "only owner or admin can invite members", domain.ErrUnauthorized)
-	}
-
-	// Check seat capacity
-	activeSeats, err := s.workspaceRepo.GetActiveWorkspaceUserCount(ctx, workspaceID)
-	if err != nil {
-		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to check seat capacity", err)
-	}
-	if activeSeats >= ws.Seats {
-		return nil, domain.ErrSeatsLimitReached
 	}
 
 	now := time.Now().UTC()
@@ -931,18 +894,14 @@ func (s *workspaceService) AcceptInvitation(ctx context.Context, invitationID, u
 		return nil, domain.ErrInvitationExpired
 	}
 
-	// Check seat capacity
+	// Only active Pro members can join workspaces
+	if _, err := s.ensureUserProActive(ctx, userID); err != nil {
+		return nil, err
+	}
+
 	ws, err := s.workspaceRepo.GetWorkspaceByID(ctx, member.WorkspaceID)
 	if err != nil {
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to get workspace", err)
-	}
-
-	activeSeats, err := s.workspaceRepo.GetActiveWorkspaceUserCount(ctx, member.WorkspaceID)
-	if err != nil {
-		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to check seat capacity", err)
-	}
-	if activeSeats >= ws.Seats {
-		return nil, domain.ErrSeatsLimitReached
 	}
 
 	now := time.Now().UTC()
@@ -1010,15 +969,15 @@ func (s *workspaceService) ResendInvitation(ctx context.Context, workspaceID, cu
 		return 0, utils.NewAppError(http.StatusForbidden, "only owner or admin can resend invitations", domain.ErrUnauthorized)
 	}
 
-	ws, err := s.workspaceRepo.GetWorkspaceByID(ctx, workspaceID)
-	if err != nil {
+	if _, err := s.ensureUserProActive(ctx, currentUserID); err != nil {
+		return 0, err
+	}
+
+	if _, err := s.workspaceRepo.GetWorkspaceByID(ctx, workspaceID); err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
 			return 0, domain.ErrWorkspaceNotFound
 		}
 		return 0, utils.NewAppError(http.StatusInternalServerError, "failed to get workspace", err)
-	}
-	if err := ws.EnsureWritable(); err != nil {
-		return 0, err
 	}
 
 	targetMember, err := s.workspaceRepo.GetWorkspaceUser(ctx, workspaceID, targetUserID)

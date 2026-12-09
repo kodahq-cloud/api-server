@@ -23,4 +23,5 @@ type AuthService interface {
 	ListSessions(ctx context.Context, userID, currentTokenID string) ([]*domain.UserSessionResponse, error)
 	RevokeSession(ctx context.Context, userID, sessionID string) error
 	RevokeAllOtherSessions(ctx context.Context, userID, currentTokenID string) error
+	DowngradeToFree(ctx context.Context, userID string) (*domain.UserResponse, error)
 }

@@ -128,6 +128,7 @@ func (s *authService) Register(ctx context.Context, req domain.RegisterRequest) 
 			Timezone:            "UTC",
 			Language:            "en",
 			Theme:               "system",
+			Plan:                domain.SubscriptionPlanFree,
 			CreatedAt:           now,
 			UpdatedAt:           now,
 		}
@@ -188,6 +189,7 @@ func (s *authService) Register(ctx context.Context, req domain.RegisterRequest) 
 				CurrentPeriodStart: nil,
 				SubscriptionEndAt:  nil,
 				Status:             domain.WorkspaceStatusActive,
+				IsDefault:          true,
 				CreatedAt:          now,
 				UpdatedAt:          now,
 			}
@@ -950,4 +952,31 @@ func (s *authService) ChangePassword(ctx context.Context, userID, oldPassword, n
 
 	log.Info().Str("user_id", userID).Msg("User password changed successfully")
 	return nil
+}
+
+func (s *authService) DowngradeToFree(ctx context.Context, userID string) (*domain.UserResponse, error) {
+	userID = strings.TrimSpace(userID)
+	if userID == "" {
+		return nil, domain.ErrInvalidInput
+	}
+
+	user, err := s.userRepo.FindByID(ctx, userID)
+	if err != nil {
+		if errors.Is(err, domain.ErrUserNotFound) {
+			return nil, domain.ErrUserNotFound
+		}
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to find user", err)
+	}
+
+	user.Plan = domain.SubscriptionPlanFree
+	user.CurrentPeriodStart = nil
+	user.SubscriptionEndAt = nil
+	user.UpdatedAt = time.Now().UTC()
+
+	if err := s.userRepo.Update(ctx, user); err != nil {
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to downgrade user to free", err)
+	}
+
+	log.Info().Str("user_id", userID).Msg("User downgraded to free plan")
+	return user.ToResponse(), nil
 }

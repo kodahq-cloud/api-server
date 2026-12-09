@@ -20,6 +20,7 @@ import (
 	"github.com/kodahq-cloud/api-server/internal/infrastructure/security"
 	"github.com/kodahq-cloud/api-server/internal/infrastructure/storage"
 	"github.com/kodahq-cloud/api-server/internal/infrastructure/validator"
+	"github.com/kodahq-cloud/api-server/internal/ports"
 	"github.com/kodahq-cloud/api-server/internal/service"
 )
 
@@ -50,6 +51,9 @@ func InitializeServer(cfg *config.Config) (*chi.Mux, error) {
 	workspaceHandler := handler.NewWorkspaceHandler(workspaceService)
 	projectRepository := postgres.NewProjectRepository(db)
 	projectService := service.NewProjectService(projectRepository, workspaceRepository)
+	if setter, ok := projectService.(interface{ SetUserRepo(ports.UserRepository) }); ok {
+		setter.SetUserRepo(userRepository)
+	}
 	projectHandler := handler.NewProjectHandler(projectService)
 	invoiceRepository := postgres.NewInvoiceRepository(db)
 	invoiceService := service.NewInvoiceService(invoiceRepository, workspaceRepository, userRepository, eventBus)
@@ -89,6 +93,9 @@ func InitializeApplication(cfg *config.Config) (*Application, error) {
 	workspaceHandler := handler.NewWorkspaceHandler(workspaceService)
 	projectRepository := postgres.NewProjectRepository(db)
 	projectService := service.NewProjectService(projectRepository, workspaceRepository)
+	if setter, ok := projectService.(interface{ SetUserRepo(ports.UserRepository) }); ok {
+		setter.SetUserRepo(userRepository)
+	}
 	projectHandler := handler.NewProjectHandler(projectService)
 	invoiceRepository := postgres.NewInvoiceRepository(db)
 	invoiceService := service.NewInvoiceService(invoiceRepository, workspaceRepository, userRepository, eventBus)

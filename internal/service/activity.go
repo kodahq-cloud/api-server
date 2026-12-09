@@ -87,12 +87,25 @@ func (s *activityService) PushProjectActivities(ctx context.Context, projectID, 
 	if err != nil {
 		return nil, "", err
 	}
-	if err := ws.EnsureWritable(); err != nil {
+
+	var u *domain.User
+	if s.userRepo != nil {
+		u, err = s.userRepo.FindByID(ctx, userID)
+		if err != nil {
+			if errors.Is(err, domain.ErrUserNotFound) {
+				return nil, "", domain.ErrUserNotFound
+			}
+			return nil, "", utils.NewAppError(http.StatusInternalServerError, "failed to verify user", err)
+		}
+		if err := u.EnsureProActive(); err != nil {
+			return nil, "", err
+		}
+	} else if err := ws.EnsureWritable(); err != nil {
 		return nil, "", err
 	}
 
 	actorName := ""
-	if u, err := s.userRepo.FindByID(ctx, userID); err == nil && u != nil {
+	if u != nil {
 		actorName = strings.TrimSpace(u.Name)
 		if actorName == "" {
 			actorName = u.Email

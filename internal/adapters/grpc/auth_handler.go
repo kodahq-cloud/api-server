@@ -45,18 +45,7 @@ func (h *AuthHandler) Login(ctx context.Context, req *pb.LoginRequest) (*pb.Logi
 	}
 
 	return &pb.LoginResponse{
-		User: &pb.User{
-			Id:                  res.User.ID,
-			Email:               res.User.Email,
-			Name:                res.User.Name,
-			PublicKey:           res.User.PublicKey,
-			EncryptedPrivateKey: res.User.EncryptedPrivateKey,
-			EmailVerified:       res.User.EmailVerified,
-			Timezone:            res.User.Timezone,
-			Language:            res.User.Language,
-			Theme:               res.User.Theme,
-			CreatedAt:           res.User.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
-		},
+		User: domainUserToPB(res.User),
 		Tokens: &pb.AuthTokens{
 			AccessToken:  res.AccessToken,
 			RefreshToken: res.RefreshToken,
@@ -83,18 +72,7 @@ func (h *AuthHandler) Register(ctx context.Context, req *pb.RegisterRequest) (*p
 	}
 
 	return &pb.RegisterResponse{
-		User: &pb.User{
-			Id:                  user.ID,
-			Email:               user.Email,
-			Name:                user.Name,
-			PublicKey:           user.PublicKey,
-			EncryptedPrivateKey: user.EncryptedPrivateKey,
-			EmailVerified:       user.EmailVerified,
-			Timezone:            user.Timezone,
-			Language:            user.Language,
-			Theme:               user.Theme,
-			CreatedAt:           user.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
-		},
+		User: domainUserToPB(user),
 	}, nil
 }
 
@@ -219,18 +197,7 @@ func (h *AuthHandler) GetCurrentUser(ctx context.Context, req *pb.GetCurrentUser
 	}
 
 	return &pb.GetCurrentUserResponse{
-		User: &pb.User{
-			Id:                  user.ID,
-			Email:               user.Email,
-			Name:                user.Name,
-			PublicKey:           user.PublicKey,
-			EncryptedPrivateKey: user.EncryptedPrivateKey,
-			EmailVerified:       user.EmailVerified,
-			Timezone:            user.Timezone,
-			Language:            user.Language,
-			Theme:               user.Theme,
-			CreatedAt:           user.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
-		},
+		User: domainUserToPB(user),
 	}, nil
 }
 
@@ -246,18 +213,7 @@ func (h *AuthHandler) UpdateProfile(ctx context.Context, req *pb.UpdateProfileRe
 	}
 
 	return &pb.UpdateProfileResponse{
-		User: &pb.User{
-			Id:                  user.ID,
-			Email:               user.Email,
-			Name:                user.Name,
-			PublicKey:           user.PublicKey,
-			EncryptedPrivateKey: user.EncryptedPrivateKey,
-			EmailVerified:       user.EmailVerified,
-			Timezone:            user.Timezone,
-			Language:            user.Language,
-			Theme:               user.Theme,
-			CreatedAt:           user.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
-		},
+		User: domainUserToPB(user),
 	}, nil
 }
 
@@ -288,18 +244,7 @@ func (h *AuthHandler) VerifyChangeEmail(ctx context.Context, req *pb.VerifyChang
 	}
 
 	return &pb.VerifyChangeEmailResponse{
-		User: &pb.User{
-			Id:                  user.ID,
-			Email:               user.Email,
-			Name:                user.Name,
-			PublicKey:           user.PublicKey,
-			EncryptedPrivateKey: user.EncryptedPrivateKey,
-			EmailVerified:       user.EmailVerified,
-			Timezone:            user.Timezone,
-			Language:            user.Language,
-			Theme:               user.Theme,
-			CreatedAt:           user.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
-		},
+		User:    domainUserToPB(user),
 		Message: "Email address updated successfully.",
 	}, nil
 }
@@ -376,4 +321,52 @@ func (h *AuthHandler) RevokeAllOtherSessions(ctx context.Context, req *pb.Revoke
 	return &pb.RevokeAllOtherSessionsResponse{
 		Message: "All other sessions revoked successfully",
 	}, nil
+}
+
+func (h *AuthHandler) DowngradeToFree(ctx context.Context, req *pb.DowngradeToFreeRequest) (*pb.DowngradeToFreeResponse, error) {
+	payload, ok := domain.GetAuthPayload(ctx)
+	if !ok || payload == nil {
+		return nil, status.Errorf(codes.Unauthenticated, "unauthorized")
+	}
+
+	user, err := h.authService.DowngradeToFree(ctx, payload.UserID)
+	if err != nil {
+		return nil, toStatusError(err)
+	}
+
+	return &pb.DowngradeToFreeResponse{
+		User: domainUserToPB(user),
+	}, nil
+}
+
+func domainUserToPB(user *domain.UserResponse) *pb.User {
+	if user == nil {
+		return nil
+	}
+	var curStart, subEnd string
+	if user.CurrentPeriodStart != nil {
+		curStart = user.CurrentPeriodStart.UTC().Format("2006-01-02T15:04:05Z07:00")
+	}
+	if user.SubscriptionEndAt != nil {
+		subEnd = user.SubscriptionEndAt.UTC().Format("2006-01-02T15:04:05Z07:00")
+	}
+	plan := user.Plan
+	if plan == "" {
+		plan = domain.SubscriptionPlanFree
+	}
+	return &pb.User{
+		Id:                  user.ID,
+		Email:               user.Email,
+		Name:                user.Name,
+		PublicKey:           user.PublicKey,
+		EncryptedPrivateKey: user.EncryptedPrivateKey,
+		EmailVerified:       user.EmailVerified,
+		Timezone:            user.Timezone,
+		Language:            user.Language,
+		Theme:               user.Theme,
+		Plan:                plan,
+		CurrentPeriodStart:  curStart,
+		SubscriptionEndAt:   subEnd,
+		CreatedAt:           user.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
+	}
 }

@@ -46,8 +46,8 @@ func (r *invoiceRepository) CreateInvoice(ctx context.Context, inv *domain.Invoi
 
 	query, args, err := r.builder.
 		Insert("invoices").
-		Columns("id", "workspace_id", "type", "seats", "price", "total_amount", "period_start", "period_end", "status", "payment_method", "paid_at", "created_at", "updated_at").
-		Values(inv.ID, inv.WorkspaceID, inv.Type, inv.Seats, inv.Price, inv.TotalAmount, inv.PeriodStart, inv.PeriodEnd, inv.Status, inv.PaymentMethod, inv.PaidAt, inv.CreatedAt, inv.UpdatedAt).
+		Columns("id", "user_id", "workspace_id", "plan_id", "type", "seats", "price", "total_amount", "period_start", "period_end", "status", "payment_method", "paid_at", "created_at", "updated_at").
+		Values(inv.ID, inv.UserID, inv.WorkspaceID, inv.PlanID, inv.Type, inv.Seats, inv.Price, inv.TotalAmount, inv.PeriodStart, inv.PeriodEnd, inv.Status, inv.PaymentMethod, inv.PaidAt, inv.CreatedAt, inv.UpdatedAt).
 		ToSql()
 
 	if err != nil {
@@ -64,7 +64,7 @@ func (r *invoiceRepository) CreateInvoice(ctx context.Context, inv *domain.Invoi
 
 func (r *invoiceRepository) GetInvoiceByID(ctx context.Context, id string) (*domain.Invoice, error) {
 	query, args, err := r.builder.
-		Select("id", "workspace_id", "type", "seats", "price", "total_amount", "period_start", "period_end", "status", "payment_method", "paid_at", "created_at", "updated_at").
+		Select("id", "COALESCE(user_id::text, '') as user_id", "workspace_id", "COALESCE(plan_id, '') as plan_id", "type", "seats", "price", "total_amount", "period_start", "period_end", "status", "payment_method", "paid_at", "created_at", "updated_at").
 		From("invoices").
 		Where(sq.Eq{"id": id}).
 		ToSql()
@@ -97,11 +97,18 @@ func (r *invoiceRepository) ListWorkspaceInvoices(ctx context.Context, filter po
 		limit = 100
 	}
 
-	countBuilder := r.builder.Select("COUNT(*)").From("invoices").Where(sq.Eq{"workspace_id": filter.WorkspaceID})
+	countBuilder := r.builder.Select("COUNT(*)").From("invoices")
 	selectBuilder := r.builder.
-		Select("id", "workspace_id", "type", "seats", "price", "total_amount", "period_start", "period_end", "status", "payment_method", "paid_at", "created_at", "updated_at").
-		From("invoices").
-		Where(sq.Eq{"workspace_id": filter.WorkspaceID})
+		Select("id", "COALESCE(user_id::text, '') as user_id", "workspace_id", "COALESCE(plan_id, '') as plan_id", "type", "seats", "price", "total_amount", "period_start", "period_end", "status", "payment_method", "paid_at", "created_at", "updated_at").
+		From("invoices")
+
+	if filter.UserID != "" {
+		countBuilder = countBuilder.Where(sq.Eq{"user_id": filter.UserID})
+		selectBuilder = selectBuilder.Where(sq.Eq{"user_id": filter.UserID})
+	} else if filter.WorkspaceID != "" {
+		countBuilder = countBuilder.Where(sq.Eq{"workspace_id": filter.WorkspaceID})
+		selectBuilder = selectBuilder.Where(sq.Eq{"workspace_id": filter.WorkspaceID})
+	}
 
 	var cleanStatuses []string
 	for _, s := range filter.Statuses {

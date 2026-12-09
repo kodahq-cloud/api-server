@@ -97,21 +97,33 @@ func (s *chatService) SendMessage(
 		return nil, err
 	}
 
-	ws, err := s.workspaceRepo.GetWorkspaceByID(ctx, project.WorkspaceID)
-	if err != nil {
-		if errors.Is(err, domain.ErrNotFound) {
-			return nil, domain.ErrWorkspaceNotFound
+	var u *domain.User
+	if s.userRepo != nil {
+		u, err = s.userRepo.FindByID(ctx, userID)
+		if err != nil {
+			if errors.Is(err, domain.ErrUserNotFound) {
+				return nil, err
+			}
+			return nil, utils.NewAppError(http.StatusInternalServerError, "failed to verify user", err)
 		}
-		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to get workspace", err)
-	}
-	if err := ws.EnsureWritable(); err != nil {
-		return nil, err
+		if err := u.EnsureProActive(); err != nil {
+			return nil, err
+		}
+	} else {
+		ws, err := s.workspaceRepo.GetWorkspaceByID(ctx, project.WorkspaceID)
+		if err != nil {
+			if errors.Is(err, domain.ErrNotFound) {
+				return nil, domain.ErrWorkspaceNotFound
+			}
+			return nil, utils.NewAppError(http.StatusInternalServerError, "failed to get workspace", err)
+		}
+		if err := ws.EnsureWritable(); err != nil {
+			return nil, err
+		}
 	}
 
-	if senderName == "" && s.userRepo != nil {
-		if u, err := s.userRepo.FindByID(ctx, userID); err == nil && u != nil && u.Name != "" {
-			senderName = u.Name
-		}
+	if senderName == "" && u != nil && u.Name != "" {
+		senderName = u.Name
 	}
 	if senderName == "" {
 		senderName = "User"

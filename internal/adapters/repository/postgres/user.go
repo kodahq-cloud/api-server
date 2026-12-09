@@ -46,11 +46,14 @@ func (r *userRepository) Create(ctx context.Context, u *domain.User) error {
 	if u.Theme == "" {
 		u.Theme = "system"
 	}
+	if u.Plan == "" {
+		u.Plan = domain.SubscriptionPlanFree
+	}
 
 	query, args, err := r.builder.
 		Insert("users").
-		Columns("id", "name", "email", "email_verified", "password", "public_key", "encrypted_private_key", "status", "timezone", "language", "theme", "created_at", "updated_at").
-		Values(u.ID, u.Name, u.Email, u.EmailVerified, u.Password, u.PublicKey, u.EncryptedPrivateKey, u.Status, u.Timezone, u.Language, u.Theme, u.CreatedAt, u.UpdatedAt).
+		Columns("id", "name", "email", "email_verified", "password", "public_key", "encrypted_private_key", "status", "timezone", "language", "theme", "plan", "current_period_start", "subscription_end_at", "created_at", "updated_at").
+		Values(u.ID, u.Name, u.Email, u.EmailVerified, u.Password, u.PublicKey, u.EncryptedPrivateKey, u.Status, u.Timezone, u.Language, u.Theme, u.Plan, u.CurrentPeriodStart, u.SubscriptionEndAt, u.CreatedAt, u.UpdatedAt).
 		ToSql()
 
 	if err != nil {
@@ -88,6 +91,12 @@ func (r *userRepository) Update(ctx context.Context, u *domain.User) error {
 	if u.Theme != "" {
 		builder = builder.Set("theme", u.Theme)
 	}
+	if u.Plan != "" {
+		builder = builder.Set("plan", u.Plan)
+	}
+	builder = builder.
+		Set("current_period_start", u.CurrentPeriodStart).
+		Set("subscription_end_at", u.SubscriptionEndAt)
 
 	query, args, err := builder.
 		Where(sq.Eq{"id": u.ID}).
@@ -107,7 +116,7 @@ func (r *userRepository) Update(ctx context.Context, u *domain.User) error {
 
 func (r *userRepository) FindByID(ctx context.Context, id string) (*domain.User, error) {
 	query, args, err := r.builder.
-		Select("id", "name", "email", "email_verified", "password", "public_key", "encrypted_private_key", "status", "COALESCE(timezone, 'UTC') as timezone", "COALESCE(language, 'en') as language", "COALESCE(theme, 'system') as theme", "created_at", "updated_at").
+		Select("id", "name", "email", "email_verified", "password", "public_key", "encrypted_private_key", "status", "COALESCE(timezone, 'UTC') as timezone", "COALESCE(language, 'en') as language", "COALESCE(theme, 'system') as theme", "COALESCE(plan, 'free') as plan", "current_period_start", "subscription_end_at", "created_at", "updated_at").
 		From("users").
 		Where(sq.Eq{"id": id}).
 		ToSql()
@@ -129,7 +138,7 @@ func (r *userRepository) FindByID(ctx context.Context, id string) (*domain.User,
 
 func (r *userRepository) FindByEmail(ctx context.Context, email string) (*domain.User, error) {
 	query, args, err := r.builder.
-		Select("id", "name", "email", "email_verified", "password", "public_key", "encrypted_private_key", "status", "COALESCE(timezone, 'UTC') as timezone", "COALESCE(language, 'en') as language", "COALESCE(theme, 'system') as theme", "created_at", "updated_at").
+		Select("id", "name", "email", "email_verified", "password", "public_key", "encrypted_private_key", "status", "COALESCE(timezone, 'UTC') as timezone", "COALESCE(language, 'en') as language", "COALESCE(theme, 'system') as theme", "COALESCE(plan, 'free') as plan", "current_period_start", "subscription_end_at", "created_at", "updated_at").
 		From("users").
 		Where(sq.Eq{"email": email}).
 		ToSql()
@@ -151,7 +160,7 @@ func (r *userRepository) FindByEmail(ctx context.Context, email string) (*domain
 
 func (r *userRepository) List(ctx context.Context, limit, offset int) ([]*domain.User, error) {
 	query, args, err := r.builder.
-		Select("id", "name", "email", "email_verified", "password", "public_key", "encrypted_private_key", "status", "COALESCE(timezone, 'UTC') as timezone", "COALESCE(language, 'en') as language", "COALESCE(theme, 'system') as theme", "created_at", "updated_at").
+		Select("id", "name", "email", "email_verified", "password", "public_key", "encrypted_private_key", "status", "COALESCE(timezone, 'UTC') as timezone", "COALESCE(language, 'en') as language", "COALESCE(theme, 'system') as theme", "COALESCE(plan, 'free') as plan", "current_period_start", "subscription_end_at", "created_at", "updated_at").
 		From("users").
 		OrderBy("created_at DESC").
 		Limit(uint64(limit)).

@@ -23,6 +23,7 @@ func TestWorkspaceService_CreateWorkspace_Success(t *testing.T) {
 		Name:      "Alice",
 		Email:     "alice@example.com",
 		PublicKey: pubPEM,
+		Plan:      domain.SubscriptionPlanPro,
 	})
 
 	ws, err := wsSvc.CreateWorkspace(context.Background(), "usr-10", "Alice's Workspace", 5)
@@ -33,8 +34,8 @@ func TestWorkspaceService_CreateWorkspace_Success(t *testing.T) {
 	if ws.Name == "" {
 		t.Error("expected non-empty workspace name")
 	}
-	if ws.Status != domain.WorkspaceStatusInactive {
-		t.Errorf("expected workspace status 'inactive', got '%s'", ws.Status)
+	if ws.Status != domain.WorkspaceStatusActive {
+		t.Errorf("expected workspace status 'active', got '%s'", ws.Status)
 	}
 
 	// Verify member owner
@@ -70,6 +71,7 @@ func TestWorkspaceService_CreateWorkspace_MaxFreeWorkspaceExceeded(t *testing.T)
 		Email:     "free@example.com",
 		Name:      "Free User",
 		PublicKey: "",
+		Plan:      domain.SubscriptionPlanPro,
 	})
 
 	// 1. Create first Free workspace (seats = 2) -> Should succeed
@@ -77,20 +79,18 @@ func TestWorkspaceService_CreateWorkspace_MaxFreeWorkspaceExceeded(t *testing.T)
 	if err != nil {
 		t.Fatalf("expected first free workspace to succeed, got: %v", err)
 	}
-	if ws1.Type != domain.WorkspaceTypeFree {
-		t.Fatalf("expected workspace type free, got: %s", ws1.Type)
+	if ws1.Type != domain.WorkspaceTypePro {
+		t.Fatalf("expected workspace type pro, got: %s", ws1.Type)
 	}
 
-	// 2. Create second Free workspace (seats = 2) -> Should be rejected
-	_, err = wsSvc.CreateWorkspace(context.Background(), "usr-free-1", "Free WS 2", 2)
-	if err == nil {
-		t.Fatal("expected second free workspace to be rejected, but got nil error")
+	// 2. Second workspace -> Should succeed (no limit)
+	if _, err = wsSvc.CreateWorkspace(context.Background(), "usr-free-1", "Free WS 2", 2); err != nil {
+		t.Fatalf("expected second workspace to succeed, got: %v", err)
 	}
 
-	// 3. Create second Free workspace via CreateWorkspaceWithDEK -> Should also be rejected
-	_, err = wsSvc.CreateWorkspaceWithDEK(context.Background(), "usr-free-1", "Free WS 3", "", 2)
-	if err == nil {
-		t.Fatal("expected second free workspace via CreateWorkspaceWithDEK to be rejected, but got nil error")
+	// 3. Third workspace via CreateWorkspaceWithDEK -> Should succeed
+	if _, err = wsSvc.CreateWorkspaceWithDEK(context.Background(), "usr-free-1", "Free WS 3", "", 2); err != nil {
+		t.Fatalf("expected third workspace via CreateWorkspaceWithDEK to succeed, got: %v", err)
 	}
 
 	// 4. Create Pro workspace (seats = 5) -> Should succeed
@@ -227,8 +227,8 @@ func TestWorkspaceService_AddWorkspaceUser_Success(t *testing.T) {
 	wsRepo := newMockWorkspaceRepository()
 	wsSvc := service.NewWorkspaceService(wsRepo, userRepo)
 
-	_ = userRepo.Create(context.Background(), &domain.User{ID: "owner-1", Name: "Owner", Email: "owner@example.com"})
-	_ = userRepo.Create(context.Background(), &domain.User{ID: "member-2", Name: "Member", Email: "member@example.com"})
+	_ = userRepo.Create(context.Background(), &domain.User{ID: "owner-1", Name: "Owner", Email: "owner@example.com", Plan: domain.SubscriptionPlanPro})
+	_ = userRepo.Create(context.Background(), &domain.User{ID: "member-2", Name: "Member", Email: "member@example.com", Plan: domain.SubscriptionPlanPro})
 
 	_ = wsRepo.CreateWorkspace(context.Background(), &domain.Workspace{
 		ID:     "ws-alpha",
@@ -309,7 +309,7 @@ func TestWorkspaceService_AddWorkspaceUser_Errors(t *testing.T) {
 		t.Errorf("expected ErrInvalidInput, got %v", err)
 	}
 
-	_ = userRepo.Create(context.Background(), &domain.User{ID: "adm-1", Name: "Admin", Email: "adm@example.com"})
+	_ = userRepo.Create(context.Background(), &domain.User{ID: "adm-1", Name: "Admin", Email: "adm@example.com", Plan: domain.SubscriptionPlanPro})
 	_ = wsRepo.CreateWorkspace(context.Background(), &domain.Workspace{ID: "ws-gamma", Name: "Gamma", Seats: 5, Status: domain.WorkspaceStatusActive})
 	_ = wsRepo.CreateWorkspaceUser(context.Background(), &domain.WorkspaceUser{
 		WorkspaceID: "ws-gamma",
@@ -353,6 +353,7 @@ func TestWorkspaceService_CreateWorkspace_WithoutPublicKey(t *testing.T) {
 		Name:      "NoKey",
 		Email:     "nokey2@example.com",
 		PublicKey: "", // empty
+		Plan:      domain.SubscriptionPlanPro,
 	})
 
 	ws, err := wsSvc.CreateWorkspace(context.Background(), "usr-nokey", "NoKey's Workspace", 5)
@@ -369,6 +370,7 @@ func TestWorkspaceService_UpdateWorkspace_Success(t *testing.T) {
 	wsRepo := newMockWorkspaceRepository()
 	wsSvc := service.NewWorkspaceService(wsRepo, userRepo)
 
+	_ = userRepo.Create(context.Background(), &domain.User{ID: "usr-owner", Name: "Owner", Email: "owner@example.com", Plan: domain.SubscriptionPlanPro})
 	_ = wsRepo.CreateWorkspace(context.Background(), &domain.Workspace{
 		ID:     "ws-update-1",
 		Name:   "Old Name",
@@ -456,6 +458,7 @@ func TestWorkspaceService_CreateWorkspaceWithDEK(t *testing.T) {
 		ID:    "usr-dek-1",
 		Name:  "Bob",
 		Email: "bob@example.com",
+		Plan:  domain.SubscriptionPlanPro,
 	})
 
 	ws, err := wsSvc.CreateWorkspaceWithDEK(context.Background(), "usr-dek-1", "Bob Workspace", "client-encrypted-dek", 5)
@@ -495,7 +498,7 @@ func TestWorkspaceService_CreateWorkspaceWithDEK(t *testing.T) {
 	}
 
 	// Empty DEK with user having no public key
-	_ = userRepo.Create(context.Background(), &domain.User{ID: "usr-dek-nokey", Name: "NoKey", Email: "nokey@example.com"})
+	_ = userRepo.Create(context.Background(), &domain.User{ID: "usr-dek-nokey", Name: "NoKey", Email: "nokey@example.com", Plan: domain.SubscriptionPlanPro})
 	wsNoKeyAutoDEK, err := wsSvc.CreateWorkspaceWithDEK(context.Background(), "usr-dek-nokey", "NoKey Auto DEK WS", "", 5)
 	if err != nil || wsNoKeyAutoDEK == nil {
 		t.Errorf("expected CreateWorkspaceWithDEK with empty DEK and no key to succeed: %v", err)
@@ -513,6 +516,7 @@ func TestWorkspaceService_DeleteWorkspace(t *testing.T) {
 		Name:     "Owner",
 		Email:    "owner@example.com",
 		Password: hashedPassword,
+		Plan:     domain.SubscriptionPlanPro,
 	})
 	_ = userRepo.Create(context.Background(), &domain.User{
 		ID:       "usr-member",
@@ -585,6 +589,7 @@ func TestWorkspaceService_LeaveWorkspace(t *testing.T) {
 		Name:     "Owner",
 		Email:    "owner@example.com",
 		Password: hashedPassword,
+		Plan:     domain.SubscriptionPlanPro,
 	})
 	_ = userRepo.Create(context.Background(), &domain.User{
 		ID:       "usr-member",
@@ -773,8 +778,8 @@ func TestWorkspaceService_GetTeams(t *testing.T) {
 	if len(teamsResp.Members) != 2 {
 		t.Fatalf("expected 2 team members, got %d", len(teamsResp.Members))
 	}
-	if teamsResp.SeatsLimit <= 0 {
-		t.Errorf("expected positive seats limit, got %d", teamsResp.SeatsLimit)
+	if teamsResp.SeatsLimit != 0 {
+		t.Errorf("expected unlimited seats limit (0), got %d", teamsResp.SeatsLimit)
 	}
 	if teamsResp.SeatsUsed != 2 {
 		t.Errorf("expected 2 used seats, got %d", teamsResp.SeatsUsed)
@@ -821,6 +826,7 @@ func TestWorkspaceService_InvitationExpiry_And_Resend_Revoke(t *testing.T) {
 		Name:      "Owner",
 		Email:     "owner@example.com",
 		Status:    domain.UserStatusActive,
+		Plan:      domain.SubscriptionPlanPro,
 		CreatedAt: time.Now(),
 		UpdatedAt: time.Now(),
 	})
@@ -829,6 +835,7 @@ func TestWorkspaceService_InvitationExpiry_And_Resend_Revoke(t *testing.T) {
 		Name:      "Invitee",
 		Email:     "invitee@example.com",
 		Status:    domain.UserStatusActive,
+		Plan:      domain.SubscriptionPlanPro,
 		CreatedAt: time.Now(),
 		UpdatedAt: time.Now(),
 	})

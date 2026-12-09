@@ -19,73 +19,63 @@ func TestWorkspaceService_SeatLimitAndExpiry(t *testing.T) {
 
 	wsSvc := service.NewWorkspaceService(wsRepo, userRepo)
 
-	// Create owner and target users
-	owner := &domain.User{ID: "usr-owner", Email: "owner@test.com", EmailVerified: true}
-	user1 := &domain.User{ID: "usr-1", Email: "u1@test.com", EmailVerified: true}
-	user2 := &domain.User{ID: "usr-2", Email: "u2@test.com", EmailVerified: true}
+	now := time.Now().UTC()
+	future := now.Add(30 * 24 * time.Hour)
+	pastEnd := now.Add(-24 * time.Hour)
+
+	// Create active Pro owner, Free user, and expired Pro owner
+	owner := &domain.User{ID: "usr-owner", Email: "owner@test.com", EmailVerified: true, Plan: domain.SubscriptionPlanPro, SubscriptionEndAt: &future}
+	freeUser := &domain.User{ID: "usr-free", Email: "free@test.com", EmailVerified: true, Plan: domain.SubscriptionPlanFree}
+	expiredOwner := &domain.User{ID: "usr-expired", Email: "exp@test.com", EmailVerified: true, Plan: domain.SubscriptionPlanPro, SubscriptionEndAt: &pastEnd}
+	user1 := &domain.User{ID: "usr-1", Email: "u1@test.com", EmailVerified: true, Plan: domain.SubscriptionPlanPro, SubscriptionEndAt: &future}
+	user2 := &domain.User{ID: "usr-2", Email: "u2@test.com", EmailVerified: true, Plan: domain.SubscriptionPlanPro, SubscriptionEndAt: &future}
 	_ = userRepo.Create(ctx, owner)
+	_ = userRepo.Create(ctx, freeUser)
+	_ = userRepo.Create(ctx, expiredOwner)
 	_ = userRepo.Create(ctx, user1)
 	_ = userRepo.Create(ctx, user2)
 
-	// Create a free workspace with seats = 2
-	now := time.Now().UTC()
 	ws := &domain.Workspace{
-		ID:        "ws-free",
-		Name:      "Free WS",
-		Type:      domain.WorkspaceTypeFree,
-		Seats:     2,
+		ID:        "ws-pro",
+		Name:      "Pro WS",
+		Type:      domain.WorkspaceTypePro,
+		Seats:     1,
 		Status:    domain.WorkspaceStatusActive,
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
 	_ = wsRepo.CreateWorkspace(ctx, ws)
-	// Owner takes 1 seat
 	_ = wsRepo.CreateWorkspaceUser(ctx, &domain.WorkspaceUser{
 		ID:          "wu-owner",
-		WorkspaceID: "ws-free",
+		WorkspaceID: "ws-pro",
 		UserID:      "usr-owner",
 		Role:        domain.WorkspaceRoleOwner,
 		Status:      domain.WorkspaceStatusActive,
 	})
 
-	// Add 1st member -> active seats = 2 (Allowed)
-	_, err := wsSvc.AddWorkspaceUser(ctx, "ws-free", "usr-owner", "usr-1", domain.WorkspaceRoleMember, "enc-dek-1")
-	if err != nil {
-		t.Fatalf("expected adding 2nd member to succeed within 2 seats, got %v", err)
+	// Active Pro owner can add unlimited members (no seat limit)
+	if _, err := wsSvc.AddWorkspaceUser(ctx, "ws-pro", "usr-owner", "usr-1", domain.WorkspaceRoleMember, "enc-dek-1"); err != nil {
+		t.Fatalf("expected adding member 1 to succeed, got %v", err)
+	}
+	if _, err := wsSvc.AddWorkspaceUser(ctx, "ws-pro", "usr-owner", "usr-2", domain.WorkspaceRoleMember, "enc-dek-2"); err != nil {
+		t.Fatalf("expected adding member 2 to succeed with unlimited seats, got %v", err)
 	}
 
-	// Add 2nd member -> active seats would become 3 (Exceeds limit of 2 -> Should error ErrSeatsLimitReached)
-	_, err = wsSvc.AddWorkspaceUser(ctx, "ws-free", "usr-owner", "usr-2", domain.WorkspaceRoleMember, "enc-dek-2")
-	if !errors.Is(err, domain.ErrSeatsLimitReached) {
-		t.Fatalf("expected ErrSeatsLimitReached when adding beyond seats limit, got %v", err)
+	// Free user cannot create workspace on server
+	if _, err := wsSvc.CreateWorkspace(ctx, "usr-free", "Blocked WS", 1); !errors.Is(err, domain.ErrProSubscriptionRequired) {
+		t.Fatalf("expected ErrProSubscriptionRequired for free user, got %v", err)
 	}
 
-	// Test Expired workspace
-	past := now.AddDate(0, -1, 0)
-	pastEnd := now.AddDate(0, 0, -1)
-	expiredWS := &domain.Workspace{
-		ID:                 "ws-expired",
-		Name:               "Expired WS",
-		Type:               domain.WorkspaceTypePro,
-		Seats:              10,
-		CurrentPeriodStart: &past,
-		SubscriptionEndAt:  &pastEnd,
-		Status:             domain.WorkspaceStatusActive,
-		CreatedAt:          past,
-		UpdatedAt:          past,
-	}
-	_ = wsRepo.CreateWorkspace(ctx, expiredWS)
+	// Expired Pro user is locked out
 	_ = wsRepo.CreateWorkspaceUser(ctx, &domain.WorkspaceUser{
 		ID:          "wu-exp-owner",
-		WorkspaceID: "ws-expired",
-		UserID:      "usr-owner",
+		WorkspaceID: "ws-pro",
+		UserID:      "usr-expired",
 		Role:        domain.WorkspaceRoleOwner,
 		Status:      domain.WorkspaceStatusActive,
 	})
-
-	_, err = wsSvc.AddWorkspaceUser(ctx, "ws-expired", "usr-owner", "usr-1", domain.WorkspaceRoleMember, "enc-dek-1")
-	if !errors.Is(err, domain.ErrWorkspaceExpired) {
-		t.Fatalf("expected ErrWorkspaceExpired on expired workspace, got %v", err)
+	if _, err := wsSvc.AddWorkspaceUser(ctx, "ws-pro", "usr-expired", "usr-1", domain.WorkspaceRoleMember, "enc-dek-1"); !errors.Is(err, domain.ErrUserSubscriptionExpired) {
+		t.Fatalf("expected ErrUserSubscriptionExpired for expired Pro user, got %v", err)
 	}
 }
 

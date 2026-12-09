@@ -25,7 +25,7 @@ type WorkspaceRepository interface {
 
 type WorkspaceService interface {
 	CreateWorkspace(ctx context.Context, userID, name string, seats int) (*domain.Workspace, error)
-	CreateWorkspaceWithDEK(ctx context.Context, userID, name, dekEncrypted string, seats int) (*domain.Workspace, error)
+	CreateWorkspaceWithDEK(ctx context.Context, userID, name, dekEncrypted string, seats int, isDefault ...bool) (*domain.Workspace, error)
 	GetWorkspaceByID(ctx context.Context, workspaceID, userID string) (*domain.Workspace, error)
 	UpdateWorkspace(ctx context.Context, workspaceID, userID, name string) (*domain.Workspace, error)
 	DeleteWorkspace(ctx context.Context, workspaceID, userID, password string) error

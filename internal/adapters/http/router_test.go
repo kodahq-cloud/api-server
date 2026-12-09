@@ -64,6 +64,9 @@ func (d *dummyAuthService) RevokeAllOtherSessions(ctx context.Context, userID, c
 func (d *dummyAuthService) Logout(ctx context.Context, tokenID string) error {
 	return nil
 }
+func (d *dummyAuthService) DowngradeToFree(ctx context.Context, userID string) (*domain.UserResponse, error) {
+	return &domain.UserResponse{ID: userID, Plan: domain.SubscriptionPlanFree}, nil
+}
 
 type dummyUserService struct{}
 
@@ -82,7 +85,7 @@ type dummyWorkspaceService struct{}
 func (d *dummyWorkspaceService) CreateWorkspace(ctx context.Context, userID, name string, seats int) (*domain.Workspace, error) {
 	return nil, nil
 }
-func (d *dummyWorkspaceService) CreateWorkspaceWithDEK(ctx context.Context, userID, name, dekEncrypted string, seats int) (*domain.Workspace, error) {
+func (d *dummyWorkspaceService) CreateWorkspaceWithDEK(ctx context.Context, userID, name, dekEncrypted string, seats int, isDefault ...bool) (*domain.Workspace, error) {
 	return &domain.Workspace{ID: "ws-new", Name: name, Status: domain.WorkspaceStatusActive, Seats: seats}, nil
 }
 func (d *dummyWorkspaceService) GetWorkspaceByID(ctx context.Context, workspaceID, userID string) (*domain.Workspace, error) {
@@ -265,11 +268,12 @@ type dummyInvoiceService struct{}
 
 
 func (d *dummyInvoiceService) CreateInvoice(ctx context.Context, workspaceID, userID string, req ports.CreateInvoiceRequest) (*domain.Invoice, error) {
-	return &domain.Invoice{ID: "inv-1", WorkspaceID: workspaceID, Type: req.Type, Seats: req.Seats, Price: req.Price}, nil
+	return &domain.Invoice{ID: "inv-1", UserID: userID, WorkspaceID: &workspaceID, Type: req.Type, Seats: req.Seats, Price: req.Price}, nil
 }
 
 func (d *dummyInvoiceService) GetInvoiceByID(ctx context.Context, invoiceID, userID string) (*domain.Invoice, error) {
-	return &domain.Invoice{ID: invoiceID, WorkspaceID: "ws-1"}, nil
+	ws1 := "ws-1"
+	return &domain.Invoice{ID: invoiceID, UserID: userID, WorkspaceID: &ws1}, nil
 }
 
 func (d *dummyInvoiceService) ListWorkspaceInvoices(ctx context.Context, workspaceID, userID string, filter ports.ListInvoicesFilter) (*ports.ListInvoicesResult, error) {

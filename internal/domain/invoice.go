@@ -21,7 +21,9 @@ const (
 
 type Invoice struct {
 	ID            string        `db:"id" json:"id"`
-	WorkspaceID   string        `db:"workspace_id" json:"workspace_id"`
+	UserID        string        `db:"user_id" json:"user_id"`
+	WorkspaceID   *string       `db:"workspace_id" json:"workspace_id,omitempty"`
+	PlanID        string        `db:"plan_id" json:"plan_id,omitempty"`
 	Type          InvoiceType   `db:"type" json:"type"`
 	Seats         int           `db:"seats" json:"seats"`
 	Price         float64       `db:"price" json:"price"`

@@ -100,8 +100,8 @@ func newActivityFixture(wsType domain.WorkspaceType, endsAt *time.Time) *activit
 	_ = f.wsRepo.CreateWorkspaceUser(ctx, &domain.WorkspaceUser{ID: "wm-noproj", WorkspaceID: "ws-1", UserID: "usr-noproj", Role: domain.WorkspaceRoleMember, Status: domain.WorkspaceStatusActive})
 	_ = f.projRepo.CreateProject(ctx, &domain.Project{ID: "proj-1", WorkspaceID: "ws-1", Name: "P", Status: domain.ProjectStatusActive})
 	_ = f.projRepo.CreateProjectUser(ctx, &domain.ProjectUser{ID: "pu-1", ProjectID: "proj-1", UserID: "usr-member", Role: domain.ProjectRoleMember})
-	_ = f.userRepo.Create(ctx, &domain.User{ID: "usr-owner", Name: "Olivia Owner", Email: "owner@test.com"})
-	_ = f.userRepo.Create(ctx, &domain.User{ID: "usr-member", Name: "", Email: "member@test.com"})
+	_ = f.userRepo.Create(ctx, &domain.User{ID: "usr-owner", Name: "Olivia Owner", Email: "owner@test.com", Plan: domain.SubscriptionPlanPro, SubscriptionEndAt: endsAt})
+	_ = f.userRepo.Create(ctx, &domain.User{ID: "usr-member", Name: "", Email: "member@test.com", Plan: domain.SubscriptionPlanPro, SubscriptionEndAt: endsAt})
 	return f
 }
 
@@ -255,8 +255,8 @@ func TestActivityService_Push_BlockedWhenWorkspaceExpired(t *testing.T) {
 	f := newActivityFixture(domain.WorkspaceTypePro, &past)
 
 	_, _, err := f.svc.PushProjectActivities(ctx, "proj-1", "usr-owner", []*domain.ProjectActivity{newActivity(time.Now().UTC())})
-	if !errors.Is(err, domain.ErrWorkspaceExpired) {
-		t.Fatalf("expected ErrWorkspaceExpired, got %v", err)
+	if !errors.Is(err, domain.ErrUserSubscriptionExpired) {
+		t.Fatalf("expected ErrUserSubscriptionExpired, got %v", err)
 	}
 	if len(f.repo.rows) != 0 {
 		t.Fatalf("nothing may be stored when expired, got %d rows", len(f.repo.rows))

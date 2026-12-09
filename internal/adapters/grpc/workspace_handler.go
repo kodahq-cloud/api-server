@@ -38,9 +38,9 @@ func (h *WorkspaceHandler) CreateWorkspace(ctx context.Context, req *pb.CreateWo
 		return nil, status.Errorf(codes.Unauthenticated, "unauthorized")
 	}
 
-	ws, err := h.workspaceService.CreateWorkspaceWithDEK(ctx, payload.UserID, req.GetName(), req.GetDekEncrypted(), int(req.GetSeats()))
+	ws, err := h.workspaceService.CreateWorkspaceWithDEK(ctx, payload.UserID, req.GetName(), req.GetDekEncrypted(), int(req.GetSeats()), req.GetIsDefault())
 	if err != nil {
-		return nil, status.Errorf(codes.InvalidArgument, "%v", err)
+		return nil, toStatusError(err)
 	}
 
 	if h.eventBus != nil {
@@ -605,6 +605,7 @@ func domainWorkspaceToPB(ws *domain.Workspace) *pb.Workspace {
 		CurrentPeriodStart: curStart,
 		SubscriptionEndAt:  subEnd,
 		Status:             string(ws.Status),
+		IsDefault:          ws.IsDefault,
 		CreatedAt:          ws.CreatedAt.UTC().Format(time.RFC3339),
 		UpdatedAt:          ws.UpdatedAt.UTC().Format(time.RFC3339),
 	}
@@ -640,6 +641,7 @@ func domainWorkspaceWithUserToPB(ws *domain.WorkspaceWithUser) *pb.Workspace {
 		Status:             string(ws.Status),
 		Role:               string(ws.Role),
 		DekEncrypted:       ws.DEKEncrypted,
+		IsDefault:          ws.IsDefault,
 		CreatedAt:          ws.CreatedAt.UTC().Format(time.RFC3339),
 		UpdatedAt:          ws.UpdatedAt.UTC().Format(time.RFC3339),
 	}

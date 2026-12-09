@@ -66,37 +66,24 @@ func (s *invoiceService) CreateInvoice(ctx context.Context, workspaceID, userID 
 	workspaceID = strings.TrimSpace(workspaceID)
 	userID = strings.TrimSpace(userID)
 
-	if workspaceID == "" || userID == "" || req.Seats <= 0 {
+	if userID == "" {
 		return nil, domain.ErrInvalidInput
 	}
 
-	// Verify user is owner or admin of the workspace
-	member, err := s.workspaceRepo.GetWorkspaceUser(ctx, workspaceID, userID)
+	user, err := s.userRepo.FindByID(ctx, userID)
 	if err != nil {
-		if errors.Is(err, domain.ErrNotFound) {
-			return nil, domain.ErrUnauthorized
+		if errors.Is(err, domain.ErrUserNotFound) {
+			return nil, domain.ErrUserNotFound
 		}
-		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to verify permissions", err)
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to verify user", err)
 	}
 
-	if member.Role != domain.WorkspaceRoleOwner && member.Role != domain.WorkspaceRoleAdmin {
-		return nil, utils.NewAppError(http.StatusForbidden, "only owner or admin can create invoices", domain.ErrUnauthorized)
-	}
-
-	ws, err := s.workspaceRepo.GetWorkspaceByID(ctx, workspaceID)
-	if err != nil {
-		if errors.Is(err, domain.ErrNotFound) {
-			return nil, domain.ErrWorkspaceNotFound
-		}
-		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to get workspace", err)
-	}
-
-	resolvedPrice, billingPeriod := s.resolveProPlanPricing(ctx, req.Price, req.Type, ws)
+	resolvedPlanID, resolvedPrice, billingPeriod := s.resolveUserProPlanPricing(ctx, req.PlanID, req.Price, req.Type, user)
 	req.Price = resolvedPrice
 
 	now := time.Now().UTC()
 	var periodStart, periodEnd *time.Time
-	var totalAmount float64
+	totalAmount := resolvedPrice
 
 	switch req.Type {
 	case domain.InvoiceTypeSubscription:
@@ -104,53 +91,17 @@ func (s *invoiceService) CreateInvoice(ctx context.Context, workspaceID, userID 
 		pEnd := addBillingPeriod(pStart, billingPeriod)
 		periodStart = &pStart
 		periodEnd = &pEnd
-		totalAmount = float64(req.Seats) * req.Price
-
-	case domain.InvoiceTypeAddon:
-		if ws.Type != domain.WorkspaceTypePro || ws.SubscriptionEndAt == nil || !ws.SubscriptionEndAt.After(now) {
-			return nil, domain.ErrInvalidInvoiceType
-		}
-
-		if ws.CurrentPeriodStart == nil {
-			pStart := now
-			ws.CurrentPeriodStart = &pStart
-		}
-
-		cycleDuration := addBillingPeriod(now, billingPeriod).Sub(now)
-		remaining := ws.SubscriptionEndAt.Sub(now)
-
-		if remaining <= 0 || cycleDuration <= 0 {
-			return nil, domain.ErrWorkspaceExpired
-		}
-
-		ratio := remaining.Seconds() / cycleDuration.Seconds()
-		if ratio < 0.0 {
-			ratio = 0.0
-		}
-
-		// Calculate prorated price rounded to 2 decimal places (scales > 1.0 if remaining exceeds 1 plan cycle)
-		rawAmount := (float64(req.Seats) * req.Price) * ratio
-		totalAmount = math.Round(rawAmount*100) / 100
-
-		pStart := now
-		periodStart = &pStart
-		periodEnd = ws.SubscriptionEndAt
 
 	case domain.InvoiceTypeRenewal:
-		if ws.Type != domain.WorkspaceTypePro {
-			return nil, domain.ErrInvalidInvoiceType
-		}
-
 		var pStart time.Time
-		if ws.SubscriptionEndAt != nil && ws.SubscriptionEndAt.After(now) {
-			pStart = *ws.SubscriptionEndAt
+		if user.SubscriptionEndAt != nil && user.SubscriptionEndAt.After(now) {
+			pStart = *user.SubscriptionEndAt
 		} else {
 			pStart = now
 		}
 		pEnd := addBillingPeriod(pStart, billingPeriod)
 		periodStart = &pStart
 		periodEnd = &pEnd
-		totalAmount = float64(req.Seats) * req.Price
 
 	default:
 		return nil, domain.ErrInvalidInvoiceType
@@ -161,11 +112,18 @@ func (s *invoiceService) CreateInvoice(ctx context.Context, workspaceID, userID 
 		invID = uuid.Must(uuid.NewRandom())
 	}
 
+	var wsIDPtr *string
+	if workspaceID != "" {
+		wsIDPtr = &workspaceID
+	}
+
 	inv := &domain.Invoice{
 		ID:            invID.String(),
-		WorkspaceID:   workspaceID,
+		UserID:        userID,
+		WorkspaceID:   wsIDPtr,
+		PlanID:        resolvedPlanID,
 		Type:          req.Type,
-		Seats:         req.Seats,
+		Seats:         1,
 		Price:         req.Price,
 		TotalAmount:   totalAmount,
 		PeriodStart:   periodStart,
@@ -177,11 +135,11 @@ func (s *invoiceService) CreateInvoice(ctx context.Context, workspaceID, userID 
 	}
 
 	if err := s.invoiceRepo.CreateInvoice(ctx, inv); err != nil {
-		log.Error().Err(err).Str("workspace_id", workspaceID).Msg("Failed to create invoice")
+		log.Error().Err(err).Str("user_id", userID).Msg("Failed to create invoice")
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to create invoice", err)
 	}
 
-	log.Info().Str("invoice_id", inv.ID).Str("workspace_id", workspaceID).Str("type", string(inv.Type)).Msg("Invoice created successfully")
+	log.Info().Str("invoice_id", inv.ID).Str("user_id", userID).Str("type", string(inv.Type)).Msg("Invoice created successfully")
 	return inv, nil
 }
 
@@ -201,42 +159,112 @@ func (s *invoiceService) GetInvoiceByID(ctx context.Context, invoiceID, userID s
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to get invoice", err)
 	}
 
-	// Verify user is member of the workspace
-	_, err = s.workspaceRepo.GetWorkspaceUser(ctx, inv.WorkspaceID, userID)
-	if err != nil {
-		if errors.Is(err, domain.ErrNotFound) {
+	if inv.UserID != "" {
+		if inv.UserID != userID {
 			return nil, domain.ErrUnauthorized
 		}
-		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to verify permissions", err)
+		return inv, nil
 	}
 
-	return inv, nil
+	if inv.WorkspaceID != nil && *inv.WorkspaceID != "" {
+		if _, err = s.workspaceRepo.GetWorkspaceUser(ctx, *inv.WorkspaceID, userID); err != nil {
+			if errors.Is(err, domain.ErrNotFound) {
+				return nil, domain.ErrUnauthorized
+			}
+			return nil, utils.NewAppError(http.StatusInternalServerError, "failed to verify permissions", err)
+		}
+		return inv, nil
+	}
+
+	return nil, domain.ErrUnauthorized
 }
 
 func (s *invoiceService) ListWorkspaceInvoices(ctx context.Context, workspaceID, userID string, filter ports.ListInvoicesFilter) (*ports.ListInvoicesResult, error) {
-	workspaceID = strings.TrimSpace(workspaceID)
 	userID = strings.TrimSpace(userID)
-
-	if workspaceID == "" || userID == "" {
+	if userID == "" {
 		return nil, domain.ErrInvalidInput
 	}
 
-	// Verify user is member of workspace
-	_, err := s.workspaceRepo.GetWorkspaceUser(ctx, workspaceID, userID)
-	if err != nil {
-		if errors.Is(err, domain.ErrNotFound) {
-			return nil, domain.ErrUnauthorized
-		}
-		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to verify permissions", err)
-	}
-
-	filter.WorkspaceID = workspaceID
+	filter.UserID = userID
 	result, err := s.invoiceRepo.ListWorkspaceInvoices(ctx, filter)
 	if err != nil {
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to list invoices", err)
 	}
 
 	return result, nil
+}
+
+func (s *invoiceService) applyPaidSubscription(ctx context.Context, inv *domain.Invoice, actorUserID, paymentMethod string) (*domain.Invoice, error) {
+	targetUserID := strings.TrimSpace(inv.UserID)
+	if targetUserID == "" {
+		targetUserID = strings.TrimSpace(actorUserID)
+	}
+	if targetUserID == "" {
+		return nil, domain.ErrInvalidInput
+	}
+
+	user, err := s.userRepo.FindByID(ctx, targetUserID)
+	if err != nil {
+		if errors.Is(err, domain.ErrUserNotFound) {
+			return nil, domain.ErrUserNotFound
+		}
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to find user", err)
+	}
+
+	now := time.Now().UTC()
+	user.Plan = domain.SubscriptionPlanPro
+	if user.CurrentPeriodStart == nil || user.SubscriptionEndAt == nil || !user.SubscriptionEndAt.After(now) {
+		user.CurrentPeriodStart = inv.PeriodStart
+	}
+	if user.SubscriptionEndAt != nil && user.SubscriptionEndAt.After(now) && inv.PeriodStart != nil && inv.PeriodEnd != nil {
+		added := inv.PeriodEnd.Sub(*inv.PeriodStart)
+		extended := user.SubscriptionEndAt.Add(added)
+		user.SubscriptionEndAt = &extended
+	} else {
+		user.SubscriptionEndAt = inv.PeriodEnd
+	}
+	user.UpdatedAt = now
+
+	if err := s.userRepo.Update(ctx, user); err != nil {
+		log.Error().Err(err).Str("user_id", user.ID).Msg("Failed to update user subscription on invoice payment")
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to update user subscription on payment", err)
+	}
+
+	inv.Status = domain.InvoiceStatusPaid
+	if paymentMethod != "" {
+		inv.PaymentMethod = paymentMethod
+	}
+	inv.PaidAt = &now
+	inv.UpdatedAt = now
+
+	if err := s.invoiceRepo.UpdateInvoice(ctx, inv); err != nil {
+		log.Error().Err(err).Str("invoice_id", inv.ID).Msg("Failed to update invoice status to paid")
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to update invoice status", err)
+	}
+
+	// Notify user's workspaces so connected desktop clients refresh subscription state
+	if s.eventBus != nil && s.workspaceRepo != nil {
+		if workspaces, wErr := s.workspaceRepo.ListUserWorkspaces(ctx, user.ID, nil); wErr == nil {
+			payload, _ := json.Marshal(map[string]any{
+				"user_id":             user.ID,
+				"plan":                user.Plan,
+				"subscription_end_at": user.SubscriptionEndAt,
+			})
+			for _, ws := range workspaces {
+				_ = s.eventBus.PublishWorkspaceEvent(ctx, ws.ID, &pb.WorkspaceEvent{
+					EventId:     uuid.NewString(),
+					Type:        pb.EventType_EVENT_TYPE_SUBSCRIPTION_CHANGED,
+					WorkspaceId: ws.ID,
+					UserId:      user.ID,
+					PayloadJson: string(payload),
+					Timestamp:   now.Unix(),
+				})
+			}
+		}
+	}
+
+	log.Info().Str("invoice_id", inv.ID).Str("user_id", user.ID).Str("type", string(inv.Type)).Msg("Invoice paid and user Pro subscription activated")
+	return inv, nil
 }
 
 func (s *invoiceService) PayInvoice(ctx context.Context, invoiceID, userID, paymentMethod string) (*domain.Invoice, error) {
@@ -258,68 +286,11 @@ func (s *invoiceService) PayInvoice(ctx context.Context, invoiceID, userID, paym
 	if inv.Status == domain.InvoiceStatusPaid {
 		return nil, domain.ErrInvoiceAlreadyPaid
 	}
-
-	// Verify user is owner or admin
-	member, err := s.workspaceRepo.GetWorkspaceUser(ctx, inv.WorkspaceID, userID)
-	if err != nil {
-		if errors.Is(err, domain.ErrNotFound) {
-			return nil, domain.ErrUnauthorized
-		}
-		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to verify permissions", err)
+	if inv.UserID != "" && inv.UserID != userID {
+		return nil, domain.ErrUnauthorized
 	}
 
-	if member.Role != domain.WorkspaceRoleOwner && member.Role != domain.WorkspaceRoleAdmin {
-		return nil, utils.NewAppError(http.StatusForbidden, "only owner or admin can pay invoices", domain.ErrUnauthorized)
-	}
-
-	ws, err := s.workspaceRepo.GetWorkspaceByID(ctx, inv.WorkspaceID)
-	if err != nil {
-		if errors.Is(err, domain.ErrNotFound) {
-			return nil, domain.ErrWorkspaceNotFound
-		}
-		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to get workspace", err)
-	}
-
-	now := time.Now().UTC()
-
-	// Apply workspace changes based on invoice type
-	switch inv.Type {
-	case domain.InvoiceTypeSubscription:
-		ws.Type = domain.WorkspaceTypePro
-		ws.Seats = inv.Seats
-		ws.CurrentPeriodStart = inv.PeriodStart
-		ws.SubscriptionEndAt = inv.PeriodEnd
-		ws.Status = domain.WorkspaceStatusActive
-		ws.UpdatedAt = now
-
-	case domain.InvoiceTypeAddon:
-		ws.Seats += inv.Seats
-		ws.UpdatedAt = now
-
-	case domain.InvoiceTypeRenewal:
-		applyRenewalToWorkspace(ws, inv, now)
-	}
-
-	if err := s.workspaceRepo.UpdateWorkspace(ctx, ws); err != nil {
-		log.Error().Err(err).Str("workspace_id", ws.ID).Msg("Failed to update workspace on invoice payment")
-		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to update workspace on payment", err)
-	}
-
-	inv.Status = domain.InvoiceStatusPaid
-	if paymentMethod != "" {
-		inv.PaymentMethod = paymentMethod
-	}
-	inv.PaidAt = &now
-	inv.UpdatedAt = now
-
-	if err := s.invoiceRepo.UpdateInvoice(ctx, inv); err != nil {
-		log.Error().Err(err).Str("invoice_id", inv.ID).Msg("Failed to update invoice status to paid")
-		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to update invoice status", err)
-	}
-
-	log.Info().Str("invoice_id", inv.ID).Str("workspace_id", ws.ID).Str("type", string(inv.Type)).Msg("Invoice paid and workspace updated successfully")
-	s.publishSubscriptionChanged(ctx, ws, userID)
-	return inv, nil
+	return s.applyPaidSubscription(ctx, inv, userID, paymentMethod)
 }
 
 func (s *invoiceService) PayInvoiceByCallback(ctx context.Context, invoiceID, paymentMethod string) (*domain.Invoice, error) {
@@ -340,54 +311,7 @@ func (s *invoiceService) PayInvoiceByCallback(ctx context.Context, invoiceID, pa
 		return inv, nil
 	}
 
-	ws, err := s.workspaceRepo.GetWorkspaceByID(ctx, inv.WorkspaceID)
-	if err != nil {
-		if errors.Is(err, domain.ErrNotFound) {
-			return nil, domain.ErrWorkspaceNotFound
-		}
-		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to get workspace", err)
-	}
-
-	now := time.Now().UTC()
-
-	// Apply workspace changes based on invoice type
-	switch inv.Type {
-	case domain.InvoiceTypeSubscription:
-		ws.Type = domain.WorkspaceTypePro
-		ws.Seats = inv.Seats
-		ws.CurrentPeriodStart = inv.PeriodStart
-		ws.SubscriptionEndAt = inv.PeriodEnd
-		ws.Status = domain.WorkspaceStatusActive
-		ws.UpdatedAt = now
-
-	case domain.InvoiceTypeAddon:
-		ws.Seats += inv.Seats
-		ws.UpdatedAt = now
-
-	case domain.InvoiceTypeRenewal:
-		applyRenewalToWorkspace(ws, inv, now)
-	}
-
-	if err := s.workspaceRepo.UpdateWorkspace(ctx, ws); err != nil {
-		log.Error().Err(err).Str("workspace_id", ws.ID).Msg("Failed to update workspace on callback invoice payment")
-		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to update workspace on payment", err)
-	}
-
-	inv.Status = domain.InvoiceStatusPaid
-	if paymentMethod != "" {
-		inv.PaymentMethod = paymentMethod
-	}
-	inv.PaidAt = &now
-	inv.UpdatedAt = now
-
-	if err := s.invoiceRepo.UpdateInvoice(ctx, inv); err != nil {
-		log.Error().Err(err).Str("invoice_id", inv.ID).Msg("Failed to update invoice status to paid via callback")
-		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to update invoice status", err)
-	}
-
-	log.Info().Str("invoice_id", inv.ID).Str("workspace_id", ws.ID).Msg("Invoice paid via callback successfully")
-	s.publishSubscriptionChanged(ctx, ws, "")
-	return inv, nil
+	return s.applyPaidSubscription(ctx, inv, "", paymentMethod)
 }
 
 func (s *invoiceService) GetPlans(ctx context.Context) ([]*domain.PlanPricing, error) {
@@ -508,7 +432,7 @@ func isYearlyWorkspaceCycle(ws *domain.Workspace) bool {
 	return false
 }
 
-func (s *invoiceService) resolveProPlanPricing(ctx context.Context, reqPrice float64, invType domain.InvoiceType, ws *domain.Workspace) (float64, string) {
+func (s *invoiceService) resolveUserProPlanPricing(ctx context.Context, planID string, reqPrice float64, invType domain.InvoiceType, user *domain.User) (string, float64, string) {
 	var plans []*domain.PlanPricing
 	if s.invoiceRepo != nil {
 		if dbPlans, err := s.invoiceRepo.GetPlans(ctx); err == nil && len(dbPlans) > 0 {
@@ -524,6 +448,13 @@ func (s *invoiceService) resolveProPlanPricing(ctx context.Context, reqPrice flo
 		if p == nil || p.Type != "pro" {
 			continue
 		}
+		if planID != "" && p.ID == planID {
+			period := p.BillingPeriod
+			if period == "" {
+				period = "monthly"
+			}
+			return p.ID, p.DiscountedPricePerSeat, period
+		}
 		if strings.EqualFold(p.BillingPeriod, "yearly") {
 			proYearly = p
 		} else if proMonthly == nil {
@@ -533,31 +464,19 @@ func (s *invoiceService) resolveProPlanPricing(ctx context.Context, reqPrice flo
 
 	if reqPrice > 0 {
 		if proYearly != nil && math.Abs(reqPrice-proYearly.DiscountedPricePerSeat) < 0.01 {
-			return proYearly.DiscountedPricePerSeat, "yearly"
+			return proYearly.ID, proYearly.DiscountedPricePerSeat, "yearly"
 		}
 		if proMonthly != nil && math.Abs(reqPrice-proMonthly.DiscountedPricePerSeat) < 0.01 {
-			return proMonthly.DiscountedPricePerSeat, "monthly"
+			return proMonthly.ID, proMonthly.DiscountedPricePerSeat, "monthly"
 		}
-		if invType == domain.InvoiceTypeAddon && isYearlyWorkspaceCycle(ws) {
-			return reqPrice, "yearly"
-		}
-		return reqPrice, "monthly"
+		return "plan_pro", reqPrice, "monthly"
 	}
 
-	if (invType == domain.InvoiceTypeAddon || invType == domain.InvoiceTypeRenewal) && isYearlyWorkspaceCycle(ws) && proYearly != nil && proYearly.DiscountedPricePerSeat > 0 {
-		return proYearly.DiscountedPricePerSeat, "yearly"
+	if user != nil && user.SubscriptionEndAt != nil && user.CurrentPeriodStart != nil && user.SubscriptionEndAt.Sub(*user.CurrentPeriodStart) > 60*24*time.Hour && proYearly != nil && proYearly.DiscountedPricePerSeat > 0 {
+		return proYearly.ID, proYearly.DiscountedPricePerSeat, "yearly"
 	}
 	if proMonthly != nil && proMonthly.DiscountedPricePerSeat > 0 {
-		return proMonthly.DiscountedPricePerSeat, "monthly"
+		return proMonthly.ID, proMonthly.DiscountedPricePerSeat, "monthly"
 	}
-	if s.invoiceRepo != nil {
-		if proPlan, err := s.invoiceRepo.GetPlanByType(ctx, "pro"); err == nil && proPlan != nil && proPlan.DiscountedPricePerSeat > 0 {
-			period := proPlan.BillingPeriod
-			if period == "" {
-				period = "monthly"
-			}
-			return proPlan.DiscountedPricePerSeat, period
-		}
-	}
-	return 30000.0, "monthly"
+	return "plan_pro", 30000.0, "monthly"
 }

@@ -7,6 +7,7 @@ import (
 )
 
 type ListInvoicesFilter struct {
+	UserID      string   `json:"user_id"`
 	WorkspaceID string   `json:"workspace_id"`
 	Status      string   `json:"status"`
 	Statuses    []string `json:"statuses"`
@@ -34,8 +35,9 @@ type InvoiceRepository interface {
 
 type CreateInvoiceRequest struct {
 	Type          domain.InvoiceType `json:"type" validate:"required"`
-	Seats         int                `json:"seats" validate:"required,min=1"`
-	Price         float64            `json:"price" validate:"required,gt=0"`
+	PlanID        string             `json:"plan_id"`
+	Seats         int                `json:"seats"`
+	Price         float64            `json:"price"`
 	PaymentMethod string             `json:"payment_method"`
 }
 

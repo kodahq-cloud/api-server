@@ -18,7 +18,9 @@ import (
 // activityStatusError maps activity service errors to gRPC status codes.
 func activityStatusError(err error) error {
 	switch {
-	case errors.Is(err, domain.ErrWorkspaceExpired):
+	case errors.Is(err, domain.ErrWorkspaceExpired),
+		errors.Is(err, domain.ErrUserSubscriptionExpired),
+		errors.Is(err, domain.ErrProSubscriptionRequired):
 		return toStatusError(err)
 	case errors.Is(err, domain.ErrInvalidInput):
 		return status.Error(codes.InvalidArgument, err.Error())
