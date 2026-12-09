@@ -168,3 +168,36 @@ func (h *PaymentHandler) DeletePaymentMethodConfig(w http.ResponseWriter, r *htt
 	}
 	ResponseOK(w, r, "Payment method config deleted successfully", nil)
 }
+
+// ListAdminPayments handles GET /admin/payments to list all Duitku payment methods with active status.
+func (h *PaymentHandler) ListAdminPayments(w http.ResponseWriter, r *http.Request) {
+	var amount int64 = 10000
+	if amountStr := r.URL.Query().Get("amount"); amountStr != "" {
+		if parsed, err := strconv.ParseInt(amountStr, 10, 64); err == nil && parsed > 0 {
+			amount = parsed
+		}
+	}
+
+	items, err := h.paymentService.ListAdminPaymentMethods(r.Context(), amount)
+	if err != nil {
+		ResponseError(w, r, err)
+		return
+	}
+	ResponseOK(w, r, "Payment methods retrieved successfully", items)
+}
+
+// SetActivePayments handles PUT /admin/payments/active to activate only the provided payment method codes.
+func (h *PaymentHandler) SetActivePayments(w http.ResponseWriter, r *http.Request) {
+	var body domain.SetActivePaymentsRequest
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, "invalid json request body", err))
+		return
+	}
+
+	items, err := h.paymentService.SetActivePaymentMethods(r.Context(), body.Codes)
+	if err != nil {
+		ResponseError(w, r, err)
+		return
+	}
+	ResponseOK(w, r, "Active payment methods updated successfully", items)
+}

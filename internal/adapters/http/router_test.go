@@ -327,6 +327,12 @@ func (d *dummyPaymentService) UpsertPaymentMethodConfig(ctx context.Context, cfg
 func (d *dummyPaymentService) DeletePaymentMethodConfig(ctx context.Context, code string) error {
 	return nil
 }
+func (d *dummyPaymentService) ListAdminPaymentMethods(ctx context.Context, amount int64) ([]domain.AdminPaymentMethodItem, error) {
+	return []domain.AdminPaymentMethodItem{}, nil
+}
+func (d *dummyPaymentService) SetActivePaymentMethods(ctx context.Context, codes []string) ([]domain.PaymentMethodConfig, error) {
+	return []domain.PaymentMethodConfig{}, nil
+}
 
 func TestNewRouter(t *testing.T) {
 	val := validator.NewValidator()
@@ -407,22 +413,22 @@ func TestNewRouter(t *testing.T) {
 	}
 
 	// 8. Admin-only route with regular user token must return 403 Forbidden
-	req = httptest.NewRequest("GET", "/admin/payment-configs", nil)
+	req = httptest.NewRequest("GET", "/admin/payments", nil)
 	req.Header.Set("Authorization", "Bearer "+token)
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
 	if rec.Code != http.StatusForbidden {
-		t.Errorf("expected 403 Forbidden for GET /admin/payment-configs with user token, got %d", rec.Code)
+		t.Errorf("expected 403 Forbidden for GET /admin/payments with user token, got %d", rec.Code)
 	}
 
 	// 9. Admin-only route with admin token must return 200 OK
 	adminToken, _, _ := tokenMaker.CreateTokenWithRole("admin-1", "admin", time.Minute)
-	req = httptest.NewRequest("GET", "/admin/payment-configs", nil)
+	req = httptest.NewRequest("GET", "/admin/payments", nil)
 	req.Header.Set("Authorization", "Bearer "+adminToken)
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
-		t.Errorf("expected 200 OK for GET /admin/payment-configs with admin token, got %d", rec.Code)
+		t.Errorf("expected 200 OK for GET /admin/payments with admin token, got %d", rec.Code)
 	}
 }
 

@@ -72,6 +72,48 @@
       "body": { "type": "none" }
     },
     {
+      "id": "req-admin-update-me",
+      "name": "Update Admin Profile",
+      "method": "PUT",
+      "url": "{{base_url}}/admin/me",
+      "folder_id": "folder-admin-auth",
+      "protocol": "rest",
+      "sort": 2,
+      "headers": [
+        { "id": "hdr-update-me-auth", "key": "Authorization", "value": "Bearer {{admin_token}}", "enabled": true },
+        { "id": "hdr-update-me-ct", "key": "Content-Type", "value": "application/json", "enabled": true }
+      ],
+      "params": [],
+      "authType": "none",
+      "bodyType": "json",
+      "bodyContent": "{\n  \"name\": \"Super Admin\",\n  \"email\": \"sa@kodahq.cloud\"\n}",
+      "body": {
+        "type": "json",
+        "raw": "{\n  \"name\": \"Super Admin\",\n  \"email\": \"sa@kodahq.cloud\"\n}"
+      }
+    },
+    {
+      "id": "req-admin-change-password",
+      "name": "Change Admin Password",
+      "method": "PUT",
+      "url": "{{base_url}}/admin/me/password",
+      "folder_id": "folder-admin-auth",
+      "protocol": "rest",
+      "sort": 3,
+      "headers": [
+        { "id": "hdr-chpass-auth", "key": "Authorization", "value": "Bearer {{admin_token}}", "enabled": true },
+        { "id": "hdr-chpass-ct", "key": "Content-Type", "value": "application/json", "enabled": true }
+      ],
+      "params": [],
+      "authType": "none",
+      "bodyType": "json",
+      "bodyContent": "{\n  \"current_password\": \"sa@passsa\",\n  \"new_password\": \"newsecret123\"\n}",
+      "body": {
+        "type": "json",
+        "raw": "{\n  \"current_password\": \"sa@passsa\",\n  \"new_password\": \"newsecret123\"\n}"
+      }
+    },
+    {
       "id": "req-admin-dashboard",
       "name": "Get Dashboard Stats (Max 1 Year)",
       "method": "GET",
@@ -132,15 +174,15 @@
       "body": { "type": "none" }
     },
     {
-      "id": "req-admin-payment-configs-list",
-      "name": "List Payment Method Configs",
+      "id": "req-admin-payments-list",
+      "name": "List Payment Methods",
       "method": "GET",
-      "url": "{{base_url}}/admin/payment-configs",
+      "url": "{{base_url}}/admin/payments",
       "folder_id": "folder-admin-payment-configs",
       "protocol": "rest",
       "sort": 0,
       "headers": [
-        { "id": "hdr-pc-list-auth", "key": "Authorization", "value": "Bearer {{admin_token}}", "enabled": true }
+        { "id": "hdr-pay-list-auth", "key": "Authorization", "value": "Bearer {{admin_token}}", "enabled": true }
       ],
       "params": [],
       "authType": "none",
@@ -149,44 +191,27 @@
       "body": { "type": "none" }
     },
     {
-      "id": "req-admin-payment-configs-upsert",
-      "name": "Setup Payment Method Configs (Batch)",
+      "id": "req-admin-payments-active",
+      "name": "Update Active Payment Methods",
       "method": "PUT",
-      "url": "{{base_url}}/admin/payment-configs",
+      "url": "{{base_url}}/admin/payments/active",
       "folder_id": "folder-admin-payment-configs",
       "protocol": "rest",
       "sort": 1,
       "headers": [
-        { "id": "hdr-pc-put-auth", "key": "Authorization", "value": "Bearer {{admin_token}}", "enabled": true },
-        { "id": "hdr-pc-put-ct", "key": "Content-Type", "value": "application/json", "enabled": true }
+        { "id": "hdr-pay-put-auth", "key": "Authorization", "value": "Bearer {{admin_token}}", "enabled": true },
+        { "id": "hdr-pay-put-ct", "key": "Content-Type", "value": "application/json", "enabled": true }
       ],
       "params": [],
       "authType": "none",
       "bodyType": "json",
-      "bodyContent": "{\n  \"methods\": [\n    {\n      \"code\": \"NQ\",\n      \"name\": \"Nobu QRIS\",\n      \"is_enabled\": true,\n      \"min_amount\": 10000,\n      \"sort_order\": 1\n    },\n    {\n      \"code\": \"SP\",\n      \"name\": \"ShopeePay QRIS\",\n      \"is_enabled\": true,\n      \"min_amount\": 10000,\n      \"sort_order\": 2\n    },\n    {\n      \"code\": \"BC\",\n      \"name\": \"BCA Virtual Account\",\n      \"is_enabled\": false,\n      \"min_amount\": 50000,\n      \"sort_order\": 3\n    }\n  ]\n}",
+      "bodyContent": "{\n  \"codes\": [\"NQ\", \"SP\", \"BC\"]\n}",
       "body": {
         "type": "json",
         "rawType": "json",
-        "raw": "{\n  \"methods\": [\n    {\n      \"code\": \"NQ\",\n      \"name\": \"Nobu QRIS\",\n      \"is_enabled\": true,\n      \"min_amount\": 10000,\n      \"sort_order\": 1\n    },\n    {\n      \"code\": \"SP\",\n      \"name\": \"ShopeePay QRIS\",\n      \"is_enabled\": true,\n      \"min_amount\": 10000,\n      \"sort_order\": 2\n    },\n    {\n      \"code\": \"BC\",\n      \"name\": \"BCA Virtual Account\",\n      \"is_enabled\": false,\n      \"min_amount\": 50000,\n      \"sort_order\": 3\n    }\n  ]\n}",
-        "json": "{\n  \"methods\": [\n    {\n      \"code\": \"NQ\",\n      \"name\": \"Nobu QRIS\",\n      \"is_enabled\": true,\n      \"min_amount\": 10000,\n      \"sort_order\": 1\n    },\n    {\n      \"code\": \"SP\",\n      \"name\": \"ShopeePay QRIS\",\n      \"is_enabled\": true,\n      \"min_amount\": 10000,\n      \"sort_order\": 2\n    },\n    {\n      \"code\": \"BC\",\n      \"name\": \"BCA Virtual Account\",\n      \"is_enabled\": false,\n      \"min_amount\": 50000,\n      \"sort_order\": 3\n    }\n  ]\n}"
+        "raw": "{\n  \"codes\": [\"NQ\", \"SP\", \"BC\"]\n}",
+        "json": "{\n  \"codes\": [\"NQ\", \"SP\", \"BC\"]\n}"
       }
-    },
-    {
-      "id": "req-admin-payment-configs-delete",
-      "name": "Delete Payment Method Config",
-      "method": "DELETE",
-      "url": "{{base_url}}/admin/payment-configs/BC",
-      "folder_id": "folder-admin-payment-configs",
-      "protocol": "rest",
-      "sort": 2,
-      "headers": [
-        { "id": "hdr-pc-del-auth", "key": "Authorization", "value": "Bearer {{admin_token}}", "enabled": true }
-      ],
-      "params": [],
-      "authType": "none",
-      "bodyType": "none",
-      "bodyContent": "",
-      "body": { "type": "none" }
     }
   ],
   "environments": [

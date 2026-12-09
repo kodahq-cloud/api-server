@@ -100,15 +100,17 @@ func NewRouter(
 
 			if adminHandler != nil {
 				r.Get("/me", adminHandler.GetMe)
+				r.Put("/me", adminHandler.UpdateMe)
+				r.Patch("/me", adminHandler.UpdateMe)
+				r.Put("/me/password", adminHandler.ChangePassword)
 				r.Get("/dashboard", adminHandler.GetDashboard)
 				r.Get("/users", adminHandler.ListUsers)
 				r.Get("/users/{id}", adminHandler.GetUserDetail)
 			}
 
 			if paymentHandler != nil {
-				r.Get("/payment-configs", paymentHandler.ListPaymentMethodConfigs)
-				r.Put("/payment-configs", paymentHandler.UpsertPaymentMethodConfigs)
-				r.Delete("/payment-configs/{code}", paymentHandler.DeletePaymentMethodConfig)
+				r.Get("/payments", paymentHandler.ListAdminPayments)
+				r.Put("/payments/active", paymentHandler.SetActivePayments)
 			}
 		})
 	})

@@ -42,6 +42,29 @@ func (m *mockAdminRepo) UpdateAdminLastLogin(ctx context.Context, id string) err
 	return nil
 }
 
+func (m *mockAdminRepo) UpdateAdminProfile(ctx context.Context, id, name, email string) (*domain.Admin, error) {
+	for k, a := range m.admins {
+		if a.ID == id {
+			delete(m.admins, k)
+			a.Name = name
+			a.Email = email
+			m.admins[email] = a
+			return a, nil
+		}
+	}
+	return nil, domain.ErrNotFound
+}
+
+func (m *mockAdminRepo) UpdateAdminPassword(ctx context.Context, id, hashedPassword string) error {
+	for _, a := range m.admins {
+		if a.ID == id {
+			a.Password = hashedPassword
+			return nil
+		}
+	}
+	return domain.ErrNotFound
+}
+
 func (m *mockAdminRepo) ListUsers(ctx context.Context, filter domain.AdminUserListFilter) ([]domain.AdminUserSummary, int64, error) {
 	return m.users, int64(len(m.users)), nil
 }
@@ -198,5 +221,90 @@ func TestAdminService_GetDashboard_RangeValidationAndSeries(t *testing.T) {
 	// end_date < start_date must fail
 	if _, err := svc.GetDashboard(context.Background(), "2026-12-05", "2026-12-01"); err == nil {
 		t.Errorf("expected error when end_date < start_date")
+	}
+}
+
+func TestAdminService_UpdateProfileAndChangePassword(t *testing.T) {
+	hashed, err := security.HashPassword("oldpass123")
+	if err != nil {
+		t.Fatalf("failed to hash password: %v", err)
+	}
+
+	repo := &mockAdminRepo{
+		admins: map[string]*domain.Admin{
+			"sa@kodahq.cloud": {
+				ID:       "adm-1",
+				Name:     "Super Admin",
+				Email:    "sa@kodahq.cloud",
+				Password: hashed,
+				Role:     "superadmin",
+				IsActive: true,
+			},
+			"other@kodahq.cloud": {
+				ID:       "adm-2",
+				Name:     "Other Admin",
+				Email:    "other@kodahq.cloud",
+				Password: hashed,
+				Role:     "admin",
+				IsActive: true,
+			},
+		},
+	}
+
+	cfg := &config.Config{
+		TokenSymmetricKey: "12345678901234567890123456789012",
+		TokenDuration:     time.Hour,
+	}
+	tokenMaker, err := security.NewPasetoMaker(cfg)
+	if err != nil {
+		t.Fatalf("failed to create token maker: %v", err)
+	}
+	svc := service.NewAdminService(repo, tokenMaker, cfg)
+
+	// Empty update fails
+	if _, err := svc.UpdateProfile(context.Background(), "adm-1", domain.AdminUpdateProfileRequest{}); err == nil {
+		t.Fatalf("expected error for empty profile update")
+	}
+
+	// Duplicate email fails
+	if _, err := svc.UpdateProfile(context.Background(), "adm-1", domain.AdminUpdateProfileRequest{
+		Email: "other@kodahq.cloud",
+	}); err == nil {
+		t.Fatalf("expected error when updating to email already used by another admin")
+	}
+
+	// Valid profile update succeeds
+	updated, err := svc.UpdateProfile(context.Background(), "adm-1", domain.AdminUpdateProfileRequest{
+		Name:  "Updated Admin",
+		Email: "newsa@kodahq.cloud",
+	})
+	if err != nil {
+		t.Fatalf("expected profile update to succeed, got %v", err)
+	}
+	if updated.Name != "Updated Admin" || updated.Email != "newsa@kodahq.cloud" {
+		t.Errorf("unexpected updated admin: %+v", updated)
+	}
+
+	// Wrong current password fails
+	if err := svc.ChangePassword(context.Background(), "adm-1", domain.AdminChangePasswordRequest{
+		CurrentPassword: "wrongpassword",
+		NewPassword:     "newpass123",
+	}); err == nil {
+		t.Fatalf("expected error when current password is wrong")
+	}
+
+	// Valid password change succeeds and allows login with new password
+	if err := svc.ChangePassword(context.Background(), "adm-1", domain.AdminChangePasswordRequest{
+		CurrentPassword: "oldpass123",
+		NewPassword:     "newpass123",
+	}); err != nil {
+		t.Fatalf("expected password change to succeed, got %v", err)
+	}
+
+	if _, err := svc.Login(context.Background(), domain.AdminLoginRequest{
+		Email:    "newsa@kodahq.cloud",
+		Password: "newpass123",
+	}); err != nil {
+		t.Fatalf("expected login with updated email and password to succeed, got %v", err)
 	}
 }

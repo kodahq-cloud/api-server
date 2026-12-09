@@ -13,6 +13,20 @@ type PaymentMethodConfig struct {
 	UpdatedAt time.Time `db:"updated_at" json:"updated_at"`
 }
 
+// AdminPaymentMethodItem represents a Duitku payment method enriched with active status for admin listing.
+type AdminPaymentMethodItem struct {
+	PaymentMethod string `json:"payment_method"`
+	PaymentName   string `json:"payment_name"`
+	PaymentImage  string `json:"payment_image"`
+	TotalFee      string `json:"total_fee"`
+	IsActive      bool   `json:"is_active"`
+}
+
+// SetActivePaymentsRequest updates which payment method codes are active.
+type SetActivePaymentsRequest struct {
+	Codes []string `json:"codes"`
+}
+
 // PaymentFeeItem represents a payment method channel returned by Duitku
 type PaymentFeeItem struct {
 	PaymentMethod string `json:"paymentMethod"`

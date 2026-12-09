@@ -66,7 +66,7 @@ type duitkuGetPaymentMethodReq struct {
 	Signature    string `json:"signature"`
 }
 
-func (s *paymentService) GetPaymentMethods(ctx context.Context, amount int64) (*domain.PaymentMethodResponse, error) {
+func (s *paymentService) fetchDuitkuPaymentMethods(ctx context.Context, amount int64) (*domain.PaymentMethodResponse, error) {
 	if amount <= 0 {
 		amount = 10000
 	}
@@ -125,11 +125,24 @@ func (s *paymentService) GetPaymentMethods(ctx context.Context, amount int64) (*
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to parse payment gateway response", err)
 	}
 
+	return &paymentResp, nil
+}
+
+func (s *paymentService) GetPaymentMethods(ctx context.Context, amount int64) (*domain.PaymentMethodResponse, error) {
+	if amount <= 0 {
+		amount = 10000
+	}
+
+	paymentResp, err := s.fetchDuitkuPaymentMethods(ctx, amount)
+	if err != nil {
+		return nil, err
+	}
+
 	if filtered, applied, err := s.filterPaymentMethodsByDB(ctx, paymentResp.PaymentFee, amount); err != nil {
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to load payment method configs", err)
 	} else if applied {
 		paymentResp.PaymentFee = filtered
-		return &paymentResp, nil
+		return paymentResp, nil
 	}
 
 	if allowed := s.cfg.AllowedDuitkuPaymentMethods(); len(allowed) > 0 {
@@ -142,7 +155,7 @@ func (s *paymentService) GetPaymentMethods(ctx context.Context, amount int64) (*
 		paymentResp.PaymentFee = filtered
 	}
 
-	return &paymentResp, nil
+	return paymentResp, nil
 }
 
 type duitkuInquiryPayload struct {
@@ -353,6 +366,126 @@ func (s *paymentService) DeletePaymentMethodConfig(ctx context.Context, code str
 		return utils.NewAppError(http.StatusInternalServerError, "failed to delete payment method config", err)
 	}
 	return nil
+}
+
+func (s *paymentService) ListAdminPaymentMethods(ctx context.Context, amount int64) ([]domain.AdminPaymentMethodItem, error) {
+	paymentResp, err := s.fetchDuitkuPaymentMethods(ctx, amount)
+	if err != nil {
+		return nil, err
+	}
+
+	var configs []domain.PaymentMethodConfig
+	if s.configRepo != nil {
+		configs, err = s.configRepo.ListPaymentMethodConfigs(ctx)
+		if err != nil {
+			return nil, utils.NewAppError(http.StatusInternalServerError, "failed to load payment method configs", err)
+		}
+	}
+
+	byCode := make(map[string]domain.PaymentMethodConfig, len(configs))
+	for _, c := range configs {
+		byCode[strings.ToUpper(strings.TrimSpace(c.Code))] = c
+	}
+	allowedEnv := s.cfg.AllowedDuitkuPaymentMethods()
+
+	items := make([]domain.AdminPaymentMethodItem, 0, len(paymentResp.PaymentFee))
+	for _, fee := range paymentResp.PaymentFee {
+		code := strings.ToUpper(strings.TrimSpace(fee.PaymentMethod))
+		isActive := true
+		if len(configs) > 0 {
+			cfg, ok := byCode[code]
+			isActive = ok && cfg.IsEnabled
+		} else if len(allowedEnv) > 0 {
+			_, isActive = allowedEnv[code]
+		}
+		items = append(items, domain.AdminPaymentMethodItem{
+			PaymentMethod: fee.PaymentMethod,
+			PaymentName:   fee.PaymentName,
+			PaymentImage:  fee.PaymentImage,
+			TotalFee:      fee.TotalFee,
+			IsActive:      isActive,
+		})
+	}
+	return items, nil
+}
+
+func (s *paymentService) SetActivePaymentMethods(ctx context.Context, codes []string) ([]domain.PaymentMethodConfig, error) {
+	if s.configRepo == nil {
+		return nil, utils.NewAppError(http.StatusServiceUnavailable, "payment method config repository unavailable", nil)
+	}
+
+	seen := make(map[string]struct{}, len(codes))
+	normalizedCodes := make([]string, 0, len(codes))
+	for _, raw := range codes {
+		c := strings.ToUpper(strings.TrimSpace(raw))
+		if c == "" {
+			continue
+		}
+		if _, exists := seen[c]; exists {
+			continue
+		}
+		seen[c] = struct{}{}
+		normalizedCodes = append(normalizedCodes, c)
+	}
+
+	if len(normalizedCodes) == 0 {
+		return nil, utils.NewAppError(http.StatusBadRequest, "codes must contain at least one payment method code", domain.ErrInvalidInput)
+	}
+
+	existingConfigs, err := s.configRepo.ListPaymentMethodConfigs(ctx)
+	if err != nil {
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to load existing payment method configs", err)
+	}
+	existingByCode := make(map[string]domain.PaymentMethodConfig, len(existingConfigs))
+	for _, c := range existingConfigs {
+		existingByCode[strings.ToUpper(strings.TrimSpace(c.Code))] = c
+	}
+
+	// Best-effort lookup of display names from Duitku for newly activated codes
+	duitkuNames := make(map[string]string)
+	if s.cfg != nil && s.cfg.DuitkuMerchantCode != "" && s.cfg.DuitkuAPIKey != "" {
+		if resp, err := s.fetchDuitkuPaymentMethods(ctx, 10000); err == nil && resp != nil {
+			for _, item := range resp.PaymentFee {
+				duitkuNames[strings.ToUpper(strings.TrimSpace(item.PaymentMethod))] = item.PaymentName
+			}
+		}
+	}
+
+	// Disable existing methods not in the new active list
+	for _, c := range existingConfigs {
+		code := strings.ToUpper(strings.TrimSpace(c.Code))
+		if _, keep := seen[code]; !keep && c.IsEnabled {
+			c.IsEnabled = false
+			if err := s.configRepo.UpsertPaymentMethodConfig(ctx, &c); err != nil {
+				return nil, utils.NewAppError(http.StatusInternalServerError, "failed to disable payment method config", err)
+			}
+		}
+	}
+
+	result := make([]domain.PaymentMethodConfig, 0, len(normalizedCodes))
+	for i, code := range normalizedCodes {
+		cfg := domain.PaymentMethodConfig{
+			Code:      code,
+			Name:      code,
+			IsEnabled: true,
+			SortOrder: i + 1,
+		}
+		if prev, ok := existingByCode[code]; ok {
+			if prev.Name != "" {
+				cfg.Name = prev.Name
+			}
+			cfg.MinAmount = prev.MinAmount
+		}
+		if name, ok := duitkuNames[code]; ok && name != "" {
+			cfg.Name = name
+		}
+		if err := s.configRepo.UpsertPaymentMethodConfig(ctx, &cfg); err != nil {
+			return nil, utils.NewAppError(http.StatusInternalServerError, "failed to save active payment method", err)
+		}
+		result = append(result, cfg)
+	}
+
+	return result, nil
 }
 
 func (s *paymentService) filterPaymentMethodsByDB(ctx context.Context, items []domain.PaymentFeeItem, amount int64) ([]domain.PaymentFeeItem, bool, error) {

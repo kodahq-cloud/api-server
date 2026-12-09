@@ -338,6 +338,73 @@ func TestGetPaymentMethods_DBConfigAndMinAmount(t *testing.T) {
 	}
 }
 
+func TestAdminPaymentMethods_ListAndSetActive(t *testing.T) {
+	httpClient := &http.Client{
+		Transport: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+			rec := httptest.NewRecorder()
+			rec.Header().Set("Content-Type", "application/json")
+			rec.WriteHeader(http.StatusOK)
+			_, _ = rec.Write([]byte(`{
+				"responseCode": "00",
+				"responseMessage": "SUCCESS",
+				"paymentFee": [
+					{"paymentMethod": "VC", "paymentName": "Credit Card", "totalFee": "2000"},
+					{"paymentMethod": "BC", "paymentName": "BCA Virtual Account", "totalFee": "4000"},
+					{"paymentMethod": "NQ", "paymentName": "Nobu QRIS", "totalFee": "0"}
+				]
+			}`))
+			return rec.Result(), nil
+		}),
+	}
+
+	repo := &mockPaymentMethodConfigRepo{
+		configs: []domain.PaymentMethodConfig{
+			{Code: "VC", Name: "Credit Card", IsEnabled: true, SortOrder: 1},
+		},
+	}
+
+	cfg := &config.Config{
+		DuitkuMerchantCode: "D12345",
+		DuitkuAPIKey:       "test-secret-key",
+		DuitkuSandbox:      true,
+	}
+
+	svc := service.NewPaymentServiceWithClient(cfg, httpClient, repo)
+
+	// 1. ListAdminPaymentMethods returns all Duitku methods with is_active flag
+	items, err := svc.ListAdminPaymentMethods(context.Background(), 30000)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if len(items) != 3 {
+		t.Fatalf("expected 3 items, got %d", len(items))
+	}
+	if !items[0].IsActive || items[1].IsActive || items[2].IsActive {
+		t.Fatalf("expected only VC active initially, got %+v", items)
+	}
+
+	// 2. SetActivePaymentMethods with ["nq", "bc"] disables VC and enables NQ, BC
+	updated, err := svc.SetActivePaymentMethods(context.Background(), []string{"nq", "bc", "NQ"})
+	if err != nil {
+		t.Fatalf("expected no error updating active methods, got %v", err)
+	}
+	if len(updated) != 2 || updated[0].Code != "NQ" || updated[1].Code != "BC" {
+		t.Fatalf("expected [NQ, BC], got %+v", updated)
+	}
+	if updated[0].Name != "Nobu QRIS" {
+		t.Errorf("expected Duitku name 'Nobu QRIS', got %q", updated[0].Name)
+	}
+
+	// 3. Re-listing shows only NQ and BC active, VC inactive
+	itemsAfter, err := svc.ListAdminPaymentMethods(context.Background(), 30000)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if itemsAfter[0].IsActive || !itemsAfter[1].IsActive || !itemsAfter[2].IsActive {
+		t.Fatalf("expected BC and NQ active and VC inactive, got %+v", itemsAfter)
+	}
+}
+
 type roundTripperFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripperFunc) RoundTrip(req *http.Request) (*http.Response, error) {

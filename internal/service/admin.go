@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/kodahq-cloud/api-server/internal/domain"
@@ -71,6 +72,75 @@ func (s *adminService) GetProfile(ctx context.Context, adminID string) (*domain.
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to get admin profile", err)
 	}
 	return admin, nil
+}
+
+func (s *adminService) UpdateProfile(ctx context.Context, adminID string, req domain.AdminUpdateProfileRequest) (*domain.Admin, error) {
+	admin, err := s.repo.GetAdminByID(ctx, adminID)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil, utils.NewAppError(http.StatusNotFound, "admin not found", err)
+		}
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to look up admin", err)
+	}
+
+	newName := strings.TrimSpace(req.Name)
+	newEmail := strings.TrimSpace(req.Email)
+	if newName == "" && newEmail == "" {
+		return nil, utils.NewAppError(http.StatusBadRequest, "name or email is required", domain.ErrInvalidInput)
+	}
+
+	if newName == "" {
+		newName = admin.Name
+	}
+	if newEmail == "" {
+		newEmail = admin.Email
+	}
+
+	if !strings.EqualFold(newEmail, admin.Email) {
+		existing, err := s.repo.GetAdminByEmail(ctx, newEmail)
+		if err != nil && !errors.Is(err, domain.ErrNotFound) {
+			return nil, utils.NewAppError(http.StatusInternalServerError, "failed to verify email availability", err)
+		}
+		if existing != nil && existing.ID != admin.ID {
+			return nil, utils.NewAppError(http.StatusConflict, "email already in use", domain.ErrInvalidInput)
+		}
+	}
+
+	updated, err := s.repo.UpdateAdminProfile(ctx, admin.ID, newName, newEmail)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil, utils.NewAppError(http.StatusNotFound, "admin not found", err)
+		}
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to update admin profile", err)
+	}
+	return updated, nil
+}
+
+func (s *adminService) ChangePassword(ctx context.Context, adminID string, req domain.AdminChangePasswordRequest) error {
+	admin, err := s.repo.GetAdminByID(ctx, adminID)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return utils.NewAppError(http.StatusNotFound, "admin not found", err)
+		}
+		return utils.NewAppError(http.StatusInternalServerError, "failed to look up admin", err)
+	}
+
+	if err := security.CheckPassword(req.CurrentPassword, admin.Password); err != nil {
+		return utils.NewAppError(http.StatusUnauthorized, "invalid current password", domain.ErrUnauthorized)
+	}
+
+	hashed, err := security.HashPassword(req.NewPassword)
+	if err != nil {
+		return utils.NewAppError(http.StatusInternalServerError, "failed to hash new password", err)
+	}
+
+	if err := s.repo.UpdateAdminPassword(ctx, admin.ID, hashed); err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return utils.NewAppError(http.StatusNotFound, "admin not found", err)
+		}
+		return utils.NewAppError(http.StatusInternalServerError, "failed to update password", err)
+	}
+	return nil
 }
 
 func (s *adminService) ListUsers(ctx context.Context, filter domain.AdminUserListFilter) (*domain.AdminUserListResponse, error) {

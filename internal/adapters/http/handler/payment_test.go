@@ -62,6 +62,18 @@ func (d *dummyPaymentService) DeletePaymentMethodConfig(ctx context.Context, cod
 	return nil
 }
 
+func (d *dummyPaymentService) ListAdminPaymentMethods(ctx context.Context, amount int64) ([]domain.AdminPaymentMethodItem, error) {
+	return []domain.AdminPaymentMethodItem{
+		{PaymentMethod: "VC", PaymentName: "Credit Card", TotalFee: "2000", IsActive: true},
+	}, nil
+}
+
+func (d *dummyPaymentService) SetActivePaymentMethods(ctx context.Context, codes []string) ([]domain.PaymentMethodConfig, error) {
+	return []domain.PaymentMethodConfig{
+		{Code: "NQ", Name: "Nobu QRIS", IsEnabled: true, SortOrder: 1},
+	}, nil
+}
+
 type dummyInvoiceServiceForPayment struct {
 	payCallbackCalled bool
 }

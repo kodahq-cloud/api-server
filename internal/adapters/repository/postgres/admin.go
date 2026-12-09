@@ -64,6 +64,35 @@ func (r *adminRepository) UpdateAdminLastLogin(ctx context.Context, id string) e
 	return err
 }
 
+func (r *adminRepository) UpdateAdminProfile(ctx context.Context, id, name, email string) (*domain.Admin, error) {
+	var admin domain.Admin
+	query := `
+		UPDATE admins
+		SET name = $2, email = $3, updated_at = CURRENT_TIMESTAMP
+		WHERE id = $1
+		RETURNING id, name, email, password, role, is_active, last_login_at, created_at, updated_at
+	`
+	if err := r.db.GetContext(ctx, &admin, query, id, strings.TrimSpace(name), strings.TrimSpace(email)); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, domain.ErrNotFound
+		}
+		return nil, err
+	}
+	return &admin, nil
+}
+
+func (r *adminRepository) UpdateAdminPassword(ctx context.Context, id, hashedPassword string) error {
+	res, err := r.db.ExecContext(ctx, `UPDATE admins SET password = $2, updated_at = CURRENT_TIMESTAMP WHERE id = $1`, id, hashedPassword)
+	if err != nil {
+		return err
+	}
+	rows, err := res.RowsAffected()
+	if err == nil && rows == 0 {
+		return domain.ErrNotFound
+	}
+	return err
+}
+
 func (r *adminRepository) ListUsers(ctx context.Context, filter domain.AdminUserListFilter) ([]domain.AdminUserSummary, int64, error) {
 	countBuilder := r.builder.Select("COUNT(*)").From("users")
 	dataBuilder := r.builder.

@@ -24,6 +24,16 @@ type AdminLoginResponse struct {
 	Admin       Admin  `json:"admin"`
 }
 
+type AdminUpdateProfileRequest struct {
+	Name  string `json:"name" validate:"omitempty,min=2,max=255"`
+	Email string `json:"email" validate:"omitempty,email,max=255"`
+}
+
+type AdminChangePasswordRequest struct {
+	CurrentPassword string `json:"current_password" validate:"required"`
+	NewPassword     string `json:"new_password" validate:"required,min=6,max=128"`
+}
+
 type AdminUserSummary struct {
 	ID                 string     `db:"id" json:"id"`
 	Name               string     `db:"name" json:"name"`

@@ -61,6 +61,59 @@ func (h *AdminHandler) GetMe(w http.ResponseWriter, r *http.Request) {
 	ResponseOK(w, r, "Admin profile retrieved successfully", admin)
 }
 
+func (h *AdminHandler) UpdateMe(w http.ResponseWriter, r *http.Request) {
+	payload, ok := domain.GetAuthPayload(r.Context())
+	if !ok || payload == nil {
+		ResponseError(w, r, utils.NewAppError(http.StatusUnauthorized, "unauthorized"))
+		return
+	}
+
+	var req domain.AdminUpdateProfileRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, "invalid json request body", err))
+		return
+	}
+
+	if err := h.validate.StructCtx(r.Context(), &req); err != nil {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, err.Error(), err))
+		return
+	}
+
+	admin, err := h.adminService.UpdateProfile(r.Context(), payload.UserID, req)
+	if err != nil {
+		ResponseError(w, r, err)
+		return
+	}
+
+	ResponseOK(w, r, "Admin profile updated successfully", admin)
+}
+
+func (h *AdminHandler) ChangePassword(w http.ResponseWriter, r *http.Request) {
+	payload, ok := domain.GetAuthPayload(r.Context())
+	if !ok || payload == nil {
+		ResponseError(w, r, utils.NewAppError(http.StatusUnauthorized, "unauthorized"))
+		return
+	}
+
+	var req domain.AdminChangePasswordRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, "invalid json request body", err))
+		return
+	}
+
+	if err := h.validate.StructCtx(r.Context(), &req); err != nil {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, err.Error(), err))
+		return
+	}
+
+	if err := h.adminService.ChangePassword(r.Context(), payload.UserID, req); err != nil {
+		ResponseError(w, r, err)
+		return
+	}
+
+	ResponseOK(w, r, "Admin password updated successfully", nil)
+}
+
 func (h *AdminHandler) ListUsers(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	page, _ := strconv.Atoi(q.Get("page"))
