@@ -1,6 +1,6 @@
 {
   "version": "1.0",
-  "exportedAt": "2026-12-09T10:30:00.000Z",
+  "exportedAt": "2026-12-09T10:35:00.000Z",
   "project": {
     "name": "Koda API - Admin REST API"
   },
@@ -40,12 +40,19 @@
       "protocol": "rest",
       "sort": 0,
       "headers": [
-        { "key": "Content-Type", "value": "application/json", "enabled": true }
+        { "id": "hdr-login-ct", "key": "Content-Type", "value": "application/json", "enabled": true }
       ],
-      "queryParams": [],
+      "params": [],
+      "authType": "none",
       "bodyType": "json",
-      "body": "{\n  \"email\": \"admin@kodahq.cloud\",\n  \"password\": \"your_admin_password\"\n}",
-      "postResponseScript": "if (res.status === 200 && res.body?.data?.access_token) {\n  koda.env.set('admin_token', res.body.data.access_token);\n}"
+      "bodyContent": "{\n  \"email\": \"admin@kodahq.cloud\",\n  \"password\": \"your_admin_password\"\n}",
+      "body": {
+        "type": "json",
+        "rawType": "json",
+        "raw": "{\n  \"email\": \"admin@kodahq.cloud\",\n  \"password\": \"your_admin_password\"\n}",
+        "json": "{\n  \"email\": \"admin@kodahq.cloud\",\n  \"password\": \"your_admin_password\"\n}"
+      },
+      "testScript": "if (res.status === 200 && res.body?.data?.access_token) {\n  koda.env.set('admin_token', res.body.data.access_token);\n}"
     },
     {
       "id": "req-admin-me",
@@ -56,11 +63,13 @@
       "protocol": "rest",
       "sort": 1,
       "headers": [
-        { "key": "Authorization", "value": "Bearer {{admin_token}}", "enabled": true }
+        { "id": "hdr-me-auth", "key": "Authorization", "value": "Bearer {{admin_token}}", "enabled": true }
       ],
-      "queryParams": [],
+      "params": [],
+      "authType": "none",
       "bodyType": "none",
-      "body": ""
+      "bodyContent": "",
+      "body": { "type": "none" }
     },
     {
       "id": "req-admin-dashboard",
@@ -71,14 +80,16 @@
       "protocol": "rest",
       "sort": 0,
       "headers": [
-        { "key": "Authorization", "value": "Bearer {{admin_token}}", "enabled": true }
+        { "id": "hdr-dash-auth", "key": "Authorization", "value": "Bearer {{admin_token}}", "enabled": true }
       ],
-      "queryParams": [
-        { "key": "start_date", "value": "2026-11-09", "enabled": true },
-        { "key": "end_date", "value": "2026-12-09", "enabled": true }
+      "params": [
+        { "id": "prm-dash-start", "key": "start_date", "value": "2026-11-09", "enabled": true },
+        { "id": "prm-dash-end", "key": "end_date", "value": "2026-12-09", "enabled": true }
       ],
+      "authType": "none",
       "bodyType": "none",
-      "body": ""
+      "bodyContent": "",
+      "body": { "type": "none" }
     },
     {
       "id": "req-admin-users-list",
@@ -89,17 +100,19 @@
       "protocol": "rest",
       "sort": 0,
       "headers": [
-        { "key": "Authorization", "value": "Bearer {{admin_token}}", "enabled": true }
+        { "id": "hdr-users-auth", "key": "Authorization", "value": "Bearer {{admin_token}}", "enabled": true }
       ],
-      "queryParams": [
-        { "key": "page", "value": "1", "enabled": true },
-        { "key": "limit", "value": "20", "enabled": true },
-        { "key": "search", "value": "", "enabled": false },
-        { "key": "plan", "value": "pro", "enabled": false },
-        { "key": "status", "value": "active", "enabled": false }
+      "params": [
+        { "id": "prm-users-page", "key": "page", "value": "1", "enabled": true },
+        { "id": "prm-users-limit", "key": "limit", "value": "20", "enabled": true },
+        { "id": "prm-users-search", "key": "search", "value": "", "enabled": false },
+        { "id": "prm-users-plan", "key": "plan", "value": "pro", "enabled": false },
+        { "id": "prm-users-status", "key": "status", "value": "active", "enabled": false }
       ],
+      "authType": "none",
       "bodyType": "none",
-      "body": ""
+      "bodyContent": "",
+      "body": { "type": "none" }
     },
     {
       "id": "req-admin-user-detail",
@@ -110,11 +123,13 @@
       "protocol": "rest",
       "sort": 1,
       "headers": [
-        { "key": "Authorization", "value": "Bearer {{admin_token}}", "enabled": true }
+        { "id": "hdr-user-detail-auth", "key": "Authorization", "value": "Bearer {{admin_token}}", "enabled": true }
       ],
-      "queryParams": [],
+      "params": [],
+      "authType": "none",
       "bodyType": "none",
-      "body": ""
+      "bodyContent": "",
+      "body": { "type": "none" }
     },
     {
       "id": "req-admin-payment-configs-list",
@@ -125,11 +140,13 @@
       "protocol": "rest",
       "sort": 0,
       "headers": [
-        { "key": "Authorization", "value": "Bearer {{admin_token}}", "enabled": true }
+        { "id": "hdr-pc-list-auth", "key": "Authorization", "value": "Bearer {{admin_token}}", "enabled": true }
       ],
-      "queryParams": [],
+      "params": [],
+      "authType": "none",
       "bodyType": "none",
-      "body": ""
+      "bodyContent": "",
+      "body": { "type": "none" }
     },
     {
       "id": "req-admin-payment-configs-upsert",
@@ -140,12 +157,19 @@
       "protocol": "rest",
       "sort": 1,
       "headers": [
-        { "key": "Authorization", "value": "Bearer {{admin_token}}", "enabled": true },
-        { "key": "Content-Type", "value": "application/json", "enabled": true }
+        { "id": "hdr-pc-put-auth", "key": "Authorization", "value": "Bearer {{admin_token}}", "enabled": true },
+        { "id": "hdr-pc-put-ct", "key": "Content-Type", "value": "application/json", "enabled": true }
       ],
-      "queryParams": [],
+      "params": [],
+      "authType": "none",
       "bodyType": "json",
-      "body": "{\n  \"methods\": [\n    {\n      \"code\": \"NQ\",\n      \"name\": \"Nobu QRIS\",\n      \"is_enabled\": true,\n      \"min_amount\": 10000,\n      \"sort_order\": 1\n    },\n    {\n      \"code\": \"SP\",\n      \"name\": \"ShopeePay QRIS\",\n      \"is_enabled\": true,\n      \"min_amount\": 10000,\n      \"sort_order\": 2\n    },\n    {\n      \"code\": \"BC\",\n      \"name\": \"BCA Virtual Account\",\n      \"is_enabled\": false,\n      \"min_amount\": 50000,\n      \"sort_order\": 3\n    }\n  ]\n}"
+      "bodyContent": "{\n  \"methods\": [\n    {\n      \"code\": \"NQ\",\n      \"name\": \"Nobu QRIS\",\n      \"is_enabled\": true,\n      \"min_amount\": 10000,\n      \"sort_order\": 1\n    },\n    {\n      \"code\": \"SP\",\n      \"name\": \"ShopeePay QRIS\",\n      \"is_enabled\": true,\n      \"min_amount\": 10000,\n      \"sort_order\": 2\n    },\n    {\n      \"code\": \"BC\",\n      \"name\": \"BCA Virtual Account\",\n      \"is_enabled\": false,\n      \"min_amount\": 50000,\n      \"sort_order\": 3\n    }\n  ]\n}",
+      "body": {
+        "type": "json",
+        "rawType": "json",
+        "raw": "{\n  \"methods\": [\n    {\n      \"code\": \"NQ\",\n      \"name\": \"Nobu QRIS\",\n      \"is_enabled\": true,\n      \"min_amount\": 10000,\n      \"sort_order\": 1\n    },\n    {\n      \"code\": \"SP\",\n      \"name\": \"ShopeePay QRIS\",\n      \"is_enabled\": true,\n      \"min_amount\": 10000,\n      \"sort_order\": 2\n    },\n    {\n      \"code\": \"BC\",\n      \"name\": \"BCA Virtual Account\",\n      \"is_enabled\": false,\n      \"min_amount\": 50000,\n      \"sort_order\": 3\n    }\n  ]\n}",
+        "json": "{\n  \"methods\": [\n    {\n      \"code\": \"NQ\",\n      \"name\": \"Nobu QRIS\",\n      \"is_enabled\": true,\n      \"min_amount\": 10000,\n      \"sort_order\": 1\n    },\n    {\n      \"code\": \"SP\",\n      \"name\": \"ShopeePay QRIS\",\n      \"is_enabled\": true,\n      \"min_amount\": 10000,\n      \"sort_order\": 2\n    },\n    {\n      \"code\": \"BC\",\n      \"name\": \"BCA Virtual Account\",\n      \"is_enabled\": false,\n      \"min_amount\": 50000,\n      \"sort_order\": 3\n    }\n  ]\n}"
+      }
     },
     {
       "id": "req-admin-payment-configs-delete",
@@ -156,11 +180,13 @@
       "protocol": "rest",
       "sort": 2,
       "headers": [
-        { "key": "Authorization", "value": "Bearer {{admin_token}}", "enabled": true }
+        { "id": "hdr-pc-del-auth", "key": "Authorization", "value": "Bearer {{admin_token}}", "enabled": true }
       ],
-      "queryParams": [],
+      "params": [],
+      "authType": "none",
       "bodyType": "none",
-      "body": ""
+      "bodyContent": "",
+      "body": { "type": "none" }
     }
   ],
   "environments": [
