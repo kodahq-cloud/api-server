@@ -194,6 +194,28 @@ func (s *invoiceService) ListWorkspaceInvoices(ctx context.Context, workspaceID,
 	return result, nil
 }
 
+func (s *invoiceService) CancelInvoice(ctx context.Context, invoiceID, userID string) (*domain.Invoice, error) {
+	inv, err := s.GetInvoiceByID(ctx, invoiceID, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	if inv.Status == domain.InvoiceStatusCancelled {
+		return inv, nil
+	}
+	if inv.Status != domain.InvoiceStatusPending {
+		return nil, utils.NewAppError(http.StatusBadRequest, "only pending invoices can be cancelled", nil)
+	}
+
+	inv.Status = domain.InvoiceStatusCancelled
+	inv.UpdatedAt = time.Now().UTC()
+	if err := s.invoiceRepo.UpdateInvoice(ctx, inv); err != nil {
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to cancel invoice", err)
+	}
+
+	return inv, nil
+}
+
 func (s *invoiceService) applyPaidSubscription(ctx context.Context, inv *domain.Invoice, actorUserID, paymentMethod string) (*domain.Invoice, error) {
 	targetUserID := strings.TrimSpace(inv.UserID)
 	if targetUserID == "" {

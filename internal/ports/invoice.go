@@ -45,6 +45,7 @@ type InvoiceService interface {
 	CreateInvoice(ctx context.Context, workspaceID, userID string, req CreateInvoiceRequest) (*domain.Invoice, error)
 	GetInvoiceByID(ctx context.Context, invoiceID, userID string) (*domain.Invoice, error)
 	ListWorkspaceInvoices(ctx context.Context, workspaceID, userID string, filter ListInvoicesFilter) (*ListInvoicesResult, error)
+	CancelInvoice(ctx context.Context, invoiceID, userID string) (*domain.Invoice, error)
 	PayInvoice(ctx context.Context, invoiceID, userID, paymentMethod string) (*domain.Invoice, error)
 	PayInvoiceByCallback(ctx context.Context, invoiceID, paymentMethod string) (*domain.Invoice, error)
 	GetPlans(ctx context.Context) ([]*domain.PlanPricing, error)

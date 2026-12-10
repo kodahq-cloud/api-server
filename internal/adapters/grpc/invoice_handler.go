@@ -118,6 +118,22 @@ func (h *InvoiceHandler) ListInvoices(ctx context.Context, req *pb.ListInvoicesR
 	}, nil
 }
 
+func (h *InvoiceHandler) CancelInvoice(ctx context.Context, req *pb.CancelInvoiceRequest) (*pb.CancelInvoiceResponse, error) {
+	payload, ok := domain.GetAuthPayload(ctx)
+	if !ok || payload == nil || payload.UserID == "" {
+		return nil, status.Errorf(codes.Unauthenticated, "unauthorized")
+	}
+
+	inv, err := h.invoiceService.CancelInvoice(ctx, req.GetInvoiceId(), payload.UserID)
+	if err != nil {
+		return nil, toStatusError(err)
+	}
+
+	return &pb.CancelInvoiceResponse{
+		Invoice: domainInvoiceToPB(inv),
+	}, nil
+}
+
 func (h *InvoiceHandler) GetPlans(ctx context.Context, req *pb.GetPlansRequest) (*pb.GetPlansResponse, error) {
 	plans, err := h.invoiceService.GetPlans(ctx)
 	if err != nil {
