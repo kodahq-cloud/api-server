@@ -5,141 +5,82 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta http-equiv="X-UA-Compatible" content="IE=edge">
   <title>Kode Verifikasi Registrasi Akun - Koda API</title>
-  <style>
-    body {
-      margin: 0;
-      padding: 32px 16px;
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-      background-color: #0b0d0e;
-      color: #e2e8f0;
-      -webkit-font-smoothing: antialiased;
-    }
-    .wrapper {
-      max-width: 520px;
-      margin: 0 auto;
-      background: #141719;
-      border: 1px solid #272d34;
-      border-radius: 16px;
-      padding: 36px 32px;
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
-    }
-    .brand {
-      text-align: center;
-      margin-bottom: 28px;
-    }
-    .brand-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      background: rgba(0, 216, 94, 0.1);
-      border: 1px solid rgba(0, 216, 94, 0.25);
-      border-radius: 9999px;
-      padding: 6px 16px;
-      margin-bottom: 12px;
-    }
-    .brand-title {
-      font-size: 26px;
-      font-weight: 800;
-      letter-spacing: -0.5px;
-      color: #00d85e;
-      margin: 0;
-    }
-    .brand-subtitle {
-      font-size: 13px;
-      color: #94a3b8;
-      margin: 4px 0 0;
-    }
-    .content {
-      font-size: 14px;
-      line-height: 1.65;
-      color: #cbd5e1;
-    }
-    .greeting {
-      font-size: 15px;
-      font-weight: 600;
-      color: #f8fafc;
-      margin-bottom: 12px;
-    }
-    .otp-card {
-      background-color: #0c0e10;
-      border: 2px dashed #00d85e;
-      border-radius: 14px;
-      padding: 24px 16px;
-      text-align: center;
-      margin: 28px 0;
-    }
-    .otp-label {
-      font-size: 12px;
-      text-transform: uppercase;
-      letter-spacing: 1.5px;
-      color: #94a3b8;
-      margin-bottom: 8px;
-      font-weight: 600;
-    }
-    .otp-code {
-      font-family: 'SF Mono', Monaco, Menlo, Consolas, 'Courier New', monospace;
-      font-size: 40px;
-      font-weight: 800;
-      letter-spacing: 10px;
-      color: #00d85e;
-      text-indent: 10px;
-      user-select: all;
-    }
-    .info-box {
-      background: rgba(255, 255, 255, 0.03);
-      border-left: 3px solid #00d85e;
-      border-radius: 4px 8px 8px 4px;
-      padding: 12px 14px;
-      margin: 20px 0;
-      font-size: 13px;
-      color: #94a3b8;
-      line-height: 1.5;
-    }
-    .warning {
-      color: #f87171;
-      font-weight: 600;
-    }
-    .footer {
-      border-top: 1px solid #272d34;
-      margin-top: 32px;
-      padding-top: 20px;
-      font-size: 12px;
-      color: #64748b;
-      text-align: center;
-      line-height: 1.5;
-    }
-  </style>
 </head>
-<body>
-  <div class="wrapper">
-    <div class="brand">
-      <div class="brand-title">Koda API</div>
-      <div class="brand-subtitle">API Client &amp; Workspace Environment</div>
-    </div>
+<body style="margin:0;padding:0;background-color:#f3f4f6;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#374151;-webkit-font-smoothing:antialiased;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#f3f4f6;padding:36px 16px;">
+    <tr>
+      <td align="center">
+        <!-- Centered Koda Logo -->
+        <table role="presentation" cellspacing="0" cellpadding="0" border="0" style="margin-bottom:24px;">
+          <tr>
+            <td align="center" valign="middle">
+              <table role="presentation" cellspacing="0" cellpadding="0" border="0">
+                <tr>
+                  <td valign="middle" style="padding-right:10px;">
+                    <img src="cid:koda-logo" alt="Koda API" width="38" height="38" style="display:block;border-radius:10px;border:0;" />
+                  </td>
+                  <td valign="middle" style="font-size:22px;font-weight:800;letter-spacing:-0.5px;color:#0f172a;">
+                    Koda <span style="color:#059669;">API</span>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+        </table>
 
-    <div class="content">
-      <div class="greeting">Halo,</div>
-      <p>Terima kasih telah mendaftar di <strong>Koda API</strong>. Untuk menyelesaikan pembuatan akun dan memverifikasi alamat email Anda, silakan masukkan kode verifikasi (OTP) berikut:</p>
+        <!-- White Card -->
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:540px;background-color:#ffffff;border:1px solid #e5e7eb;border-radius:12px;box-shadow:0 2px 8px rgba(0,0,0,0.04);">
+          <tr>
+            <td style="padding:36px 32px;">
+              <p style="margin:0 0 14px;font-size:15px;font-weight:600;color:#111827;">
+                Halo{{if .Email}} <span style="font-weight:700;">{{.Email}}</span>{{end}},
+              </p>
 
-      <div class="otp-card">
-        <div class="otp-label">Kode Verifikasi OTP</div>
-        <div class="otp-code">{{.OTPCode}}</div>
-      </div>
+              <p style="margin:0 0 24px;font-size:14px;line-height:1.65;color:#4b5563;">
+                Terima kasih telah mendaftar di <strong style="color:#111827;">Koda API</strong>. Gunakan kode verifikasi (OTP) di bawah ini untuk menyelesaikan pembuatan akun dan memverifikasi alamat email Anda:
+              </p>
 
-      <div class="info-box">
-        Kode OTP ini hanya berlaku selama <strong>{{if .ValidMinutes}}{{.ValidMinutes}}{{else}}10{{end}} menit</strong>.<br>
-        <span class="warning">Penting:</span> Jangan bagikan kode ini kepada siapa pun demi menjaga keamanan akun Anda.
-      </div>
+              <!-- OTP Box -->
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="margin:0 0 24px;">
+                <tr>
+                  <td align="center" style="background-color:#f9fafb;border:1px dashed #d1d5db;border-radius:10px;padding:24px 16px;">
+                    <div style="font-family:'SF Mono',Monaco,Menlo,Consolas,'Courier New',monospace;font-size:34px;font-weight:800;letter-spacing:8px;color:#059669;text-indent:8px;line-height:1.2;">
+                      {{.OTPCode}}
+                    </div>
+                    <div style="margin-top:10px;font-size:12px;color:#6b7280;">
+                      Kode berlaku selama <strong style="color:#374151;">{{if .ValidMinutes}}{{.ValidMinutes}}{{else}}10{{end}} menit</strong>.
+                    </div>
+                  </td>
+                </tr>
+              </table>
 
-      <p style="font-size: 13px; color: #94a3b8; margin-top: 20px;">
-        Jika Anda tidak merasa mendaftar di Koda API, silakan abaikan email ini.
-      </p>
-    </div>
+              <p style="margin:0 0 24px;font-size:13px;line-height:1.6;color:#6b7280;">
+                Jika Anda tidak merasa mendaftar di Koda API, silakan abaikan email ini.
+              </p>
 
-    <div class="footer">
-      &copy; {{if .Year}}{{.Year}}{{else}}2026{{end}} Koda API. All rights reserved.<br>
-      Pesan ini dikirim secara otomatis oleh sistem, mohon tidak membalas email ini.
-    </div>
-  </div>
+              <!-- Security Warning -->
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                <tr>
+                  <td style="background-color:#fef2f2;border-left:3px solid #ef4444;border-radius:0 8px 8px 0;padding:12px 14px;font-size:12.5px;line-height:1.55;color:#991b1b;">
+                    <strong>Penting:</strong> Jangan bagikan kode verifikasi ini kepada siapa pun demi menjaga keamanan akun Anda. Tim Koda API tidak akan pernah meminta kode OTP Anda.
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+        </table>
+
+        <!-- Footer -->
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:540px;margin-top:20px;">
+          <tr>
+            <td align="center" style="font-size:12px;line-height:1.5;color:#9ca3af;">
+              &copy; {{if .Year}}{{.Year}}{{else}}2026{{end}} Koda API. All rights reserved.<br>
+              Pesan ini dikirim secara otomatis oleh sistem, mohon tidak membalas email ini.
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
 </body>
 </html>
