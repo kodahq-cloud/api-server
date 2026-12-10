@@ -237,11 +237,10 @@ func (s *authService) Register(ctx context.Context, req domain.RegisterRequest) 
 		}
 	}
 
-	// Store OTP & cooldown in Redis
+	// Store OTP in Redis
 	if err := s.cacheStore.SetOTP(ctx, user.Email, encryptedOTP, s.config.OTPExpiration); err != nil {
 		log.Error().Err(err).Str("email", user.Email).Msg("Failed to store OTP in Redis")
 	}
-	_ = s.cacheStore.SetOTPCooldown(ctx, user.Email, s.config.OTPCooldown)
 
 	// Send OTP email
 	if isDevEnv(s.config.AppEnv) {
@@ -249,7 +248,9 @@ func (s *authService) Register(ctx context.Context, req domain.RegisterRequest) 
 	}
 	if err := s.emailSender.SendOTPEmail(user.Email, otp); err != nil {
 		log.Error().Err(err).Str("email", user.Email).Msg("Failed to send OTP email during registration")
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to send verification email", err)
 	}
+	_ = s.cacheStore.SetOTPCooldown(ctx, user.Email, s.config.OTPCooldown)
 
 	log.Info().Str("user_id", user.ID).Str("email", user.Email).Msg("User registered successfully")
 	return user.ToResponse(), nil
@@ -327,14 +328,15 @@ func (s *authService) ResendOTP(ctx context.Context, req domain.ResendOTPRequest
 	if err := s.cacheStore.SetOTP(ctx, user.Email, encryptedOTP, s.config.OTPExpiration); err != nil {
 		return utils.NewAppError(http.StatusInternalServerError, "failed to save OTP in Redis", err)
 	}
-	_ = s.cacheStore.SetOTPCooldown(ctx, user.Email, s.config.OTPCooldown)
 
 	if isDevEnv(s.config.AppEnv) {
 		log.Info().Str("action", "resend_otp").Str("email", user.Email).Str("otp", otp).Msg("🔑 [DEV MODE] Resend OTP Code")
 	}
 	if err := s.emailSender.SendOTPEmail(user.Email, otp); err != nil {
 		log.Error().Err(err).Str("email", user.Email).Msg("Failed to send OTP email during resend")
+		return utils.NewAppError(http.StatusInternalServerError, "failed to send verification email", err)
 	}
+	_ = s.cacheStore.SetOTPCooldown(ctx, user.Email, s.config.OTPCooldown)
 
 	log.Info().Str("user_id", user.ID).Str("email", user.Email).Msg("OTP resent successfully")
 	return nil
@@ -373,14 +375,15 @@ func (s *authService) ForgotPassword(ctx context.Context, req domain.ForgotPassw
 	if err := s.cacheStore.SetOTP(ctx, user.Email, encryptedOTP, s.config.OTPExpiration); err != nil {
 		return utils.NewAppError(http.StatusInternalServerError, "failed to save OTP in Redis", err)
 	}
-	_ = s.cacheStore.SetOTPCooldown(ctx, user.Email, s.config.OTPCooldown)
 
 	if isDevEnv(s.config.AppEnv) {
 		log.Info().Str("action", "forgot_password").Str("email", user.Email).Str("otp", otp).Msg("🔑 [DEV MODE] Forgot Password OTP Code")
 	}
 	if err := s.emailSender.SendOTPEmail(user.Email, otp); err != nil {
 		log.Error().Err(err).Str("email", user.Email).Msg("Failed to send OTP email for password reset")
+		return utils.NewAppError(http.StatusInternalServerError, "failed to send password reset email", err)
 	}
+	_ = s.cacheStore.SetOTPCooldown(ctx, user.Email, s.config.OTPCooldown)
 
 	log.Info().Str("user_id", user.ID).Str("email", user.Email).Msg("Password reset OTP sent successfully")
 	return nil
@@ -505,11 +508,14 @@ func (s *authService) Login(ctx context.Context, req domain.LoginRequest) (*doma
 				encryptedOTP, err := security.EncryptAES(otp, s.config.OTPEncryptionKey)
 				if err == nil {
 					_ = s.cacheStore.SetOTP(ctx, req.Email, encryptedOTP, s.config.OTPExpiration)
-					_ = s.cacheStore.SetOTPCooldown(ctx, req.Email, s.config.OTPCooldown)
 					if isDevEnv(s.config.AppEnv) {
 						log.Info().Str("action", "unverified_login").Str("email", req.Email).Str("otp", otp).Msg("🔑 [DEV MODE] Unverified Login OTP Code")
 					}
-					_ = s.emailSender.SendOTPEmail(req.Email, otp)
+					if err := s.emailSender.SendOTPEmail(req.Email, otp); err != nil {
+						log.Error().Err(err).Str("email", req.Email).Msg("Failed to send OTP email during unverified login")
+						return nil, utils.NewAppError(http.StatusInternalServerError, "failed to send verification email", err)
+					}
+					_ = s.cacheStore.SetOTPCooldown(ctx, req.Email, s.config.OTPCooldown)
 				}
 			}
 		}
