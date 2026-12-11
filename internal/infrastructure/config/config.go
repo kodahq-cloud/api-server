@@ -2,7 +2,6 @@ package config
 
 import (
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -45,17 +44,17 @@ type Config struct {
 	RedisDB              int           `mapstructure:"REDIS_DB"`
 	RedisPoolSize        int           `mapstructure:"REDIS_POOL_SIZE"`
 	RedisMinIdleConns    int           `mapstructure:"REDIS_MIN_IDLE_CONNS"`
-	FreeWorkspaceSeats   int           `mapstructure:"FREE_WORKSPACE_SEATS"`
-	MaxUserSessions      int           `mapstructure:"MAX_USER_SESSIONS"`
+	MaxUserSessions        int           `mapstructure:"MAX_USER_SESSIONS"`
+	MaxWorkspacesPerUser   int           `mapstructure:"MAX_WORKSPACES_PER_USER"`
+	MaxMembersPerWorkspace int           `mapstructure:"MAX_MEMBERS_PER_WORKSPACE"`
 	GRPCPort             string        `mapstructure:"GRPC_PORT"`
 	GRPCHost             string        `mapstructure:"GRPC_HOST"`
 	DuitkuMerchantCode   string        `mapstructure:"DUITKU_MERCHANT_CODE"`
 	DuitkuAPIKey         string        `mapstructure:"DUITKU_API_KEY"`
 	DuitkuSandbox        bool          `mapstructure:"DUITKU_SANDBOX"`
 	DutikuSandbox        bool          `mapstructure:"DUTIKU_SANDBOX"`
-	DuitkuCallbackURL            string        `mapstructure:"DUITKU_CALLBACK_URL"`
-	DuitkuReturnURL              string        `mapstructure:"DUITKU_RETURN_URL"`
-	DuitkuEnabledPaymentMethods  string        `mapstructure:"DUITKU_ENABLED_PAYMENT_METHODS"`
+	DuitkuCallbackURL    string        `mapstructure:"DUITKU_CALLBACK_URL"`
+	DuitkuReturnURL      string        `mapstructure:"DUITKU_RETURN_URL"`
 	SentryDSN            string        `mapstructure:"SENTRY_DSN"`
 	S3Endpoint           string        `mapstructure:"S3_ENDPOINT"`
 	S3Region             string        `mapstructure:"S3_REGION"`
@@ -109,8 +108,9 @@ func LoadConfig(path string) (*Config, error) {
 	viper.SetDefault("OTP_COOLDOWN", "3m")
 	viper.SetDefault("MAX_LOGIN_ATTEMPTS", 3)
 	viper.SetDefault("LOGIN_LOCKOUT_DURATION", "5m")
-	viper.SetDefault("FREE_WORKSPACE_SEATS", 2)
 	viper.SetDefault("MAX_USER_SESSIONS", 3)
+	viper.SetDefault("MAX_WORKSPACES_PER_USER", 20)
+	viper.SetDefault("MAX_MEMBERS_PER_WORKSPACE", 100)
 	viper.SetDefault("GRPC_PORT", "50051")
 	viper.SetDefault("GRPC_HOST", "0.0.0.0")
 	viper.SetDefault("DUITKU_MERCHANT_CODE", "")
@@ -119,7 +119,6 @@ func LoadConfig(path string) (*Config, error) {
 	viper.SetDefault("DUTIKU_SANDBOX", true)
 	viper.SetDefault("DUITKU_CALLBACK_URL", "")
 	viper.SetDefault("DUITKU_RETURN_URL", "")
-	viper.SetDefault("DUITKU_ENABLED_PAYMENT_METHODS", "")
 	viper.SetDefault("SENTRY_DSN", "")
 	viper.SetDefault("S3_ENDPOINT", "")
 	viper.SetDefault("S3_REGION", "us-east-1")
@@ -128,6 +127,7 @@ func LoadConfig(path string) (*Config, error) {
 	viper.SetDefault("S3_SECRET_ACCESS_KEY", "")
 	viper.SetDefault("S3_USE_PATH_STYLE", true)
 	viper.SetDefault("S3_PRESIGN_EXPIRY", "15m")
+	viper.SetDefault("RELEASE_PUBLISH_SECRET", "")
 
 	if err := viper.ReadInConfig(); err != nil {
 		if _, ok := err.(viper.ConfigFileNotFoundError); ok {
@@ -184,21 +184,5 @@ func (c *Config) DuitkuBaseURL() string {
 		return "https://sandbox.duitku.com"
 	}
 	return "https://passport.duitku.com"
-}
-
-// AllowedDuitkuPaymentMethods parses DUITKU_ENABLED_PAYMENT_METHODS (comma-separated Duitku codes).
-// Returns an empty map when unconfigured, meaning all methods returned by Duitku are allowed.
-func (c *Config) AllowedDuitkuPaymentMethods() map[string]struct{} {
-	allowed := make(map[string]struct{})
-	if c == nil || strings.TrimSpace(c.DuitkuEnabledPaymentMethods) == "" {
-		return allowed
-	}
-	for _, raw := range strings.Split(c.DuitkuEnabledPaymentMethods, ",") {
-		code := strings.ToUpper(strings.TrimSpace(raw))
-		if code != "" {
-			allowed[code] = struct{}{}
-		}
-	}
-	return allowed
 }
 

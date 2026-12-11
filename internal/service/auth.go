@@ -176,16 +176,10 @@ func (s *authService) Register(ctx context.Context, req domain.RegisterRequest) 
 				encWSName = plainName
 			}
 
-			freeSeats := 2
-			if s.config != nil && s.config.FreeWorkspaceSeats > 0 {
-				freeSeats = s.config.FreeWorkspaceSeats
-			}
-
 			workspace := &domain.Workspace{
 				ID:                 wsID.String(),
 				Name:               encWSName,
 				Type:               domain.WorkspaceTypeFree,
-				Seats:              freeSeats,
 				CurrentPeriodStart: nil,
 				SubscriptionEndAt:  nil,
 				Status:             domain.WorkspaceStatusActive,

@@ -5,11 +5,13 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/kodahq-cloud/api-server/internal/domain"
+	"github.com/kodahq-cloud/api-server/internal/infrastructure/config"
 	"github.com/kodahq-cloud/api-server/internal/infrastructure/security"
 	"github.com/kodahq-cloud/api-server/internal/ports"
 	"github.com/kodahq-cloud/api-server/pkg/utils"
@@ -18,9 +20,15 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
+const (
+	defaultMaxWorkspacesPerUser   = 20
+	defaultMaxMembersPerWorkspace = 100
+)
+
 type workspaceService struct {
 	workspaceRepo ports.WorkspaceRepository
 	userRepo      ports.UserRepository
+	config        *config.Config
 }
 
 func NewWorkspaceService(workspaceRepo ports.WorkspaceRepository, userRepo ports.UserRepository) ports.WorkspaceService {
@@ -28,6 +36,43 @@ func NewWorkspaceService(workspaceRepo ports.WorkspaceRepository, userRepo ports
 		workspaceRepo: workspaceRepo,
 		userRepo:      userRepo,
 	}
+}
+
+func NewWorkspaceServiceWithConfig(workspaceRepo ports.WorkspaceRepository, userRepo ports.UserRepository, cfg *config.Config) ports.WorkspaceService {
+	return &workspaceService{
+		workspaceRepo: workspaceRepo,
+		userRepo:      userRepo,
+		config:        cfg,
+	}
+}
+
+func (s *workspaceService) maxWorkspacesPerUser() int {
+	if s.config != nil && s.config.MaxWorkspacesPerUser > 0 {
+		return s.config.MaxWorkspacesPerUser
+	}
+	return defaultMaxWorkspacesPerUser
+}
+
+func (s *workspaceService) maxMembersPerWorkspace() int {
+	if s.config != nil && s.config.MaxMembersPerWorkspace > 0 {
+		return s.config.MaxMembersPerWorkspace
+	}
+	return defaultMaxMembersPerWorkspace
+}
+
+func (s *workspaceService) checkUserWorkspaceLimit(ctx context.Context, userID string) error {
+	limit := s.maxWorkspacesPerUser()
+	if limit <= 0 {
+		return nil
+	}
+	existing, err := s.workspaceRepo.ListUserWorkspaces(ctx, userID, nil)
+	if err != nil {
+		return utils.NewAppError(http.StatusInternalServerError, "failed to check workspace limit", err)
+	}
+	if len(existing) >= limit {
+		return utils.NewAppError(http.StatusBadRequest, fmt.Sprintf("maximum limit of %d workspaces per user reached", limit), domain.ErrInvalidInput)
+	}
+	return nil
 }
 
 func (s *workspaceService) ensureUserProActive(ctx context.Context, userID string) (*domain.User, error) {
@@ -54,6 +99,10 @@ func (s *workspaceService) CreateWorkspace(ctx context.Context, userID, name str
 
 	user, err := s.ensureUserProActive(ctx, userID)
 	if err != nil {
+		return nil, err
+	}
+
+	if err := s.checkUserWorkspaceLimit(ctx, userID); err != nil {
 		return nil, err
 	}
 
@@ -302,6 +351,10 @@ func (s *workspaceService) CreateWorkspaceWithDEK(ctx context.Context, userID, n
 
 	user, err := s.ensureUserProActive(ctx, userID)
 	if err != nil {
+		return nil, err
+	}
+
+	if err := s.checkUserWorkspaceLimit(ctx, userID); err != nil {
 		return nil, err
 	}
 
@@ -697,7 +750,6 @@ func (s *workspaceService) GetTeams(ctx context.Context, workspaceID, userID str
 	res := &domain.WorkspaceTeamsResponse{
 		WorkspaceID:        ws.ID,
 		WorkspaceName:      ws.Name,
-		Type:               ws.Type,
 		SeatsLimit:         0, // Unlimited seats under user-level Pro subscription
 		SeatsUsed:          usedSeats,
 		CurrentPeriodStart: ws.CurrentPeriodStart,
@@ -752,6 +804,12 @@ func (s *workspaceService) InviteMemberByEmail(
 
 	if currentMember.Role != domain.WorkspaceRoleOwner && currentMember.Role != domain.WorkspaceRoleAdmin {
 		return nil, utils.NewAppError(http.StatusForbidden, "only owner or admin can invite members", domain.ErrUnauthorized)
+	}
+
+	if maxMembers := s.maxMembersPerWorkspace(); maxMembers > 0 {
+		if teams, tErr := s.workspaceRepo.GetWorkspaceTeams(ctx, workspaceID); tErr == nil && len(teams) >= maxMembers {
+			return nil, utils.NewAppError(http.StatusBadRequest, fmt.Sprintf("maximum limit of %d members per workspace reached", maxMembers), domain.ErrInvalidInput)
+		}
 	}
 
 	now := time.Now().UTC()

@@ -1,8 +1,6 @@
 CREATE TABLE IF NOT EXISTS workspaces (
     id UUID PRIMARY KEY,
     name VARCHAR(255) NOT NULL,
-    type VARCHAR(20) NOT NULL DEFAULT 'free',
-    seats INT NOT NULL DEFAULT 2,
     current_period_start TIMESTAMP WITH TIME ZONE,
     subscription_end_at TIMESTAMP WITH TIME ZONE,
     status VARCHAR(20) NOT NULL DEFAULT 'active',
@@ -13,7 +11,6 @@ CREATE TABLE IF NOT EXISTS workspaces (
 );
 
 CREATE INDEX IF NOT EXISTS idx_workspaces_status ON workspaces(status);
-CREATE INDEX IF NOT EXISTS idx_workspaces_type ON workspaces(type);
 CREATE INDEX IF NOT EXISTS idx_workspaces_deleted_at ON workspaces(deleted_at);
 
 CREATE TABLE IF NOT EXISTS workspace_users (

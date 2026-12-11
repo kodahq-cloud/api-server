@@ -36,13 +36,6 @@ func (r *workspaceRepository) CreateWorkspace(ctx context.Context, ws *domain.Wo
 		ws.ID = id.String()
 	}
 
-	if ws.Type == "" {
-		ws.Type = domain.WorkspaceTypeFree
-	}
-	if ws.Seats <= 0 {
-		ws.Seats = 2
-	}
-
 	createdAt := ws.CreatedAt.UTC()
 	updatedAt := ws.UpdatedAt.UTC()
 	if createdAt.IsZero() {
@@ -54,8 +47,8 @@ func (r *workspaceRepository) CreateWorkspace(ctx context.Context, ws *domain.Wo
 
 	query, args, err := r.builder.
 		Insert("workspaces").
-		Columns("id", "name", "type", "seats", "current_period_start", "subscription_end_at", "status", "is_default", "deleted_at", "created_at", "updated_at").
-		Values(ws.ID, ws.Name, ws.Type, ws.Seats, ws.CurrentPeriodStart, ws.SubscriptionEndAt, ws.Status, ws.IsDefault, ws.DeletedAt, createdAt, updatedAt).
+		Columns("id", "name", "current_period_start", "subscription_end_at", "status", "is_default", "deleted_at", "created_at", "updated_at").
+		Values(ws.ID, ws.Name, ws.CurrentPeriodStart, ws.SubscriptionEndAt, ws.Status, ws.IsDefault, ws.DeletedAt, createdAt, updatedAt).
 		ToSql()
 
 	if err != nil {
@@ -72,7 +65,7 @@ func (r *workspaceRepository) CreateWorkspace(ctx context.Context, ws *domain.Wo
 
 func (r *workspaceRepository) GetWorkspaceByID(ctx context.Context, id string) (*domain.Workspace, error) {
 	query, args, err := r.builder.
-		Select("id", "name", "type", "seats", "current_period_start", "subscription_end_at", "status", "COALESCE(is_default, FALSE) as is_default", "deleted_at", "created_at", "updated_at").
+		Select("id", "name", "current_period_start", "subscription_end_at", "status", "COALESCE(is_default, FALSE) as is_default", "deleted_at", "created_at", "updated_at").
 		From("workspaces").
 		Where(sq.Eq{"id": id}).
 		ToSql()
@@ -101,8 +94,6 @@ func (r *workspaceRepository) UpdateWorkspace(ctx context.Context, ws *domain.Wo
 	query, args, err := r.builder.
 		Update("workspaces").
 		Set("name", ws.Name).
-		Set("type", ws.Type).
-		Set("seats", ws.Seats).
 		Set("current_period_start", ws.CurrentPeriodStart).
 		Set("subscription_end_at", ws.SubscriptionEndAt).
 		Set("status", ws.Status).
@@ -231,7 +222,7 @@ func (r *workspaceRepository) ListUserWorkspaces(ctx context.Context, userID str
 	if lastSync != nil && !lastSync.IsZero() {
 		query = `
 			SELECT 
-				w.id, w.name, w.type, w.seats, w.current_period_start, w.subscription_end_at, w.status, COALESCE(w.is_default, FALSE) as is_default, w.deleted_at, w.created_at, w.updated_at,
+				w.id, w.name, w.current_period_start, w.subscription_end_at, w.status, COALESCE(w.is_default, FALSE) as is_default, w.deleted_at, w.created_at, w.updated_at,
 				wu.role, wu.dek_encrypted, wu.status AS member_status
 			FROM workspaces w
 			JOIN workspace_users wu ON w.id = wu.workspace_id
@@ -244,7 +235,7 @@ func (r *workspaceRepository) ListUserWorkspaces(ctx context.Context, userID str
 	} else {
 		query = `
 			SELECT 
-				w.id, w.name, w.type, w.seats, w.current_period_start, w.subscription_end_at, w.status, COALESCE(w.is_default, FALSE) as is_default, w.deleted_at, w.created_at, w.updated_at,
+				w.id, w.name, w.current_period_start, w.subscription_end_at, w.status, COALESCE(w.is_default, FALSE) as is_default, w.deleted_at, w.created_at, w.updated_at,
 				wu.role, wu.dek_encrypted, wu.status AS member_status
 			FROM workspaces w
 			JOIN workspace_users wu ON w.id = wu.workspace_id
@@ -267,8 +258,6 @@ func (r *workspaceRepository) ListUserWorkspaces(ctx context.Context, userID str
 		if err := rows.Scan(
 			&item.ID,
 			&item.Name,
-			&item.Type,
-			&item.Seats,
 			&item.CurrentPeriodStart,
 			&item.SubscriptionEndAt,
 			&item.Status,

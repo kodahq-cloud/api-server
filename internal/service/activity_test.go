@@ -270,8 +270,8 @@ func TestActivityService_Push_TimestampHandling(t *testing.T) {
 
 	future := newActivity(now.Add(48 * time.Hour))
 	zero := newActivity(time.Time{})
-	tooOld := newActivity(now.Add(-8 * 24 * time.Hour)) // beyond the 7 day Free window
-	edge := newActivity(now.Add(-6*24*time.Hour - 23*time.Hour))
+	tooOld := newActivity(now.Add(-61 * 24 * time.Hour)) // beyond the 60 day window
+	edge := newActivity(now.Add(-59*24*time.Hour - 23*time.Hour))
 
 	accepted, _, err := f.svc.PushProjectActivities(ctx, "proj-1", "usr-owner", []*domain.ProjectActivity{future, zero, tooOld, edge})
 	if err != nil {
@@ -301,8 +301,8 @@ func TestActivityService_Push_RetentionDiffersPerWorkspaceType(t *testing.T) {
 	free := newActivityFixture(domain.WorkspaceTypeFree, nil)
 	freeEntry := newActivity(tenDaysAgo)
 	_, _, _ = free.svc.PushProjectActivities(ctx, "proj-1", "usr-owner", []*domain.ProjectActivity{freeEntry})
-	if _, stored := free.repo.rows[freeEntry.ID]; stored {
-		t.Fatal("a 10 day old entry must be dropped on a Free workspace")
+	if _, stored := free.repo.rows[freeEntry.ID]; !stored {
+		t.Fatal("a 10 day old entry must be stored under 60-day retention")
 	}
 
 	pro := newActivityFixture(domain.WorkspaceTypePro, nil)
@@ -465,12 +465,12 @@ func TestActivityService_Pull_HidesEntriesBeyondRetention(t *testing.T) {
 		t.Fatalf("a 30 day old entry is visible on Pro, got %d", len(page.Activities))
 	}
 
-	// After a downgrade the same entry falls outside the 7 day window even though it is still in the table.
+	// 60-day retention applies uniformly regardless of workspace type.
 	ws, _ := f.wsRepo.GetWorkspaceByID(ctx, "ws-1")
 	ws.Type = domain.WorkspaceTypeFree
 	page, _ = f.svc.PullProjectActivities(ctx, "proj-1", "usr-owner", "", 10)
-	if len(page.Activities) != 0 {
-		t.Fatalf("a 30 day old entry must be hidden once the workspace is Free, got %d", len(page.Activities))
+	if len(page.Activities) != 1 {
+		t.Fatalf("a 30 day old entry must still be visible under 60-day retention, got %d", len(page.Activities))
 	}
 }
 

@@ -145,16 +145,6 @@ func (s *paymentService) GetPaymentMethods(ctx context.Context, amount int64) (*
 		return paymentResp, nil
 	}
 
-	if allowed := s.cfg.AllowedDuitkuPaymentMethods(); len(allowed) > 0 {
-		filtered := make([]domain.PaymentFeeItem, 0, len(paymentResp.PaymentFee))
-		for _, item := range paymentResp.PaymentFee {
-			if _, ok := allowed[strings.ToUpper(strings.TrimSpace(item.PaymentMethod))]; ok {
-				filtered = append(filtered, item)
-			}
-		}
-		paymentResp.PaymentFee = filtered
-	}
-
 	return paymentResp, nil
 }
 
@@ -386,7 +376,6 @@ func (s *paymentService) ListAdminPaymentMethods(ctx context.Context, amount int
 	for _, c := range configs {
 		byCode[strings.ToUpper(strings.TrimSpace(c.Code))] = c
 	}
-	allowedEnv := s.cfg.AllowedDuitkuPaymentMethods()
 
 	items := make([]domain.AdminPaymentMethodItem, 0, len(paymentResp.PaymentFee))
 	for _, fee := range paymentResp.PaymentFee {
@@ -395,8 +384,6 @@ func (s *paymentService) ListAdminPaymentMethods(ctx context.Context, amount int
 		if len(configs) > 0 {
 			cfg, ok := byCode[code]
 			isActive = ok && cfg.IsEnabled
-		} else if len(allowedEnv) > 0 {
-			_, isActive = allowedEnv[code]
 		}
 		items = append(items, domain.AdminPaymentMethodItem{
 			PaymentMethod: fee.PaymentMethod,
@@ -551,10 +538,5 @@ func (s *paymentService) validatePaymentMethodAllowed(ctx context.Context, payme
 		}
 	}
 
-	if allowed := s.cfg.AllowedDuitkuPaymentMethods(); len(allowed) > 0 {
-		if _, ok := allowed[code]; !ok {
-			return utils.NewAppError(http.StatusBadRequest, fmt.Sprintf("payment method %s is not enabled", paymentMethod), domain.ErrInvalidInput)
-		}
-	}
 	return nil
 }

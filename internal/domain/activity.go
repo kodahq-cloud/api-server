@@ -5,7 +5,7 @@ import "time"
 // Activity retention windows. History older than the window is never returned and is purged by a background job.
 const (
 	ActivityRetentionPro  = 60 * 24 * time.Hour
-	ActivityRetentionFree = 7 * 24 * time.Hour
+	ActivityRetentionFree = 60 * 24 * time.Hour
 )
 
 // Limits applied when accepting client-supplied activity entries.
@@ -17,12 +17,9 @@ const (
 	MaxActivityPageLimit     = 500
 )
 
-// ActivityRetention returns how long activity history is kept for a workspace type.
-func ActivityRetention(t WorkspaceType) time.Duration {
-	if t == WorkspaceTypePro {
-		return ActivityRetentionPro
-	}
-	return ActivityRetentionFree
+// ActivityRetention returns how long activity history is kept (60 days for all workspaces).
+func ActivityRetention(_ WorkspaceType) time.Duration {
+	return ActivityRetentionPro
 }
 
 type ActivityEntityType string

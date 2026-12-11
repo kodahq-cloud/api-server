@@ -79,7 +79,7 @@ func TestWorkspaceService_SeatLimitAndExpiry(t *testing.T) {
 	}
 }
 
-func TestAuthService_RegistrationWorkspaceFreeSeatsConfig(t *testing.T) {
+func TestAuthService_RegistrationDefaultWorkspace(t *testing.T) {
 	ctx := context.Background()
 	userRepo := newMockUserRepository()
 	wsRepo := newMockWorkspaceRepository()
@@ -87,8 +87,7 @@ func TestAuthService_RegistrationWorkspaceFreeSeatsConfig(t *testing.T) {
 	emailSender := &mockEmailSender{sentOTPs: make(map[string]string)}
 
 	cfg := &config.Config{
-		TokenSymmetricKey:  "12345678901234567890123456789012",
-		FreeWorkspaceSeats: 4,
+		TokenSymmetricKey: "12345678901234567890123456789012",
 	}
 	pasetoMaker, _ := security.NewPasetoMaker(cfg)
 
@@ -113,8 +112,8 @@ func TestAuthService_RegistrationWorkspaceFreeSeatsConfig(t *testing.T) {
 	if ws.Type != domain.WorkspaceTypeFree {
 		t.Errorf("expected workspace type free, got %s", ws.Type)
 	}
-	if ws.Seats != 4 {
-		t.Errorf("expected seats to be 4 from config, got %d", ws.Seats)
+	if !ws.IsDefault {
+		t.Errorf("expected default workspace to have is_default=true")
 	}
 	if ws.SubscriptionEndAt != nil {
 		t.Errorf("expected subscription_end_at to be nil for free workspace, got %v", ws.SubscriptionEndAt)

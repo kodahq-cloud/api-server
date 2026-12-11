@@ -204,57 +204,6 @@ func TestPaymentService_RequestTransactionAndStatus(t *testing.T) {
 	}
 }
 
-func TestGetPaymentMethods_FilteredAndRequestValidation(t *testing.T) {
-	testClient := &http.Client{
-		Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
-			rec := httptest.NewRecorder()
-			rec.Header().Set("Content-Type", "application/json")
-			rec.WriteHeader(http.StatusOK)
-			_, _ = rec.Write([]byte(`{
-				"responseCode": "00",
-				"responseMessage": "SUCCESS",
-				"paymentFee": [
-					{"paymentMethod": "VC", "paymentName": "Credit Card", "totalFee": "2000"},
-					{"paymentMethod": "BC", "paymentName": "BCA Virtual Account", "totalFee": "4000"},
-					{"paymentMethod": "NQ", "paymentName": "Nobu QRIS", "totalFee": "0"},
-					{"paymentMethod": "SP", "paymentName": "ShopeePay QRIS", "totalFee": "0"}
-				]
-			}`))
-			return rec.Result(), nil
-		}),
-	}
-
-	cfg := &config.Config{
-		DuitkuMerchantCode:          "TESTMERCHANT",
-		DuitkuAPIKey:                "TESTAPIKEY",
-		DuitkuSandbox:               true,
-		DuitkuEnabledPaymentMethods: "nq, sp",
-	}
-
-	svc := service.NewPaymentServiceWithClient(cfg, testClient)
-	resp, err := svc.GetPaymentMethods(context.Background(), 30000)
-	if err != nil {
-		t.Fatalf("expected no error, got %v", err)
-	}
-	if len(resp.PaymentFee) != 2 {
-		t.Fatalf("expected 2 filtered payment methods, got %d", len(resp.PaymentFee))
-	}
-	if resp.PaymentFee[0].PaymentMethod != "NQ" || resp.PaymentFee[1].PaymentMethod != "SP" {
-		t.Errorf("unexpected filtered payment methods: %+v", resp.PaymentFee)
-	}
-
-	_, err = svc.RequestTransaction(context.Background(), domain.DuitkuInquiryRequest{
-		PaymentAmount:   30000,
-		PaymentMethod:   "BC",
-		MerchantOrderID: "INV-DISABLED",
-		ProductDetails:  "Subscription",
-		Email:           "test@example.com",
-	})
-	if err == nil {
-		t.Fatalf("expected error for disabled payment method BC, got nil")
-	}
-}
-
 type mockPaymentMethodConfigRepo struct {
 	configs []domain.PaymentMethodConfig
 }

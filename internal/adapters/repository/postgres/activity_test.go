@@ -111,15 +111,14 @@ func TestActivityRepository_Purge(t *testing.T) {
 	ctx := context.Background()
 
 	pro := domain.ActivityRetentionPro.Seconds()
-	free := domain.ActivityRetentionFree.Seconds()
 
 	// Runs in batches until a batch is not full: 2 + 2 + 1 rows with a batch size of 2.
 	mock.ExpectExec(`DELETE FROM project_activities WHERE id IN`).
-		WithArgs(nil, sqlmock.AnyArg(), pro, free, 2).WillReturnResult(sqlmock.NewResult(0, 2))
+		WithArgs(nil, sqlmock.AnyArg(), pro, 2).WillReturnResult(sqlmock.NewResult(0, 2))
 	mock.ExpectExec(`DELETE FROM project_activities WHERE id IN`).
-		WithArgs(nil, sqlmock.AnyArg(), pro, free, 2).WillReturnResult(sqlmock.NewResult(0, 2))
+		WithArgs(nil, sqlmock.AnyArg(), pro, 2).WillReturnResult(sqlmock.NewResult(0, 2))
 	mock.ExpectExec(`DELETE FROM project_activities WHERE id IN`).
-		WithArgs(nil, sqlmock.AnyArg(), pro, free, 2).WillReturnResult(sqlmock.NewResult(0, 1))
+		WithArgs(nil, sqlmock.AnyArg(), pro, 2).WillReturnResult(sqlmock.NewResult(0, 1))
 
 	n, err := repo.PurgeExpiredProjectActivities(ctx, "", 2)
 	if err != nil || n != 5 {
@@ -128,7 +127,7 @@ func TestActivityRepository_Purge(t *testing.T) {
 
 	// A single workspace is targeted by ID.
 	mock.ExpectExec(`DELETE FROM project_activities WHERE id IN`).
-		WithArgs("ws-1", sqlmock.AnyArg(), pro, free, 1000).WillReturnResult(sqlmock.NewResult(0, 0))
+		WithArgs("ws-1", sqlmock.AnyArg(), pro, 1000).WillReturnResult(sqlmock.NewResult(0, 0))
 	if n, err := repo.PurgeExpiredProjectActivities(ctx, "ws-1", 0); err != nil || n != 0 {
 		t.Fatalf("expected 0 purged rows, got %d err=%v", n, err)
 	}

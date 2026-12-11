@@ -89,10 +89,9 @@ func (r *activityRepository) PurgeExpiredProjectActivities(ctx context.Context, 
 		DELETE FROM project_activities WHERE id IN (
 			SELECT pa.id
 			FROM project_activities pa
-			JOIN workspaces w ON w.id = pa.workspace_id
 			WHERE ($1::uuid IS NULL OR pa.workspace_id = $1::uuid)
-			  AND pa.occurred_at < $2::timestamptz - (CASE WHEN w.type = 'pro' THEN $3::double precision ELSE $4::double precision END) * interval '1 second'
-			LIMIT $5
+			  AND pa.occurred_at < $2::timestamptz - ($3::double precision * interval '1 second')
+			LIMIT $4
 		)`
 
 	now := time.Now().UTC()
@@ -100,7 +99,7 @@ func (r *activityRepository) PurgeExpiredProjectActivities(ctx context.Context, 
 	for {
 		res, err := r.db.ExecContext(ctx, query,
 			nullIfEmpty(workspaceID), now,
-			domain.ActivityRetentionPro.Seconds(), domain.ActivityRetentionFree.Seconds(), batchSize)
+			domain.ActivityRetentionPro.Seconds(), batchSize)
 		if err != nil {
 			return total, fmt.Errorf("failed to purge expired project activities: %w", err)
 		}
