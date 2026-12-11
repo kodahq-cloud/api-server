@@ -2,6 +2,7 @@ package ports
 
 import (
 	"context"
+	"strings"
 
 	"github.com/kodahq-cloud/api-server/internal/domain"
 )
@@ -24,6 +25,22 @@ type PublishReleaseRequest struct {
 	Downloads []PublishReleaseDownloadInput `json:"downloads"`
 }
 
+type ReleaseReviewRequest struct {
+	Note     string `json:"note"`
+	Message  string `json:"message"`
+	Reason   string `json:"reason"`
+	IsLatest *bool  `json:"is_latest,omitempty"`
+}
+
+func (r ReleaseReviewRequest) EffectiveNote() string {
+	for _, s := range []string{r.Note, r.Message, r.Reason} {
+		if trimmed := strings.TrimSpace(s); trimmed != "" {
+			return trimmed
+		}
+	}
+	return ""
+}
+
 type ReleaseRepository interface {
 	GetLatestRelease(ctx context.Context) (*domain.AppRelease, error)
 	GetReleaseByVersion(ctx context.Context, version string) (*domain.AppRelease, error)
@@ -31,6 +48,12 @@ type ReleaseRepository interface {
 	GetDownloadsByReleaseID(ctx context.Context, releaseID string) ([]domain.AppReleaseDownload, error)
 	IncrementDownloadCount(ctx context.Context, downloadID string) error
 	PublishRelease(ctx context.Context, rel *domain.AppRelease, downloads []domain.AppReleaseDownload) (*domain.AppRelease, error)
+
+	// Admin release management
+	ListReleasesByStatus(ctx context.Context, status string) ([]*domain.AppRelease, error)
+	GetReleaseByIDOrVersion(ctx context.Context, idOrVersion string) (*domain.AppRelease, error)
+	UpdateReleaseStatus(ctx context.Context, idOrVersion, newStatus, actorID, actorName, note string, setLatest bool) (*domain.AppRelease, error)
+	GetHistoriesByReleaseID(ctx context.Context, releaseID string) ([]domain.AppReleaseHistory, error)
 }
 
 type ReleaseService interface {
@@ -39,4 +62,10 @@ type ReleaseService interface {
 	ListReleases(ctx context.Context, platform *domain.ReleasePlatform) ([]*domain.ReleaseDetailResponse, error)
 	TrackDownload(ctx context.Context, downloadID string) error
 	PublishRelease(ctx context.Context, req PublishReleaseRequest) (*domain.ReleaseDetailResponse, error)
+
+	// Admin release management
+	AdminListReleases(ctx context.Context, status string) ([]*domain.ReleaseDetailResponse, error)
+	AdminGetReleaseDetail(ctx context.Context, idOrVersion string) (*domain.ReleaseDetailResponse, error)
+	AdminApproveRelease(ctx context.Context, idOrVersion, actorID, actorName string, req ReleaseReviewRequest) (*domain.ReleaseDetailResponse, error)
+	AdminRejectRelease(ctx context.Context, idOrVersion, actorID, actorName string, req ReleaseReviewRequest) (*domain.ReleaseDetailResponse, error)
 }

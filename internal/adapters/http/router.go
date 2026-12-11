@@ -121,6 +121,13 @@ func NewRouter(
 				r.Get("/payments", paymentHandler.ListAdminPayments)
 				r.Put("/payments/active", paymentHandler.SetActivePayments)
 			}
+
+			if releaseHandler != nil {
+				r.Get("/releases", releaseHandler.AdminListReleases)
+				r.Get("/releases/{id}", releaseHandler.AdminGetReleaseDetail)
+				r.Post("/releases/{id}/approve", releaseHandler.AdminApproveRelease)
+				r.Post("/releases/{id}/reject", releaseHandler.AdminRejectRelease)
+			}
 		})
 	})
 

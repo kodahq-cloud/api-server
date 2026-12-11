@@ -30,6 +30,14 @@ const (
 	PackageTypeTarGz    ReleasePackageType = "tar.gz"
 )
 
+type ReleaseStatus string
+
+const (
+	ReleaseStatusPending  string = "pending"
+	ReleaseStatusApproved string = "approved"
+	ReleaseStatusRejected string = "rejected"
+)
+
 // AppRelease represents an application version release
 type AppRelease struct {
 	ID          string               `db:"id" json:"id"`
@@ -42,6 +50,21 @@ type AppRelease struct {
 	CreatedAt   time.Time            `db:"created_at" json:"created_at"`
 	UpdatedAt   time.Time            `db:"updated_at" json:"updated_at"`
 	Downloads   []AppReleaseDownload `db:"-" json:"downloads,omitempty"`
+	Histories   []AppReleaseHistory  `db:"-" json:"histories,omitempty"`
+}
+
+// AppReleaseHistory records status transitions and review actions on a release
+type AppReleaseHistory struct {
+	ID         string    `db:"id" json:"id"`
+	ReleaseID  string    `db:"release_id" json:"release_id"`
+	FromStatus string    `db:"from_status" json:"from_status"`
+	ToStatus   string    `db:"to_status" json:"to_status"`
+	Action     string    `db:"action" json:"action"`
+	ActorID    *string   `db:"actor_id" json:"actor_id,omitempty"`
+	ActorName  string    `db:"actor_name" json:"actor_name"`
+	ActorEmail string    `db:"actor_email" json:"actor_email,omitempty"`
+	Note       string    `db:"note" json:"note"`
+	CreatedAt  time.Time `db:"created_at" json:"created_at"`
 }
 
 // AppReleaseDownload represents a downloadable asset for a specific platform & architecture
@@ -61,11 +84,13 @@ type AppReleaseDownload struct {
 
 // ReleaseDetailResponse groups downloads by platform for easy frontend consumption
 type ReleaseDetailResponse struct {
-	ID         string                            `json:"id"`
-	Version    string                            `json:"version"`
-	Title      string                            `json:"title"`
-	Changelog  string                            `json:"changelog"`
-	IsLatest   bool                              `json:"is_latest"`
-	ReleasedAt time.Time                         `json:"released_at"`
+	ID         string                                   `json:"id"`
+	Version    string                                   `json:"version"`
+	Title      string                                   `json:"title"`
+	Changelog  string                                   `json:"changelog"`
+	IsLatest   bool                                     `json:"is_latest"`
+	Status     string                                   `json:"status"`
+	ReleasedAt time.Time                                `json:"released_at"`
 	Platforms  map[ReleasePlatform][]AppReleaseDownload `json:"platforms"`
+	Histories  []AppReleaseHistory                      `json:"histories,omitempty"`
 }

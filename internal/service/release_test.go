@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/kodahq-cloud/api-server/internal/domain"
+	"github.com/kodahq-cloud/api-server/internal/ports"
 	"github.com/kodahq-cloud/api-server/internal/service"
 )
 
@@ -41,6 +42,36 @@ func (m *mockReleaseRepo) PublishRelease(ctx context.Context, rel *domain.AppRel
 	rel.ID = "rel-published"
 	rel.Downloads = downloads
 	return rel, nil
+}
+
+func (m *mockReleaseRepo) ListReleasesByStatus(ctx context.Context, status string) ([]*domain.AppRelease, error) {
+	return m.releases, nil
+}
+
+func (m *mockReleaseRepo) GetReleaseByIDOrVersion(ctx context.Context, idOrVersion string) (*domain.AppRelease, error) {
+	return m.releaseByVer, nil
+}
+
+func (m *mockReleaseRepo) UpdateReleaseStatus(ctx context.Context, idOrVersion, newStatus, actorID, actorName, note string, setLatest bool) (*domain.AppRelease, error) {
+	rel := *m.latestRelease
+	rel.Status = newStatus
+	rel.IsLatest = setLatest && newStatus == domain.ReleaseStatusApproved
+	rel.Histories = []domain.AppReleaseHistory{
+		{
+			ID:         "hist-1",
+			ReleaseID:  rel.ID,
+			FromStatus: domain.ReleaseStatusPending,
+			ToStatus:   newStatus,
+			Action:     newStatus,
+			ActorName:  actorName,
+			Note:       note,
+		},
+	}
+	return &rel, nil
+}
+
+func (m *mockReleaseRepo) GetHistoriesByReleaseID(ctx context.Context, releaseID string) ([]domain.AppReleaseHistory, error) {
+	return nil, nil
 }
 
 func TestReleaseService_GetLatestRelease(t *testing.T) {
@@ -79,5 +110,75 @@ func TestReleaseService_GetLatestRelease(t *testing.T) {
 
 	if len(resp.Platforms[domain.PlatformWindows]) != 1 {
 		t.Errorf("expected 1 windows download, got %d", len(resp.Platforms[domain.PlatformWindows]))
+	}
+}
+
+func TestReleaseService_ApprovalWorkflow(t *testing.T) {
+	mockRel := &domain.AppRelease{
+		ID:      "rel-1",
+		Version: "0.2.0",
+		Title:   "Koda API v0.2.0",
+		Status:  domain.ReleaseStatusPending,
+		Downloads: []domain.AppReleaseDownload{
+			{
+				ID:          "dl-1",
+				Platform:    domain.PlatformLinux,
+				Arch:        domain.ArchX64,
+				PackageType: domain.PackageTypeAppImage,
+				FileName:    "Koda-API-0.2.0.AppImage",
+				DownloadURL: "https://example.com/appimage",
+			},
+		},
+	}
+
+	repo := &mockReleaseRepo{latestRelease: mockRel}
+	svc := service.NewReleaseService(repo, nil)
+
+	// 1. PublishRelease starts as pending and not latest
+	pubResp, err := svc.PublishRelease(context.Background(), ports.PublishReleaseRequest{
+		Version: "v0.2.0",
+		Downloads: []ports.PublishReleaseDownloadInput{
+			{
+				Platform:    domain.PlatformLinux,
+				Arch:        domain.ArchX64,
+				PackageType: "appimage",
+				FileName:    "Koda-API-0.2.0.AppImage",
+				DownloadURL: "https://example.com/appimage",
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("PublishRelease failed: %v", err)
+	}
+	if pubResp.Status != domain.ReleaseStatusPending {
+		t.Errorf("expected status pending, got %q", pubResp.Status)
+	}
+	if pubResp.IsLatest {
+		t.Errorf("expected newly published pending release not to be latest")
+	}
+
+	// 2. AdminApproveRelease marks approved and latest, with history
+	appResp, err := svc.AdminApproveRelease(context.Background(), "0.2.0", "admin-1", "admin", ports.ReleaseReviewRequest{
+		Note: "Tested on Linux & Windows",
+	})
+	if err != nil {
+		t.Fatalf("AdminApproveRelease failed: %v", err)
+	}
+	if appResp.Status != domain.ReleaseStatusApproved || !appResp.IsLatest {
+		t.Errorf("expected approved & is_latest=true, got status=%q is_latest=%v", appResp.Status, appResp.IsLatest)
+	}
+	if len(appResp.Histories) != 1 || appResp.Histories[0].Note != "Tested on Linux & Windows" {
+		t.Errorf("expected approval history with note, got %+v", appResp.Histories)
+	}
+
+	// 3. AdminRejectRelease marks rejected and clears is_latest
+	rejResp, err := svc.AdminRejectRelease(context.Background(), "0.2.0", "admin-1", "admin", ports.ReleaseReviewRequest{
+		Note: "Crash on startup",
+	})
+	if err != nil {
+		t.Fatalf("AdminRejectRelease failed: %v", err)
+	}
+	if rejResp.Status != domain.ReleaseStatusRejected || rejResp.IsLatest {
+		t.Errorf("expected rejected & is_latest=false, got status=%q is_latest=%v", rejResp.Status, rejResp.IsLatest)
 	}
 }

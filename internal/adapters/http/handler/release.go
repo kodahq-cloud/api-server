@@ -122,3 +122,94 @@ func (h *ReleaseHandler) PublishRelease(w http.ResponseWriter, r *http.Request) 
 
 	ResponseOK(w, r, "Release published successfully", res)
 }
+
+// AdminListReleases handles GET /admin/releases?status=pending|approved|rejected
+func (h *ReleaseHandler) AdminListReleases(w http.ResponseWriter, r *http.Request) {
+	status := r.URL.Query().Get("status")
+	releases, err := h.releaseService.AdminListReleases(r.Context(), status)
+	if err != nil {
+		ResponseError(w, r, err)
+		return
+	}
+
+	ResponseOK(w, r, "Admin releases retrieved successfully", releases)
+}
+
+// AdminGetReleaseDetail handles GET /admin/releases/{id}
+func (h *ReleaseHandler) AdminGetReleaseDetail(w http.ResponseWriter, r *http.Request) {
+	idOrVersion := chi.URLParam(r, "id")
+	if strings.TrimSpace(idOrVersion) == "" {
+		http.Error(w, "Release ID or version is required", http.StatusBadRequest)
+		return
+	}
+
+	release, err := h.releaseService.AdminGetReleaseDetail(r.Context(), idOrVersion)
+	if err != nil {
+		ResponseError(w, r, err)
+		return
+	}
+
+	ResponseOK(w, r, "Admin release detail retrieved successfully", release)
+}
+
+// AdminApproveRelease handles POST /admin/releases/{id}/approve
+func (h *ReleaseHandler) AdminApproveRelease(w http.ResponseWriter, r *http.Request) {
+	idOrVersion := chi.URLParam(r, "id")
+	if strings.TrimSpace(idOrVersion) == "" {
+		http.Error(w, "Release ID or version is required", http.StatusBadRequest)
+		return
+	}
+
+	var req ports.ReleaseReviewRequest
+	if r.Body != nil && r.ContentLength > 0 {
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "Invalid JSON request body", http.StatusBadRequest)
+			return
+		}
+	}
+
+	var actorID, actorName string
+	if payload, ok := domain.GetAuthPayload(r.Context()); ok && payload != nil {
+		actorID = payload.UserID
+		actorName = payload.Role
+	}
+
+	res, err := h.releaseService.AdminApproveRelease(r.Context(), idOrVersion, actorID, actorName, req)
+	if err != nil {
+		ResponseError(w, r, err)
+		return
+	}
+
+	ResponseOK(w, r, "Release approved successfully", res)
+}
+
+// AdminRejectRelease handles POST /admin/releases/{id}/reject
+func (h *ReleaseHandler) AdminRejectRelease(w http.ResponseWriter, r *http.Request) {
+	idOrVersion := chi.URLParam(r, "id")
+	if strings.TrimSpace(idOrVersion) == "" {
+		http.Error(w, "Release ID or version is required", http.StatusBadRequest)
+		return
+	}
+
+	var req ports.ReleaseReviewRequest
+	if r.Body != nil && r.ContentLength > 0 {
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, "Invalid JSON request body", http.StatusBadRequest)
+			return
+		}
+	}
+
+	var actorID, actorName string
+	if payload, ok := domain.GetAuthPayload(r.Context()); ok && payload != nil {
+		actorID = payload.UserID
+		actorName = payload.Role
+	}
+
+	res, err := h.releaseService.AdminRejectRelease(r.Context(), idOrVersion, actorID, actorName, req)
+	if err != nil {
+		ResponseError(w, r, err)
+		return
+	}
+
+	ResponseOK(w, r, "Release rejected successfully", res)
+}

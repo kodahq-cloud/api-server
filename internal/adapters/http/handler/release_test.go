@@ -40,6 +40,22 @@ func (m *mockReleaseService) PublishRelease(ctx context.Context, req ports.Publi
 	return m.latestRelease, nil
 }
 
+func (m *mockReleaseService) AdminListReleases(ctx context.Context, status string) ([]*domain.ReleaseDetailResponse, error) {
+	return m.releases, nil
+}
+
+func (m *mockReleaseService) AdminGetReleaseDetail(ctx context.Context, idOrVersion string) (*domain.ReleaseDetailResponse, error) {
+	return m.latestRelease, nil
+}
+
+func (m *mockReleaseService) AdminApproveRelease(ctx context.Context, idOrVersion, actorID, actorName string, req ports.ReleaseReviewRequest) (*domain.ReleaseDetailResponse, error) {
+	return m.latestRelease, nil
+}
+
+func (m *mockReleaseService) AdminRejectRelease(ctx context.Context, idOrVersion, actorID, actorName string, req ports.ReleaseReviewRequest) (*domain.ReleaseDetailResponse, error) {
+	return m.latestRelease, nil
+}
+
 func TestReleaseHandler_GetLatestRelease(t *testing.T) {
 	mockResp := &domain.ReleaseDetailResponse{
 		ID:         "rel-1",

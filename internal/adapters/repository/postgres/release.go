@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/kodahq-cloud/api-server/internal/domain"
@@ -31,7 +32,7 @@ func (r *releaseRepository) GetLatestRelease(ctx context.Context) (*domain.AppRe
 	query, args, err := r.builder.
 		Select("id", "version", "title", "changelog", "is_latest", "status", "released_at", "created_at", "updated_at").
 		From("app_releases").
-		Where(sq.Eq{"is_latest": true, "status": "published"}).
+		Where(sq.Eq{"is_latest": true, "status": domain.ReleaseStatusApproved}).
 		OrderBy("released_at DESC").
 		Limit(1).
 		ToSql()
@@ -47,12 +48,12 @@ func (r *releaseRepository) GetLatestRelease(ctx context.Context) (*domain.AppRe
 			fallbackQuery, fArgs, _ := r.builder.
 				Select("id", "version", "title", "changelog", "is_latest", "status", "released_at", "created_at", "updated_at").
 				From("app_releases").
-				Where(sq.Eq{"status": "published"}).
+				Where(sq.Eq{"status": domain.ReleaseStatusApproved}).
 				OrderBy("released_at DESC").
 				Limit(1).
 				ToSql()
 			if err2 := r.db.GetContext(ctx, &rel, fallbackQuery, fArgs...); err2 != nil {
-				return nil, fmt.Errorf("no published releases found: %w", err2)
+				return nil, fmt.Errorf("no approved releases found: %w", err2)
 			}
 		} else {
 			return nil, fmt.Errorf("failed to get latest release: %w", err)
@@ -72,7 +73,7 @@ func (r *releaseRepository) GetReleaseByVersion(ctx context.Context, version str
 	query, args, err := r.builder.
 		Select("id", "version", "title", "changelog", "is_latest", "status", "released_at", "created_at", "updated_at").
 		From("app_releases").
-		Where(sq.Eq{"version": version}).
+		Where(sq.Eq{"version": version, "status": domain.ReleaseStatusApproved}).
 		ToSql()
 
 	if err != nil {
@@ -97,7 +98,7 @@ func (r *releaseRepository) ListReleases(ctx context.Context, platform *domain.R
 	queryBuilder := r.builder.
 		Select("id", "version", "title", "changelog", "is_latest", "status", "released_at", "created_at", "updated_at").
 		From("app_releases").
-		Where(sq.Eq{"status": "published"}).
+		Where(sq.Eq{"status": domain.ReleaseStatusApproved}).
 		OrderBy("released_at DESC")
 
 	query, args, err := queryBuilder.ToSql()
@@ -180,10 +181,13 @@ func (r *releaseRepository) PublishRelease(ctx context.Context, rel *domain.AppR
 		_ = tx.Rollback()
 	}()
 
-	if rel.IsLatest {
-		if _, err := tx.ExecContext(ctx, `UPDATE app_releases SET is_latest = FALSE, updated_at = CURRENT_TIMESTAMP WHERE is_latest = TRUE`); err != nil {
-			return nil, fmt.Errorf("failed to clear previous latest release: %w", err)
-		}
+	var prevStatus string
+	err = tx.GetContext(ctx, &prevStatus, `SELECT status FROM app_releases WHERE version = $1`, rel.Version)
+	action := "published"
+	if err == nil {
+		action = "resubmitted"
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("failed to check existing release: %w", err)
 	}
 
 	releaseID := rel.ID
@@ -202,22 +206,22 @@ func (r *releaseRepository) PublishRelease(ctx context.Context, rel *domain.AppR
 	}
 	status := rel.Status
 	if status == "" {
-		status = "published"
+		status = domain.ReleaseStatusPending
 	}
 
 	var saved domain.AppRelease
 	err = tx.QueryRowxContext(ctx, `
 		INSERT INTO app_releases (id, version, title, changelog, is_latest, status, released_at, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)
+		VALUES ($1, $2, $3, $4, FALSE, $5, $6, $7, $7)
 		ON CONFLICT (version) DO UPDATE SET
 			title = EXCLUDED.title,
 			changelog = EXCLUDED.changelog,
-			is_latest = EXCLUDED.is_latest,
+			is_latest = FALSE,
 			status = EXCLUDED.status,
 			released_at = EXCLUDED.released_at,
 			updated_at = CURRENT_TIMESTAMP
 		RETURNING id, version, title, changelog, is_latest, status, released_at, created_at, updated_at
-	`, releaseID, rel.Version, rel.Title, rel.Changelog, rel.IsLatest, status, releasedAt, now).StructScan(&saved)
+	`, releaseID, rel.Version, rel.Title, rel.Changelog, status, releasedAt, now).StructScan(&saved)
 	if err != nil {
 		return nil, fmt.Errorf("failed to upsert app_releases: %w", err)
 	}
@@ -248,10 +252,220 @@ func (r *releaseRepository) PublishRelease(ctx context.Context, rel *domain.AppR
 		savedDownloads = append(savedDownloads, savedDL)
 	}
 
+	histID, err := uuid.NewV7()
+	if err != nil {
+		histID = uuid.New()
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO app_release_histories (id, release_id, from_status, to_status, action, actor_id, actor_name, note, created_at)
+		VALUES ($1, $2, $3, $4, $5, NULL, 'CI/CD', '', $6)
+	`, histID.String(), saved.ID, prevStatus, saved.Status, action, now); err != nil {
+		return nil, fmt.Errorf("failed to insert app_release_histories: %w", err)
+	}
+
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("failed to commit publish release transaction: %w", err)
 	}
 
 	saved.Downloads = savedDownloads
 	return &saved, nil
+}
+
+func (r *releaseRepository) ListReleasesByStatus(ctx context.Context, status string) ([]*domain.AppRelease, error) {
+	queryBuilder := r.builder.
+		Select("id", "version", "title", "changelog", "is_latest", "status", "released_at", "created_at", "updated_at").
+		From("app_releases").
+		OrderBy("released_at DESC")
+
+	if status != "" {
+		queryBuilder = queryBuilder.Where(sq.Eq{"status": status})
+	}
+
+	query, args, err := queryBuilder.ToSql()
+	if err != nil {
+		return nil, fmt.Errorf("failed to build admin list releases query: %w", err)
+	}
+
+	var releases []*domain.AppRelease
+	if err := r.db.SelectContext(ctx, &releases, query, args...); err != nil {
+		return nil, fmt.Errorf("failed to select releases: %w", err)
+	}
+
+	for _, rel := range releases {
+		downloads, err := r.GetDownloadsByReleaseID(ctx, rel.ID)
+		if err != nil {
+			return nil, err
+		}
+		rel.Downloads = downloads
+	}
+
+	return releases, nil
+}
+
+func (r *releaseRepository) GetReleaseByIDOrVersion(ctx context.Context, idOrVersion string) (*domain.AppRelease, error) {
+	trimmed := strings.TrimSpace(idOrVersion)
+	normVersion := strings.TrimPrefix(trimmed, "v")
+
+	var rel domain.AppRelease
+	var err error
+	if _, parseErr := uuid.Parse(trimmed); parseErr == nil {
+		err = r.db.GetContext(ctx, &rel, `
+			SELECT id, version, title, changelog, is_latest, status, released_at, created_at, updated_at
+			FROM app_releases
+			WHERE id = $1 OR version = $2
+			LIMIT 1
+		`, trimmed, normVersion)
+	} else {
+		err = r.db.GetContext(ctx, &rel, `
+			SELECT id, version, title, changelog, is_latest, status, released_at, created_at, updated_at
+			FROM app_releases
+			WHERE version = $1 OR version = $2
+			LIMIT 1
+		`, trimmed, normVersion)
+	}
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, domain.ErrNotFound
+		}
+		return nil, fmt.Errorf("failed to get release: %w", err)
+	}
+
+	downloads, err := r.GetDownloadsByReleaseID(ctx, rel.ID)
+	if err != nil {
+		return nil, err
+	}
+	rel.Downloads = downloads
+
+	histories, err := r.GetHistoriesByReleaseID(ctx, rel.ID)
+	if err != nil {
+		return nil, err
+	}
+	rel.Histories = histories
+
+	return &rel, nil
+}
+
+func (r *releaseRepository) GetHistoriesByReleaseID(ctx context.Context, releaseID string) ([]domain.AppReleaseHistory, error) {
+	query := `
+		SELECT
+			h.id,
+			h.release_id,
+			h.from_status,
+			h.to_status,
+			h.action,
+			h.actor_id,
+			COALESCE(NULLIF(a.name, ''), h.actor_name, '') AS actor_name,
+			COALESCE(a.email, '') AS actor_email,
+			h.note,
+			h.created_at
+		FROM app_release_histories h
+		LEFT JOIN admins a ON a.id = h.actor_id
+		WHERE h.release_id = $1
+		ORDER BY h.created_at DESC
+	`
+
+	var histories []domain.AppReleaseHistory
+	if err := r.db.SelectContext(ctx, &histories, query, releaseID); err != nil {
+		return nil, fmt.Errorf("failed to select release histories: %w", err)
+	}
+	return histories, nil
+}
+
+func (r *releaseRepository) UpdateReleaseStatus(ctx context.Context, idOrVersion, newStatus, actorID, actorName, note string, setLatest bool) (*domain.AppRelease, error) {
+	tx, err := r.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to begin update release status transaction: %w", err)
+	}
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	trimmed := strings.TrimSpace(idOrVersion)
+	normVersion := strings.TrimPrefix(trimmed, "v")
+
+	var current domain.AppRelease
+	if _, parseErr := uuid.Parse(trimmed); parseErr == nil {
+		err = tx.GetContext(ctx, &current, `
+			SELECT id, version, title, changelog, is_latest, status, released_at, created_at, updated_at
+			FROM app_releases
+			WHERE id = $1 OR version = $2
+			FOR UPDATE
+		`, trimmed, normVersion)
+	} else {
+		err = tx.GetContext(ctx, &current, `
+			SELECT id, version, title, changelog, is_latest, status, released_at, created_at, updated_at
+			FROM app_releases
+			WHERE version = $1 OR version = $2
+			FOR UPDATE
+		`, trimmed, normVersion)
+	}
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, domain.ErrNotFound
+		}
+		return nil, fmt.Errorf("failed to lock release for status update: %w", err)
+	}
+
+	nextLatest := current.IsLatest
+	if newStatus == domain.ReleaseStatusApproved {
+		if setLatest {
+			if _, err := tx.ExecContext(ctx, `UPDATE app_releases SET is_latest = FALSE, updated_at = CURRENT_TIMESTAMP WHERE is_latest = TRUE AND id != $1`, current.ID); err != nil {
+				return nil, fmt.Errorf("failed to clear previous latest release: %w", err)
+			}
+			nextLatest = true
+		}
+	} else if newStatus == domain.ReleaseStatusRejected || newStatus == domain.ReleaseStatusPending {
+		nextLatest = false
+	}
+
+	var updated domain.AppRelease
+	err = tx.QueryRowxContext(ctx, `
+		UPDATE app_releases
+		SET status = $1, is_latest = $2, updated_at = CURRENT_TIMESTAMP
+		WHERE id = $3
+		RETURNING id, version, title, changelog, is_latest, status, released_at, created_at, updated_at
+	`, newStatus, nextLatest, current.ID).StructScan(&updated)
+	if err != nil {
+		return nil, fmt.Errorf("failed to update release status: %w", err)
+	}
+
+	histID, err := uuid.NewV7()
+	if err != nil {
+		histID = uuid.New()
+	}
+	var actorIDPtr *string
+	resolvedActorName := strings.TrimSpace(actorName)
+	if strings.TrimSpace(actorID) != "" {
+		a := strings.TrimSpace(actorID)
+		actorIDPtr = &a
+		var adminName string
+		if nameErr := tx.GetContext(ctx, &adminName, `SELECT name FROM admins WHERE id = $1`, a); nameErr == nil && strings.TrimSpace(adminName) != "" {
+			resolvedActorName = strings.TrimSpace(adminName)
+		}
+	}
+	action := newStatus
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO app_release_histories (id, release_id, from_status, to_status, action, actor_id, actor_name, note, created_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, CURRENT_TIMESTAMP)
+	`, histID.String(), updated.ID, current.Status, newStatus, action, actorIDPtr, resolvedActorName, strings.TrimSpace(note)); err != nil {
+		return nil, fmt.Errorf("failed to insert release history: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("failed to commit release status update: %w", err)
+	}
+
+	downloads, err := r.GetDownloadsByReleaseID(ctx, updated.ID)
+	if err != nil {
+		return nil, err
+	}
+	updated.Downloads = downloads
+
+	histories, err := r.GetHistoriesByReleaseID(ctx, updated.ID)
+	if err != nil {
+		return nil, err
+	}
+	updated.Histories = histories
+
+	return &updated, nil
 }

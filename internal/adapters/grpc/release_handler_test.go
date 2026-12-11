@@ -37,6 +37,22 @@ func (m *mockReleaseServiceGRPC) PublishRelease(ctx context.Context, req ports.P
 	return m.latest, nil
 }
 
+func (m *mockReleaseServiceGRPC) AdminListReleases(ctx context.Context, status string) ([]*domain.ReleaseDetailResponse, error) {
+	return []*domain.ReleaseDetailResponse{m.latest}, nil
+}
+
+func (m *mockReleaseServiceGRPC) AdminGetReleaseDetail(ctx context.Context, idOrVersion string) (*domain.ReleaseDetailResponse, error) {
+	return m.latest, nil
+}
+
+func (m *mockReleaseServiceGRPC) AdminApproveRelease(ctx context.Context, idOrVersion, actorID, actorName string, req ports.ReleaseReviewRequest) (*domain.ReleaseDetailResponse, error) {
+	return m.latest, nil
+}
+
+func (m *mockReleaseServiceGRPC) AdminRejectRelease(ctx context.Context, idOrVersion, actorID, actorName string, req ports.ReleaseReviewRequest) (*domain.ReleaseDetailResponse, error) {
+	return m.latest, nil
+}
+
 func TestReleaseHandler_CheckUpdate(t *testing.T) {
 	svc := &mockReleaseServiceGRPC{
 		latest: &domain.ReleaseDetailResponse{

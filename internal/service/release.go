@@ -104,10 +104,12 @@ func (s *releaseService) PublishRelease(ctx context.Context, req ports.PublishRe
 		Version:    version,
 		Title:      title,
 		Changelog:  changelog,
-		IsLatest:   isLatest,
-		Status:     "published",
+		IsLatest:   false,
+		Status:     domain.ReleaseStatusPending,
 		ReleasedAt: time.Now().UTC(),
 	}
+
+	_ = isLatest // is_latest is only activated once an admin approves the release
 
 	saved, err := s.releaseRepo.PublishRelease(ctx, rel, downloads)
 	if err != nil {
@@ -115,6 +117,88 @@ func (s *releaseService) PublishRelease(ctx context.Context, req ports.PublishRe
 	}
 
 	return s.mapReleaseToResponse(ctx, saved), nil
+}
+
+func (s *releaseService) AdminListReleases(ctx context.Context, status string) ([]*domain.ReleaseDetailResponse, error) {
+	status = strings.TrimSpace(strings.ToLower(status))
+	if status != "" &&
+		status != domain.ReleaseStatusPending &&
+		status != domain.ReleaseStatusApproved &&
+		status != domain.ReleaseStatusRejected {
+		return nil, domain.ErrInvalidInput
+	}
+
+	releases, err := s.releaseRepo.ListReleasesByStatus(ctx, status)
+	if err != nil {
+		return nil, err
+	}
+
+	responses := make([]*domain.ReleaseDetailResponse, 0, len(releases))
+	for _, rel := range releases {
+		responses = append(responses, s.mapReleaseToResponse(ctx, rel))
+	}
+
+	return responses, nil
+}
+
+func (s *releaseService) AdminGetReleaseDetail(ctx context.Context, idOrVersion string) (*domain.ReleaseDetailResponse, error) {
+	if strings.TrimSpace(idOrVersion) == "" {
+		return nil, domain.ErrInvalidInput
+	}
+
+	rel, err := s.releaseRepo.GetReleaseByIDOrVersion(ctx, idOrVersion)
+	if err != nil {
+		return nil, err
+	}
+
+	return s.mapReleaseToResponse(ctx, rel), nil
+}
+
+func (s *releaseService) AdminApproveRelease(ctx context.Context, idOrVersion, actorID, actorName string, req ports.ReleaseReviewRequest) (*domain.ReleaseDetailResponse, error) {
+	if strings.TrimSpace(idOrVersion) == "" {
+		return nil, domain.ErrInvalidInput
+	}
+
+	setLatest := true
+	if req.IsLatest != nil {
+		setLatest = *req.IsLatest
+	}
+
+	updated, err := s.releaseRepo.UpdateReleaseStatus(
+		ctx,
+		idOrVersion,
+		domain.ReleaseStatusApproved,
+		actorID,
+		actorName,
+		req.EffectiveNote(),
+		setLatest,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	return s.mapReleaseToResponse(ctx, updated), nil
+}
+
+func (s *releaseService) AdminRejectRelease(ctx context.Context, idOrVersion, actorID, actorName string, req ports.ReleaseReviewRequest) (*domain.ReleaseDetailResponse, error) {
+	if strings.TrimSpace(idOrVersion) == "" {
+		return nil, domain.ErrInvalidInput
+	}
+
+	updated, err := s.releaseRepo.UpdateReleaseStatus(
+		ctx,
+		idOrVersion,
+		domain.ReleaseStatusRejected,
+		actorID,
+		actorName,
+		req.EffectiveNote(),
+		false,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	return s.mapReleaseToResponse(ctx, updated), nil
 }
 
 func (s *releaseService) mapReleaseToResponse(ctx context.Context, rel *domain.AppRelease) *domain.ReleaseDetailResponse {
@@ -140,7 +224,9 @@ func (s *releaseService) mapReleaseToResponse(ctx context.Context, rel *domain.A
 		Title:      rel.Title,
 		Changelog:  rel.Changelog,
 		IsLatest:   rel.IsLatest,
+		Status:     rel.Status,
 		ReleasedAt: rel.ReleasedAt,
 		Platforms:  platformMap,
+		Histories:  rel.Histories,
 	}
 }
