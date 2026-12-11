@@ -12,6 +12,7 @@ import (
 	"github.com/kodahq-cloud/api-server/internal/ports"
 
 	sq "github.com/Masterminds/squirrel"
+	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 )
 
@@ -193,10 +194,12 @@ func (r *adminRepository) GetDashboardSummary(ctx context.Context) (*domain.Dash
 	var summary domain.DashboardSummary
 	query := `
 		SELECT
-			COUNT(*) AS total_users,
-			COUNT(*) FILTER (WHERE plan = 'pro' AND (subscription_end_at IS NULL OR subscription_end_at > NOW())) AS pro_users,
-			COUNT(*) FILTER (WHERE plan != 'pro' OR (subscription_end_at IS NOT NULL AND subscription_end_at <= NOW())) AS free_users
-		FROM users
+			(SELECT COUNT(*) FROM users) AS total_users,
+			(SELECT COUNT(*) FROM users WHERE plan = 'pro' AND (subscription_end_at IS NULL OR subscription_end_at > NOW())) AS pro_users,
+			(SELECT COUNT(*) FROM users WHERE plan != 'pro' OR (subscription_end_at IS NOT NULL AND subscription_end_at <= NOW())) AS free_users,
+			(SELECT COUNT(DISTINCT session_id) FROM web_visitor_sessions WHERE last_seen_at >= NOW() - INTERVAL '5 minutes') AS online_visitors,
+			(SELECT COUNT(*) FROM web_visitor_sessions WHERE visit_date = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date) AS today_visitors,
+			(SELECT COALESCE(SUM(download_count), 0) FROM app_release_downloads) AS total_downloads
 	`
 	if err := r.db.GetContext(ctx, &summary, query); err != nil {
 		return nil, err
@@ -235,6 +238,50 @@ func (r *adminRepository) GetDailyInvoiceMetrics(ctx context.Context, invoiceTyp
 	`
 	var points []domain.DashboardDailyPoint
 	if err := r.db.SelectContext(ctx, &points, query, invoiceType, start, end); err != nil {
+		return nil, err
+	}
+	return points, nil
+}
+
+func (r *adminRepository) RecordVisit(ctx context.Context, sessionID, path, userAgent string) error {
+	query := `
+		INSERT INTO web_visitor_sessions (id, session_id, visit_date, last_path, user_agent, first_seen_at, last_seen_at)
+		VALUES ($1, $2, (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date, $3, $4, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+		ON CONFLICT (session_id, visit_date)
+		DO UPDATE SET
+			last_path = EXCLUDED.last_path,
+			user_agent = CASE WHEN EXCLUDED.user_agent != '' THEN EXCLUDED.user_agent ELSE web_visitor_sessions.user_agent END,
+			last_seen_at = CURRENT_TIMESTAMP
+	`
+	_, err := r.db.ExecContext(ctx, query, uuid.NewString(), sessionID, path, userAgent)
+	return err
+}
+
+func (r *adminRepository) GetDailyVisitors(ctx context.Context, start, end time.Time) ([]domain.DashboardDailyPoint, error) {
+	query := `
+		SELECT TO_CHAR(visit_date, 'YYYY-MM-DD') AS date, COUNT(*) AS count
+		FROM web_visitor_sessions
+		WHERE visit_date >= $1::date AND visit_date < $2::date
+		GROUP BY visit_date
+		ORDER BY visit_date ASC
+	`
+	var points []domain.DashboardDailyPoint
+	if err := r.db.SelectContext(ctx, &points, query, start, end); err != nil {
+		return nil, err
+	}
+	return points, nil
+}
+
+func (r *adminRepository) GetDailyDownloads(ctx context.Context, start, end time.Time) ([]domain.DashboardDailyPoint, error) {
+	query := `
+		SELECT TO_CHAR(DATE(created_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS date, COUNT(*) AS count
+		FROM app_release_download_events
+		WHERE created_at >= $1 AND created_at < $2
+		GROUP BY DATE(created_at AT TIME ZONE 'UTC')
+		ORDER BY DATE(created_at AT TIME ZONE 'UTC') ASC
+	`
+	var points []domain.DashboardDailyPoint
+	if err := r.db.SelectContext(ctx, &points, query, start, end); err != nil {
 		return nil, err
 	}
 	return points, nil

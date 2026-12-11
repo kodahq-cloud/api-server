@@ -238,9 +238,18 @@ func (r *releaseRepository) IncrementDownloadCount(ctx context.Context, download
 		return fmt.Errorf("failed to build increment download query: %w", err)
 	}
 
-	_, err = r.db.ExecContext(ctx, query, args...)
+	res, err := r.db.ExecContext(ctx, query, args...)
 	if err != nil {
 		return fmt.Errorf("failed to increment download count: %w", err)
+	}
+
+	if rows, err := res.RowsAffected(); err == nil && rows > 0 {
+		_, _ = r.db.ExecContext(
+			ctx,
+			`INSERT INTO app_release_download_events (id, download_id, created_at) VALUES ($1, $2, CURRENT_TIMESTAMP)`,
+			uuid.NewString(),
+			downloadID,
+		)
 	}
 
 	return nil

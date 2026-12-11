@@ -54,6 +54,11 @@ func NewRouter(
 		r.Post("/billing/duitku/calback", paymentHandler.HandleDuitkuCallback)
 	}
 
+	// Public Web Analytics Endpoint
+	if adminHandler != nil {
+		r.Post("/analytics/visit", adminHandler.RecordVisit)
+	}
+
 	// Public Release / Download Endpoints
 	if releaseHandler != nil {
 		r.Route("/releases", func(r chi.Router) {

@@ -237,6 +237,14 @@ func (s *adminService) GetDashboard(ctx context.Context, startDateStr, endDateSt
 	if err != nil {
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to load renewal metrics", err)
 	}
+	visitorsRaw, err := s.repo.GetDailyVisitors(ctx, startDate, endExclusive)
+	if err != nil {
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to load visitor metrics", err)
+	}
+	downloadsRaw, err := s.repo.GetDailyDownloads(ctx, startDate, endExclusive)
+	if err != nil {
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to load download metrics", err)
+	}
 
 	return &domain.AdminDashboardResponse{
 		StartDate:     startDate.Format("2006-01-02"),
@@ -245,7 +253,27 @@ func (s *adminService) GetDashboard(ctx context.Context, startDateStr, endDateSt
 		Registrations: fillDailySeries(startDate, endDate, regRaw),
 		Upgrades:      fillDailySeries(startDate, endDate, upgradesRaw),
 		Renewals:      fillDailySeries(startDate, endDate, renewalsRaw),
+		Visitors:      fillDailySeries(startDate, endDate, visitorsRaw),
+		Downloads:     fillDailySeries(startDate, endDate, downloadsRaw),
 	}, nil
+}
+
+func (s *adminService) RecordVisit(ctx context.Context, req domain.RecordVisitRequest, userAgent string) error {
+	sessionID := strings.TrimSpace(req.SessionID)
+	if sessionID == "" {
+		return utils.NewAppError(http.StatusBadRequest, "session_id is required", domain.ErrInvalidInput)
+	}
+	path := strings.TrimSpace(req.Path)
+	if path == "" {
+		path = "/"
+	}
+	if len(path) > 255 {
+		path = path[:255]
+	}
+	if err := s.repo.RecordVisit(ctx, sessionID, path, strings.TrimSpace(userAgent)); err != nil {
+		return utils.NewAppError(http.StatusInternalServerError, "failed to record visit", err)
+	}
+	return nil
 }
 
 func fillDailySeries(startDate, endDate time.Time, raw []domain.DashboardDailyPoint) []domain.DashboardDailyPoint {

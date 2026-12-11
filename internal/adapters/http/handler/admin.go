@@ -160,3 +160,24 @@ func (h *AdminHandler) GetDashboard(w http.ResponseWriter, r *http.Request) {
 
 	ResponseOK(w, r, "Admin dashboard retrieved successfully", res)
 }
+
+// RecordVisit handles POST /analytics/visit (public web visitor heartbeat)
+func (h *AdminHandler) RecordVisit(w http.ResponseWriter, r *http.Request) {
+	var req domain.RecordVisitRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, "invalid json request body", err))
+		return
+	}
+
+	if err := h.validate.StructCtx(r.Context(), &req); err != nil {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, err.Error(), err))
+		return
+	}
+
+	if err := h.adminService.RecordVisit(r.Context(), req, r.UserAgent()); err != nil {
+		ResponseError(w, r, err)
+		return
+	}
+
+	ResponseOK(w, r, "Visit recorded", nil)
+}

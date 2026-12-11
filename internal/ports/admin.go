@@ -18,6 +18,9 @@ type AdminRepository interface {
 	GetDashboardSummary(ctx context.Context) (*domain.DashboardSummary, error)
 	GetDailyRegistrations(ctx context.Context, start, end time.Time) ([]domain.DashboardDailyPoint, error)
 	GetDailyInvoiceMetrics(ctx context.Context, invoiceType string, start, end time.Time) ([]domain.DashboardDailyPoint, error)
+	RecordVisit(ctx context.Context, sessionID, path, userAgent string) error
+	GetDailyVisitors(ctx context.Context, start, end time.Time) ([]domain.DashboardDailyPoint, error)
+	GetDailyDownloads(ctx context.Context, start, end time.Time) ([]domain.DashboardDailyPoint, error)
 }
 
 type AdminService interface {
@@ -28,4 +31,5 @@ type AdminService interface {
 	ListUsers(ctx context.Context, filter domain.AdminUserListFilter) (*domain.AdminUserListResponse, error)
 	GetUserDetail(ctx context.Context, userID string) (*domain.AdminUserDetailResponse, error)
 	GetDashboard(ctx context.Context, startDate, endDate string) (*domain.AdminDashboardResponse, error)
+	RecordVisit(ctx context.Context, req domain.RecordVisitRequest, userAgent string) error
 }

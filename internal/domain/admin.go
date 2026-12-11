@@ -69,9 +69,12 @@ type AdminUserDetailResponse struct {
 }
 
 type DashboardSummary struct {
-	TotalUsers int64 `db:"total_users" json:"total_users"`
-	ProUsers   int64 `db:"pro_users" json:"pro_users"`
-	FreeUsers  int64 `db:"free_users" json:"free_users"`
+	TotalUsers     int64 `db:"total_users" json:"total_users"`
+	ProUsers       int64 `db:"pro_users" json:"pro_users"`
+	FreeUsers      int64 `db:"free_users" json:"free_users"`
+	OnlineVisitors int64 `db:"online_visitors" json:"online_visitors"`
+	TodayVisitors  int64 `db:"today_visitors" json:"today_visitors"`
+	TotalDownloads int64 `db:"total_downloads" json:"total_downloads"`
 }
 
 type DashboardDailyPoint struct {
@@ -87,4 +90,11 @@ type AdminDashboardResponse struct {
 	Registrations []DashboardDailyPoint `json:"registrations"`
 	Upgrades      []DashboardDailyPoint `json:"upgrades"`
 	Renewals      []DashboardDailyPoint `json:"renewals"`
+	Visitors      []DashboardDailyPoint `json:"visitors"`
+	Downloads     []DashboardDailyPoint `json:"downloads"`
+}
+
+type RecordVisitRequest struct {
+	SessionID string `json:"session_id" validate:"required,max=128"`
+	Path      string `json:"path" validate:"max=255"`
 }
