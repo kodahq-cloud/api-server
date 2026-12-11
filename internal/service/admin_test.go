@@ -78,6 +78,36 @@ func (m *mockAdminRepo) GetUserDetail(ctx context.Context, userID string) (*doma
 	return m.userDetail, nil
 }
 
+func (m *mockAdminRepo) GrantUserPro(ctx context.Context, userID string, days int, note string) error {
+	if m.userDetail == nil || m.userDetail.User.ID != userID {
+		return domain.ErrNotFound
+	}
+	now := time.Now().UTC()
+	end := now.Add(time.Duration(days) * 24 * time.Hour)
+	invType := domain.InvoiceTypeSubscription
+	if m.userDetail.User.Plan == "pro" && m.userDetail.User.SubscriptionEndAt != nil && m.userDetail.User.SubscriptionEndAt.After(now) {
+		invType = domain.InvoiceTypeRenewal
+		end = m.userDetail.User.SubscriptionEndAt.Add(time.Duration(days) * 24 * time.Hour)
+	}
+	m.userDetail.User.Plan = "pro"
+	m.userDetail.User.SubscriptionEndAt = &end
+	m.userDetail.Invoices = append([]domain.Invoice{{
+		ID:            "inv-admin-1",
+		UserID:        userID,
+		Type:          invType,
+		Seats:         1,
+		Price:         0,
+		TotalAmount:   0,
+		Status:        domain.InvoiceStatusPaid,
+		PaymentMethod: "admin_manual",
+		Note:          note,
+		PaidAt:        &now,
+		CreatedAt:     now,
+		UpdatedAt:     now,
+	}}, m.userDetail.Invoices...)
+	return nil
+}
+
 func (m *mockAdminRepo) GetDashboardSummary(ctx context.Context) (*domain.DashboardSummary, error) {
 	return m.summary, nil
 }

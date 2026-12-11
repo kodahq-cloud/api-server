@@ -32,6 +32,7 @@ type Invoice struct {
 	PeriodEnd     *time.Time    `db:"period_end" json:"period_end,omitempty"`
 	Status        InvoiceStatus `db:"status" json:"status"`
 	PaymentMethod string        `db:"payment_method" json:"payment_method,omitempty"`
+	Note          string        `db:"note" json:"note,omitempty"`
 	PaidAt        *time.Time    `db:"paid_at" json:"paid_at,omitempty"`
 	CreatedAt     time.Time     `db:"created_at" json:"created_at"`
 	UpdatedAt     time.Time     `db:"updated_at" json:"updated_at"`

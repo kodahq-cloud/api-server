@@ -150,6 +150,33 @@ func (h *AdminHandler) GetUserDetail(w http.ResponseWriter, r *http.Request) {
 	ResponseOK(w, r, "User detail retrieved successfully", res)
 }
 
+func (h *AdminHandler) GrantUserPro(w http.ResponseWriter, r *http.Request) {
+	userID := chi.URLParam(r, "id")
+	if userID == "" {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, "user id is required", domain.ErrInvalidInput))
+		return
+	}
+
+	var req domain.AdminGrantProRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, "invalid json request body", err))
+		return
+	}
+
+	if err := h.validate.StructCtx(r.Context(), &req); err != nil {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, err.Error(), err))
+		return
+	}
+
+	res, err := h.adminService.GrantUserPro(r.Context(), userID, req)
+	if err != nil {
+		ResponseError(w, r, err)
+		return
+	}
+
+	ResponseOK(w, r, "Pro subscription updated successfully", res)
+}
+
 func (h *AdminHandler) GetDashboard(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	res, err := h.adminService.GetDashboard(r.Context(), q.Get("start_date"), q.Get("end_date"))

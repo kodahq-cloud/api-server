@@ -68,6 +68,11 @@ type AdminUserDetailResponse struct {
 	Invoices   []Invoice        `json:"invoices"`
 }
 
+type AdminGrantProRequest struct {
+	Days int    `json:"days" validate:"required,min=1,max=3650"`
+	Note string `json:"note" validate:"required,min=1,max=500"`
+}
+
 type DashboardSummary struct {
 	TotalUsers     int64 `db:"total_users" json:"total_users"`
 	ProUsers       int64 `db:"pro_users" json:"pro_users"`

@@ -129,6 +129,9 @@ func NewRouter(
 				r.Get("/dashboard", adminHandler.GetDashboard)
 				r.Get("/users", adminHandler.ListUsers)
 				r.Get("/users/{id}", adminHandler.GetUserDetail)
+				r.Post("/users/{id}/pro", adminHandler.GrantUserPro)
+				r.Get("/docker/containers", adminHandler.ListDockerContainers)
+				r.Get("/docker/containers/{id}/logs", adminHandler.GetDockerContainerLogs)
 			}
 
 			if paymentHandler != nil {

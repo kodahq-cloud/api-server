@@ -186,6 +186,25 @@ func (s *adminService) GetUserDetail(ctx context.Context, userID string) (*domai
 	return detail, nil
 }
 
+func (s *adminService) GrantUserPro(ctx context.Context, userID string, req domain.AdminGrantProRequest) (*domain.AdminUserDetailResponse, error) {
+	if req.Days < 1 || req.Days > 3650 {
+		return nil, utils.NewAppError(http.StatusBadRequest, "days must be between 1 and 3650", domain.ErrInvalidInput)
+	}
+	note := strings.TrimSpace(req.Note)
+	if note == "" {
+		return nil, utils.NewAppError(http.StatusBadRequest, "note is required", domain.ErrInvalidInput)
+	}
+
+	if err := s.repo.GrantUserPro(ctx, userID, req.Days, note); err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil, utils.NewAppError(http.StatusNotFound, "user not found", err)
+		}
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to grant pro subscription", err)
+	}
+
+	return s.GetUserDetail(ctx, userID)
+}
+
 func (s *adminService) GetDashboard(ctx context.Context, startDateStr, endDateStr string) (*domain.AdminDashboardResponse, error) {
 	now := time.Now().UTC()
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)

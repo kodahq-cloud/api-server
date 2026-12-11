@@ -160,7 +160,7 @@ func (r *adminRepository) GetUserDetail(ctx context.Context, userID string) (*do
 
 	var workspaces []domain.Workspace
 	wsQuery := `
-		SELECT w.id, w.name, w.type, w.seats, w.current_period_start, w.subscription_end_at, w.status, w.is_default, w.created_at, w.updated_at, w.deleted_at
+		SELECT w.id, w.name, w.current_period_start, w.subscription_end_at, w.status, COALESCE(w.is_default, FALSE) AS is_default, w.created_at, w.updated_at, w.deleted_at
 		FROM workspaces w
 		INNER JOIN workspace_users wu ON wu.workspace_id = w.id
 		WHERE wu.user_id = $1 AND w.deleted_at IS NULL
@@ -172,7 +172,7 @@ func (r *adminRepository) GetUserDetail(ctx context.Context, userID string) (*do
 
 	var invoices []domain.Invoice
 	invQuery := `
-		SELECT id, COALESCE(user_id::text, '') AS user_id, COALESCE(workspace_id::text, '') AS workspace_id, COALESCE(plan_id, '') AS plan_id, type, seats, price, total_amount, period_start, period_end, status, payment_method, paid_at, created_at, updated_at
+		SELECT id, COALESCE(user_id::text, '') AS user_id, COALESCE(workspace_id::text, '') AS workspace_id, COALESCE(plan_id, '') AS plan_id, type, seats, price, total_amount, period_start, period_end, status, COALESCE(payment_method, '') AS payment_method, COALESCE(note, '') AS note, paid_at, created_at, updated_at
 		FROM invoices
 		WHERE user_id = $1
 		   OR workspace_id IN (SELECT workspace_id FROM workspace_users WHERE user_id = $1)
@@ -188,6 +188,76 @@ func (r *adminRepository) GetUserDetail(ctx context.Context, userID string) (*do
 		Workspaces: workspaces,
 		Invoices:   invoices,
 	}, nil
+}
+
+func (r *adminRepository) GrantUserPro(ctx context.Context, userID string, days int, note string) error {
+	tx, err := r.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var current struct {
+		Plan               string     `db:"plan"`
+		CurrentPeriodStart *time.Time `db:"current_period_start"`
+		SubscriptionEndAt  *time.Time `db:"subscription_end_at"`
+	}
+	if err := tx.GetContext(ctx, &current, `SELECT COALESCE(plan, 'free') AS plan, current_period_start, subscription_end_at FROM users WHERE id = $1 FOR UPDATE`, userID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return domain.ErrNotFound
+		}
+		return err
+	}
+
+	now := time.Now().UTC()
+	duration := time.Duration(days) * 24 * time.Hour
+
+	invType := domain.InvoiceTypeSubscription
+	periodStart := now
+	periodEnd := now.Add(duration)
+	currentPeriodStart := &now
+
+	if current.Plan == string(domain.SubscriptionPlanPro) && current.SubscriptionEndAt != nil && current.SubscriptionEndAt.After(now) {
+		invType = domain.InvoiceTypeRenewal
+		periodStart = *current.SubscriptionEndAt
+		periodEnd = periodStart.Add(duration)
+		if current.CurrentPeriodStart != nil {
+			currentPeriodStart = current.CurrentPeriodStart
+		}
+	}
+
+	if _, err := tx.ExecContext(
+		ctx,
+		`UPDATE users SET plan = 'pro', current_period_start = $2, subscription_end_at = $3, updated_at = $4 WHERE id = $1`,
+		userID,
+		currentPeriodStart,
+		periodEnd,
+		now,
+	); err != nil {
+		return err
+	}
+
+	invID, err := uuid.NewV7()
+	if err != nil {
+		invID = uuid.Must(uuid.NewRandom())
+	}
+
+	if _, err := tx.ExecContext(
+		ctx,
+		`INSERT INTO invoices (id, user_id, plan_id, type, seats, price, total_amount, period_start, period_end, status, payment_method, note, paid_at, created_at, updated_at)
+		 VALUES ($1, $2, 'pro', $3, 1, 0, 0, $4, $5, 'paid', 'admin_manual', $6, $7, $7, $7)`,
+		invID.String(),
+		userID,
+		string(invType),
+		periodStart,
+		periodEnd,
+		strings.TrimSpace(note),
+		now,
+	); err != nil {
+		return err
+	}
+
+	return tx.Commit()
 }
 
 func (r *adminRepository) GetDashboardSummary(ctx context.Context) (*domain.DashboardSummary, error) {
