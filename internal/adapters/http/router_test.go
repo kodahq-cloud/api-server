@@ -434,6 +434,20 @@ func TestNewRouter(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Errorf("expected 200 OK for GET /admin/payments with admin token, got %d", rec.Code)
 	}
+
+	// 10. Public GET /assets/logo.png must return 200 OK with image/png
+	req = httptest.NewRequest("GET", "/assets/logo.png", nil)
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Errorf("expected 200 OK for GET /assets/logo.png, got %d", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "image/png" {
+		t.Errorf("expected Content-Type image/png, got %q", ct)
+	}
+	if rec.Body.Len() == 0 {
+		t.Errorf("expected non-empty logo body")
+	}
 }
 
 

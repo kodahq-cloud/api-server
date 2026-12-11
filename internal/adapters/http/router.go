@@ -3,6 +3,7 @@ package http
 import (
 	"net/http"
 
+	emailassets "github.com/kodahq-cloud/api-server/email"
 	"github.com/kodahq-cloud/api-server/internal/adapters/http/handler"
 	customMiddleware "github.com/kodahq-cloud/api-server/internal/adapters/http/middleware"
 	"github.com/kodahq-cloud/api-server/internal/ports"
@@ -34,6 +35,13 @@ func NewRouter(
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{"status":"OK"}`))
+	})
+
+	r.Get("/assets/logo.png", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/png")
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(emailassets.LogoPNG)
 	})
 
 	// Payment Endpoints

@@ -2,10 +2,7 @@ package email
 
 import (
 	"bytes"
-	"crypto/rand"
 	"crypto/tls"
-	"encoding/base64"
-	"encoding/hex"
 	"fmt"
 	"html/template"
 	"net/smtp"
@@ -74,56 +71,11 @@ func renderOTPTemplate(category, templateName, otpCode, toEmail string) (string,
 	return buf.String(), nil
 }
 
-func wrapBase64(data []byte) string {
-	encoded := base64.StdEncoding.EncodeToString(data)
-	var b strings.Builder
-	for i := 0; i < len(encoded); i += 76 {
-		end := i + 76
-		if end > len(encoded) {
-			end = len(encoded)
-		}
-		b.WriteString(encoded[i:end])
-		b.WriteString("\r\n")
-	}
-	return b.String()
-}
-
 func buildEmailMessage(fromHeader, toEmail, subject, htmlBody string) []byte {
 	headers := "From: " + fromHeader + "\r\n" +
 		"To: " + toEmail + "\r\n" +
 		"Subject: " + subject + "\r\n" +
 		"MIME-Version: 1.0\r\n"
-
-	logoPath, err := findTemplateFile("assets", "logo.png")
-	if err == nil {
-		if logoBytes, readErr := os.ReadFile(logoPath); readErr == nil && len(logoBytes) > 0 {
-			var rnd [12]byte
-			_, _ = rand.Read(rnd[:])
-			boundary := "koda_" + hex.EncodeToString(rnd[:])
-
-			var msg bytes.Buffer
-			msg.WriteString(headers)
-			msg.WriteString(fmt.Sprintf("Content-Type: multipart/related; boundary=\"%s\"\r\n\r\n", boundary))
-
-			// HTML part
-			msg.WriteString(fmt.Sprintf("--%s\r\n", boundary))
-			msg.WriteString("Content-Type: text/html; charset=\"UTF-8\"\r\n")
-			msg.WriteString("Content-Transfer-Encoding: 8bit\r\n\r\n")
-			msg.WriteString(htmlBody)
-			msg.WriteString("\r\n")
-
-			// Inline logo part
-			msg.WriteString(fmt.Sprintf("--%s\r\n", boundary))
-			msg.WriteString("Content-Type: image/png; name=\"logo.png\"\r\n")
-			msg.WriteString("Content-Transfer-Encoding: base64\r\n")
-			msg.WriteString("Content-ID: <koda-logo>\r\n")
-			msg.WriteString("Content-Disposition: inline; filename=\"logo.png\"\r\n\r\n")
-			msg.WriteString(wrapBase64(logoBytes))
-
-			msg.WriteString(fmt.Sprintf("--%s--\r\n", boundary))
-			return msg.Bytes()
-		}
-	}
 
 	return []byte(headers + "Content-Type: text/html; charset=UTF-8\r\n\r\n" + htmlBody)
 }
