@@ -105,3 +105,59 @@ type RecordVisitRequest struct {
 	SessionID string `json:"session_id" validate:"required,max=128"`
 	Path      string `json:"path" validate:"max=255"`
 }
+
+type AdminPlan struct {
+	ID                     string    `json:"id"`
+	Name                   string    `json:"name"`
+	Type                   string    `json:"type"`
+	OriginalPricePerSeat   float64   `json:"original_price_per_seat"`
+	DiscountedPricePerSeat float64   `json:"discounted_price_per_seat"`
+	DiscountPercentage     float64   `json:"discount_percentage"`
+	MinSeats               int       `json:"min_seats"`
+	MaxSeats               int       `json:"max_seats"`
+	IncludedSeats          int       `json:"included_seats"`
+	Currency               string    `json:"currency"`
+	BillingPeriod          string    `json:"billing_period"`
+	Features               []string  `json:"features"`
+	IsActive               bool      `json:"is_active"`
+	SortOrder              int       `json:"sort_order"`
+	CreatedAt              time.Time `json:"created_at"`
+	UpdatedAt              time.Time `json:"updated_at"`
+}
+
+type AdminCreatePlanRequest struct {
+	ID                     string   `json:"id" validate:"omitempty,max=50"`
+	Name                   string   `json:"name" validate:"required,min=1,max=100"`
+	Type                   string   `json:"type" validate:"required,min=1,max=50"`
+	OriginalPricePerSeat   float64  `json:"original_price_per_seat" validate:"min=0"`
+	DiscountedPricePerSeat *float64 `json:"discounted_price_per_seat" validate:"omitempty,min=0"`
+	DiscountPercentage     *float64 `json:"discount_percentage" validate:"omitempty,min=0,max=100"`
+	MinSeats               int      `json:"min_seats" validate:"min=0"`
+	MaxSeats               int      `json:"max_seats" validate:"min=0"`
+	IncludedSeats          int      `json:"included_seats" validate:"min=0"`
+	Currency               string   `json:"currency" validate:"omitempty,max=10"`
+	BillingPeriod          string   `json:"billing_period" validate:"required,min=1,max=20"`
+	Features               []string `json:"features"`
+	IsActive               *bool    `json:"is_active"`
+	SortOrder              int      `json:"sort_order"`
+}
+
+type AdminUpdatePlanRequest struct {
+	Name                   *string   `json:"name" validate:"omitempty,min=1,max=100"`
+	Type                   *string   `json:"type" validate:"omitempty,min=1,max=50"`
+	OriginalPricePerSeat   *float64  `json:"original_price_per_seat" validate:"omitempty,min=0"`
+	DiscountedPricePerSeat *float64  `json:"discounted_price_per_seat" validate:"omitempty,min=0"`
+	DiscountPercentage     *float64  `json:"discount_percentage" validate:"omitempty,min=0,max=100"`
+	MinSeats               *int      `json:"min_seats" validate:"omitempty,min=0"`
+	MaxSeats               *int      `json:"max_seats" validate:"omitempty,min=0"`
+	IncludedSeats          *int      `json:"included_seats" validate:"omitempty,min=0"`
+	Currency               *string   `json:"currency" validate:"omitempty,min=1,max=10"`
+	BillingPeriod          *string   `json:"billing_period" validate:"omitempty,min=1,max=20"`
+	Features               *[]string `json:"features"`
+	IsActive               *bool     `json:"is_active"`
+	SortOrder              *int      `json:"sort_order"`
+}
+
+type AdminUpdatePlanStatusRequest struct {
+	IsActive bool `json:"is_active"`
+}

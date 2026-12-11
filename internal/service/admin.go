@@ -3,10 +3,12 @@ package service
 import (
 	"context"
 	"errors"
+	"math"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/kodahq-cloud/api-server/internal/domain"
 	"github.com/kodahq-cloud/api-server/internal/infrastructure/config"
 	"github.com/kodahq-cloud/api-server/internal/infrastructure/security"
@@ -312,4 +314,268 @@ func fillDailySeries(startDate, endDate time.Time, raw []domain.DashboardDailyPo
 		}
 	}
 	return series
+}
+
+func (s *adminService) ListPlans(ctx context.Context) ([]domain.AdminPlan, error) {
+	plans, err := s.repo.ListPlans(ctx)
+	if err != nil {
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to list plans", err)
+	}
+	return plans, nil
+}
+
+func (s *adminService) CreatePlan(ctx context.Context, req domain.AdminCreatePlanRequest) (*domain.AdminPlan, error) {
+	name := strings.TrimSpace(req.Name)
+	planType := strings.ToLower(strings.TrimSpace(req.Type))
+	billingPeriod := strings.ToLower(strings.TrimSpace(req.BillingPeriod))
+	if name == "" || planType == "" || billingPeriod == "" {
+		return nil, utils.NewAppError(http.StatusBadRequest, "name, type, and billing_period are required", domain.ErrInvalidInput)
+	}
+
+	if req.MaxSeats > 0 && req.MinSeats > req.MaxSeats {
+		return nil, utils.NewAppError(http.StatusBadRequest, "min_seats cannot exceed max_seats", domain.ErrInvalidInput)
+	}
+
+	discounted, discountPct, err := resolvePlanPricing(req.OriginalPricePerSeat, req.DiscountedPricePerSeat, req.DiscountPercentage, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	currency := strings.ToUpper(strings.TrimSpace(req.Currency))
+	if currency == "" {
+		currency = "IDR"
+	}
+
+	id := strings.TrimSpace(req.ID)
+	if id == "" {
+		id = generatePlanID(planType, billingPeriod)
+	}
+
+	isActive := true
+	if req.IsActive != nil {
+		isActive = *req.IsActive
+	}
+
+	plan := domain.AdminPlan{
+		ID:                     id,
+		Name:                   name,
+		Type:                   planType,
+		OriginalPricePerSeat:   req.OriginalPricePerSeat,
+		DiscountedPricePerSeat: discounted,
+		DiscountPercentage:     discountPct,
+		MinSeats:               req.MinSeats,
+		MaxSeats:               req.MaxSeats,
+		IncludedSeats:          req.IncludedSeats,
+		Currency:               currency,
+		BillingPeriod:          billingPeriod,
+		Features:               sanitizeFeatures(req.Features),
+		IsActive:               isActive,
+		SortOrder:              req.SortOrder,
+	}
+
+	created, err := s.repo.CreatePlan(ctx, plan)
+	if err != nil {
+		if errors.Is(err, domain.ErrConflict) {
+			return nil, utils.NewAppError(http.StatusConflict, "plan with this id or type and billing period already exists", err)
+		}
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to create plan", err)
+	}
+	return created, nil
+}
+
+func (s *adminService) UpdatePlan(ctx context.Context, id string, req domain.AdminUpdatePlanRequest) (*domain.AdminPlan, error) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return nil, utils.NewAppError(http.StatusBadRequest, "plan id is required", domain.ErrInvalidInput)
+	}
+
+	existing, err := s.repo.GetPlanByID(ctx, id)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil, utils.NewAppError(http.StatusNotFound, "plan not found", err)
+		}
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to load plan", err)
+	}
+
+	updated := *existing
+	if req.Name != nil {
+		trimmed := strings.TrimSpace(*req.Name)
+		if trimmed == "" {
+			return nil, utils.NewAppError(http.StatusBadRequest, "name cannot be empty", domain.ErrInvalidInput)
+		}
+		updated.Name = trimmed
+	}
+	if req.Type != nil {
+		trimmed := strings.ToLower(strings.TrimSpace(*req.Type))
+		if trimmed == "" {
+			return nil, utils.NewAppError(http.StatusBadRequest, "type cannot be empty", domain.ErrInvalidInput)
+		}
+		updated.Type = trimmed
+	}
+	if req.BillingPeriod != nil {
+		trimmed := strings.ToLower(strings.TrimSpace(*req.BillingPeriod))
+		if trimmed == "" {
+			return nil, utils.NewAppError(http.StatusBadRequest, "billing_period cannot be empty", domain.ErrInvalidInput)
+		}
+		updated.BillingPeriod = trimmed
+	}
+	if req.Currency != nil {
+		trimmed := strings.ToUpper(strings.TrimSpace(*req.Currency))
+		if trimmed == "" {
+			return nil, utils.NewAppError(http.StatusBadRequest, "currency cannot be empty", domain.ErrInvalidInput)
+		}
+		updated.Currency = trimmed
+	}
+	if req.MinSeats != nil {
+		updated.MinSeats = *req.MinSeats
+	}
+	if req.MaxSeats != nil {
+		updated.MaxSeats = *req.MaxSeats
+	}
+	if req.IncludedSeats != nil {
+		updated.IncludedSeats = *req.IncludedSeats
+	}
+	if updated.MaxSeats > 0 && updated.MinSeats > updated.MaxSeats {
+		return nil, utils.NewAppError(http.StatusBadRequest, "min_seats cannot exceed max_seats", domain.ErrInvalidInput)
+	}
+	if req.Features != nil {
+		updated.Features = sanitizeFeatures(*req.Features)
+	}
+	if req.IsActive != nil {
+		updated.IsActive = *req.IsActive
+	}
+	if req.SortOrder != nil {
+		updated.SortOrder = *req.SortOrder
+	}
+
+	if req.OriginalPricePerSeat != nil {
+		updated.OriginalPricePerSeat = *req.OriginalPricePerSeat
+	}
+
+	discounted, discountPct, err := resolvePlanPricing(
+		updated.OriginalPricePerSeat,
+		req.DiscountedPricePerSeat,
+		req.DiscountPercentage,
+		&existing.DiscountedPricePerSeat,
+		&existing.DiscountPercentage,
+	)
+	if err != nil {
+		return nil, err
+	}
+	updated.DiscountedPricePerSeat = discounted
+	updated.DiscountPercentage = discountPct
+
+	saved, err := s.repo.UpdatePlan(ctx, updated)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil, utils.NewAppError(http.StatusNotFound, "plan not found", err)
+		}
+		if errors.Is(err, domain.ErrConflict) {
+			return nil, utils.NewAppError(http.StatusConflict, "another plan with this type and billing period already exists", err)
+		}
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to update plan", err)
+	}
+	return saved, nil
+}
+
+func (s *adminService) UpdatePlanStatus(ctx context.Context, id string, isActive bool) (*domain.AdminPlan, error) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return nil, utils.NewAppError(http.StatusBadRequest, "plan id is required", domain.ErrInvalidInput)
+	}
+
+	updated, err := s.repo.UpdatePlanStatus(ctx, id, isActive)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil, utils.NewAppError(http.StatusNotFound, "plan not found", err)
+		}
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to update plan status", err)
+	}
+	return updated, nil
+}
+
+func resolvePlanPricing(
+	original float64,
+	reqDiscounted *float64,
+	reqDiscountPct *float64,
+	existingDiscounted *float64,
+	existingDiscountPct *float64,
+) (float64, float64, error) {
+	if original < 0 {
+		return 0, 0, utils.NewAppError(http.StatusBadRequest, "original_price_per_seat cannot be negative", domain.ErrInvalidInput)
+	}
+	if original == 0 {
+		return 0, 0, nil
+	}
+
+	if reqDiscounted != nil {
+		if *reqDiscounted < 0 || *reqDiscounted > original {
+			return 0, 0, utils.NewAppError(http.StatusBadRequest, "discounted_price_per_seat must be between 0 and original_price_per_seat", domain.ErrInvalidInput)
+		}
+		if reqDiscountPct != nil {
+			if *reqDiscountPct < 0 || *reqDiscountPct > 100 {
+				return 0, 0, utils.NewAppError(http.StatusBadRequest, "discount_percentage must be between 0 and 100", domain.ErrInvalidInput)
+			}
+			return round2(*reqDiscounted), round2(*reqDiscountPct), nil
+		}
+		pct := ((original - *reqDiscounted) / original) * 100
+		return round2(*reqDiscounted), round2(pct), nil
+	}
+
+	if reqDiscountPct != nil {
+		if *reqDiscountPct < 0 || *reqDiscountPct > 100 {
+			return 0, 0, utils.NewAppError(http.StatusBadRequest, "discount_percentage must be between 0 and 100", domain.ErrInvalidInput)
+		}
+		discounted := original * (1 - *reqDiscountPct/100)
+		return round2(discounted), round2(*reqDiscountPct), nil
+	}
+
+	if existingDiscountPct != nil && *existingDiscountPct >= 0 && *existingDiscountPct <= 100 {
+		discounted := original * (1 - *existingDiscountPct/100)
+		return round2(discounted), round2(*existingDiscountPct), nil
+	}
+	if existingDiscounted != nil && *existingDiscounted >= 0 && *existingDiscounted <= original {
+		pct := ((original - *existingDiscounted) / original) * 100
+		return round2(*existingDiscounted), round2(pct), nil
+	}
+
+	return round2(original), 0, nil
+}
+
+func round2(v float64) float64 {
+	return math.Round(v*100) / 100
+}
+
+func sanitizeFeatures(features []string) []string {
+	out := make([]string, 0, len(features))
+	for _, f := range features {
+		trimmed := strings.TrimSpace(f)
+		if trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
+}
+
+func generatePlanID(planType, billingPeriod string) string {
+	clean := func(s string) string {
+		var b strings.Builder
+		for _, r := range strings.ToLower(s) {
+			if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+				b.WriteRune(r)
+			} else if r == '-' || r == '_' || r == ' ' {
+				b.WriteRune('_')
+			}
+		}
+		return strings.Trim(b.String(), "_")
+	}
+	t := clean(planType)
+	p := clean(billingPeriod)
+	if t != "" && p != "" {
+		candidate := "plan_" + t + "_" + p
+		if len(candidate) <= 50 {
+			return candidate
+		}
+	}
+	return "plan_" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
 }

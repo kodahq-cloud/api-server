@@ -21,6 +21,7 @@ type mockAdminRepo struct {
 	downloads     []domain.DashboardDailyPoint
 	users         []domain.AdminUserSummary
 	userDetail    *domain.AdminUserDetailResponse
+	plans         map[string]domain.AdminPlan
 }
 
 func (m *mockAdminRepo) GetAdminByEmail(ctx context.Context, email string) (*domain.Admin, error) {
@@ -133,6 +134,72 @@ func (m *mockAdminRepo) GetDailyVisitors(ctx context.Context, start, end time.Ti
 
 func (m *mockAdminRepo) GetDailyDownloads(ctx context.Context, start, end time.Time) ([]domain.DashboardDailyPoint, error) {
 	return m.downloads, nil
+}
+
+func (m *mockAdminRepo) ListPlans(ctx context.Context) ([]domain.AdminPlan, error) {
+	out := make([]domain.AdminPlan, 0, len(m.plans))
+	for _, p := range m.plans {
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+func (m *mockAdminRepo) GetPlanByID(ctx context.Context, id string) (*domain.AdminPlan, error) {
+	p, ok := m.plans[id]
+	if !ok {
+		return nil, domain.ErrNotFound
+	}
+	cp := p
+	return &cp, nil
+}
+
+func (m *mockAdminRepo) CreatePlan(ctx context.Context, plan domain.AdminPlan) (*domain.AdminPlan, error) {
+	if m.plans == nil {
+		m.plans = make(map[string]domain.AdminPlan)
+	}
+	if _, exists := m.plans[plan.ID]; exists {
+		return nil, domain.ErrConflict
+	}
+	for _, p := range m.plans {
+		if p.Type == plan.Type && p.BillingPeriod == plan.BillingPeriod {
+			return nil, domain.ErrConflict
+		}
+	}
+	now := time.Now()
+	plan.CreatedAt = now
+	plan.UpdatedAt = now
+	m.plans[plan.ID] = plan
+	cp := plan
+	return &cp, nil
+}
+
+func (m *mockAdminRepo) UpdatePlan(ctx context.Context, plan domain.AdminPlan) (*domain.AdminPlan, error) {
+	existing, ok := m.plans[plan.ID]
+	if !ok {
+		return nil, domain.ErrNotFound
+	}
+	for id, p := range m.plans {
+		if id != plan.ID && p.Type == plan.Type && p.BillingPeriod == plan.BillingPeriod {
+			return nil, domain.ErrConflict
+		}
+	}
+	plan.CreatedAt = existing.CreatedAt
+	plan.UpdatedAt = time.Now()
+	m.plans[plan.ID] = plan
+	cp := plan
+	return &cp, nil
+}
+
+func (m *mockAdminRepo) UpdatePlanStatus(ctx context.Context, id string, isActive bool) (*domain.AdminPlan, error) {
+	p, ok := m.plans[id]
+	if !ok {
+		return nil, domain.ErrNotFound
+	}
+	p.IsActive = isActive
+	p.UpdatedAt = time.Now()
+	m.plans[id] = p
+	cp := p
+	return &cp, nil
 }
 
 func TestAdminService_Login(t *testing.T) {
@@ -350,5 +417,97 @@ func TestAdminService_UpdateProfileAndChangePassword(t *testing.T) {
 		Password: "newpass123",
 	}); err != nil {
 		t.Fatalf("expected login with updated email and password to succeed, got %v", err)
+	}
+}
+
+func TestAdminService_Plans(t *testing.T) {
+	repo := &mockAdminRepo{
+		plans: map[string]domain.AdminPlan{
+			"plan_pro": {
+				ID:                     "plan_pro",
+				Name:                   "Pro (Bulanan)",
+				Type:                   "pro",
+				OriginalPricePerSeat:   60000,
+				DiscountedPricePerSeat: 30000,
+				DiscountPercentage:     50,
+				Currency:               "IDR",
+				BillingPeriod:          "monthly",
+				Features:               []string{"Cloud Sync"},
+				IsActive:               true,
+				SortOrder:              2,
+			},
+		},
+	}
+
+	cfg := &config.Config{
+		TokenSymmetricKey: "12345678901234567890123456789012",
+		TokenDuration:     time.Hour,
+	}
+	tokenMaker, err := security.NewPasetoMaker(cfg)
+	if err != nil {
+		t.Fatalf("failed to create token maker: %v", err)
+	}
+	svc := service.NewAdminService(repo, tokenMaker, cfg)
+
+	// List plans
+	plans, err := svc.ListPlans(context.Background())
+	if err != nil || len(plans) != 1 {
+		t.Fatalf("expected 1 plan, got len=%d err=%v", len(plans), err)
+	}
+
+	// Create plan with discount percentage auto-calculates discounted price
+	discPct := 25.0
+	created, err := svc.CreatePlan(context.Background(), domain.AdminCreatePlanRequest{
+		Name:                 "Team (Bulanan)",
+		Type:                 "team",
+		OriginalPricePerSeat: 100000,
+		DiscountPercentage:   &discPct,
+		BillingPeriod:        "monthly",
+		Features:             []string{"Team Workspace", ""},
+		SortOrder:            5,
+	})
+	if err != nil {
+		t.Fatalf("create plan failed: %v", err)
+	}
+	if created.ID != "plan_team_monthly" {
+		t.Errorf("expected generated id plan_team_monthly, got %s", created.ID)
+	}
+	if created.DiscountedPricePerSeat != 75000 {
+		t.Errorf("expected discounted price 75000, got %v", created.DiscountedPricePerSeat)
+	}
+	if len(created.Features) != 1 {
+		t.Errorf("expected sanitized 1 feature, got %v", created.Features)
+	}
+
+	// Update plan price & discount by discounted price
+	newOrig := 80000.0
+	newDisc := 60000.0
+	updated, err := svc.UpdatePlan(context.Background(), "plan_pro", domain.AdminUpdatePlanRequest{
+		OriginalPricePerSeat:   &newOrig,
+		DiscountedPricePerSeat: &newDisc,
+	})
+	if err != nil {
+		t.Fatalf("update plan failed: %v", err)
+	}
+	if updated.DiscountPercentage != 25 {
+		t.Errorf("expected discount percentage 25, got %v", updated.DiscountPercentage)
+	}
+
+	// Invalid: discounted > original
+	badDisc := 90000.0
+	if _, err := svc.UpdatePlan(context.Background(), "plan_pro", domain.AdminUpdatePlanRequest{
+		DiscountedPricePerSeat: &badDisc,
+	}); err == nil {
+		t.Fatalf("expected error when discounted price exceeds original price")
+	}
+
+	// Deactivate & activate plan
+	deactivated, err := svc.UpdatePlanStatus(context.Background(), "plan_pro", false)
+	if err != nil || deactivated.IsActive {
+		t.Fatalf("expected plan_pro deactivated, got isActive=%v err=%v", deactivated.IsActive, err)
+	}
+	activated, err := svc.UpdatePlanStatus(context.Background(), "plan_pro", true)
+	if err != nil || !activated.IsActive {
+		t.Fatalf("expected plan_pro activated, got isActive=%v err=%v", activated.IsActive, err)
 	}
 }

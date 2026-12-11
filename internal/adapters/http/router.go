@@ -22,6 +22,7 @@ func NewRouter(
 	paymentHandler *handler.PaymentHandler,
 	adminHandler *handler.AdminHandler,
 	feedbackHandler *handler.FeedbackHandler,
+	voucherHandler *handler.VoucherHandler,
 	tokenMaker ports.TokenMaker,
 ) *chi.Mux {
 	r := chi.NewRouter()
@@ -130,6 +131,10 @@ func NewRouter(
 				r.Get("/users", adminHandler.ListUsers)
 				r.Get("/users/{id}", adminHandler.GetUserDetail)
 				r.Post("/users/{id}/pro", adminHandler.GrantUserPro)
+				r.Get("/plans", adminHandler.ListPlans)
+				r.Post("/plans", adminHandler.CreatePlan)
+				r.Put("/plans/{id}", adminHandler.UpdatePlan)
+				r.Patch("/plans/{id}/status", adminHandler.UpdatePlanStatus)
 				r.Get("/docker/containers", adminHandler.ListDockerContainers)
 				r.Get("/docker/containers/{id}/logs", adminHandler.GetDockerContainerLogs)
 			}
@@ -151,6 +156,14 @@ func NewRouter(
 				r.Get("/feedbacks/{id}", feedbackHandler.AdminGetFeedbackDetail)
 				r.Post("/feedbacks/{id}/reply", feedbackHandler.AdminReplyFeedback)
 				r.Patch("/feedbacks/{id}/status", feedbackHandler.AdminUpdateFeedbackStatus)
+			}
+
+			if voucherHandler != nil {
+				r.Get("/vouchers", voucherHandler.AdminListVouchers)
+				r.Post("/vouchers", voucherHandler.AdminCreateVoucher)
+				r.Get("/vouchers/{id}", voucherHandler.AdminGetVoucher)
+				r.Put("/vouchers/{id}", voucherHandler.AdminUpdateVoucher)
+				r.Delete("/vouchers/{id}", voucherHandler.AdminDeleteVoucher)
 			}
 		})
 	})

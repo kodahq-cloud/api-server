@@ -16,6 +16,7 @@ type InvoiceHandler struct {
 	pb.UnimplementedInvoiceServiceServer
 	invoiceService ports.InvoiceService
 	paymentService ports.PaymentService
+	voucherService ports.VoucherService
 	userRepo       ports.UserRepository
 	eventBus       ports.EventBus
 }
@@ -23,12 +24,14 @@ type InvoiceHandler struct {
 func NewInvoiceHandler(
 	invoiceService ports.InvoiceService,
 	paymentService ports.PaymentService,
+	voucherService ports.VoucherService,
 	userRepo ports.UserRepository,
 	eventBus ports.EventBus,
 ) *InvoiceHandler {
 	return &InvoiceHandler{
 		invoiceService: invoiceService,
 		paymentService: paymentService,
+		voucherService: voucherService,
 		userRepo:       userRepo,
 		eventBus:       eventBus,
 	}
@@ -58,9 +61,10 @@ func (h *InvoiceHandler) CreateInvoice(ctx context.Context, req *pb.CreateInvoic
 		Seats:         int(req.GetSeats()),
 		Price:         req.GetPrice(),
 		PaymentMethod: req.GetPaymentMethod(),
+		VoucherCode:   req.GetVoucherCode(),
 	})
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "%v", err)
+		return nil, toStatusError(err)
 	}
 
 	return &pb.CreateInvoiceResponse{
@@ -356,20 +360,54 @@ func domainInvoiceToPB(inv *domain.Invoice) *pb.Invoice {
 	}
 
 	return &pb.Invoice{
-		Id:            inv.ID,
-		UserId:        inv.UserID,
-		WorkspaceId:   wsID,
-		PlanId:        inv.PlanID,
-		Type:          invType,
-		Amount:        int64(inv.TotalAmount),
-		Price:         inv.Price,
-		Seats:         int32(inv.Seats),
-		PeriodStart:   pStart,
-		PeriodEnd:     pEnd,
-		Status:        invStatus,
-		PaymentMethod: inv.PaymentMethod,
-		PaidAt:        paidAt,
-		CreatedAt:     inv.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
-		UpdatedAt:     inv.UpdatedAt.Format("2006-01-02T15:04:05Z07:00"),
+		Id:             inv.ID,
+		UserId:         inv.UserID,
+		WorkspaceId:    wsID,
+		PlanId:         inv.PlanID,
+		Type:           invType,
+		Amount:         int64(inv.TotalAmount),
+		Price:          inv.Price,
+		Seats:          int32(inv.Seats),
+		PeriodStart:    pStart,
+		PeriodEnd:      pEnd,
+		Status:         invStatus,
+		PaymentMethod:  inv.PaymentMethod,
+		VoucherCode:    inv.VoucherCode,
+		DiscountAmount: inv.DiscountAmount,
+		PaidAt:         paidAt,
+		CreatedAt:      inv.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
+		UpdatedAt:      inv.UpdatedAt.Format("2006-01-02T15:04:05Z07:00"),
 	}
+}
+
+func (h *InvoiceHandler) ValidateVoucher(ctx context.Context, req *pb.ValidateVoucherRequest) (*pb.ValidateVoucherResponse, error) {
+	payload, ok := domain.GetAuthPayload(ctx)
+	if !ok || payload == nil || payload.UserID == "" {
+		return nil, status.Errorf(codes.Unauthenticated, "unauthorized")
+	}
+
+	if h.voucherService == nil {
+		return &pb.ValidateVoucherResponse{
+			Valid:   false,
+			Message: "Voucher service is unavailable",
+		}, nil
+	}
+
+	res, err := h.voucherService.ValidateVoucher(ctx, req.GetCode(), req.GetPlanId(), payload.UserID)
+	if err != nil {
+		return nil, toStatusError(err)
+	}
+
+	return &pb.ValidateVoucherResponse{
+		Valid:          res.Valid,
+		Message:        res.Message,
+		VoucherId:      res.VoucherID,
+		Code:           res.Code,
+		Description:    res.Description,
+		DiscountType:   string(res.DiscountType),
+		DiscountValue:  res.DiscountValue,
+		OriginalAmount: res.OriginalAmount,
+		DiscountAmount: res.DiscountAmount,
+		FinalAmount:    res.FinalAmount,
+	}, nil
 }

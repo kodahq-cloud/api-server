@@ -56,7 +56,9 @@ func InitializeServer(cfg *config.Config) (*chi.Mux, error) {
 	}
 	projectHandler := handler.NewProjectHandler(projectService)
 	invoiceRepository := postgres.NewInvoiceRepository(db)
-	invoiceService := service.NewInvoiceService(invoiceRepository, workspaceRepository, userRepository, eventBus)
+	voucherRepository := postgres.NewVoucherRepository(db)
+	voucherService := service.NewVoucherService(voucherRepository, invoiceRepository)
+	invoiceService := service.NewInvoiceServiceWithVoucher(invoiceRepository, workspaceRepository, userRepository, eventBus, voucherService)
 	invoiceHandler := handler.NewInvoiceHandler(invoiceService, validate)
 	releaseRepository := postgres.NewReleaseRepository(db)
 	objectStorage := storage.NewS3Presigner(cfg)
@@ -71,7 +73,8 @@ func InitializeServer(cfg *config.Config) (*chi.Mux, error) {
 	feedbackRepository := postgres.NewFeedbackRepository(db)
 	feedbackService := service.NewFeedbackService(feedbackRepository, userRepository, adminRepository)
 	feedbackHandler := handler.NewFeedbackHandler(feedbackService, validate)
-	mux := http.NewRouter(userHandler, authHandler, workspaceHandler, projectHandler, invoiceHandler, releaseHandler, paymentHandler, adminHandler, feedbackHandler, tokenMaker)
+	voucherHandler := handler.NewVoucherHandler(voucherService, invoiceService, validate)
+	mux := http.NewRouter(userHandler, authHandler, workspaceHandler, projectHandler, invoiceHandler, releaseHandler, paymentHandler, adminHandler, feedbackHandler, voucherHandler, tokenMaker)
 	return mux, nil
 }
 
@@ -105,7 +108,9 @@ func InitializeApplication(cfg *config.Config) (*Application, error) {
 	}
 	projectHandler := handler.NewProjectHandler(projectService)
 	invoiceRepository := postgres.NewInvoiceRepository(db)
-	invoiceService := service.NewInvoiceService(invoiceRepository, workspaceRepository, userRepository, eventBus)
+	voucherRepository := postgres.NewVoucherRepository(db)
+	voucherService := service.NewVoucherService(voucherRepository, invoiceRepository)
+	invoiceService := service.NewInvoiceServiceWithVoucher(invoiceRepository, workspaceRepository, userRepository, eventBus, voucherService)
 	invoiceHandler := handler.NewInvoiceHandler(invoiceService, validate)
 	releaseRepository := postgres.NewReleaseRepository(db)
 	objectStorage := storage.NewS3Presigner(cfg)
@@ -120,7 +125,8 @@ func InitializeApplication(cfg *config.Config) (*Application, error) {
 	feedbackRepository := postgres.NewFeedbackRepository(db)
 	feedbackService := service.NewFeedbackService(feedbackRepository, userRepository, adminRepository)
 	feedbackHandler := handler.NewFeedbackHandler(feedbackService, validate)
-	mux := http.NewRouter(userHandler, authHandler, workspaceHandler, projectHandler, invoiceHandler, releaseHandler, paymentHandler, adminHandler, feedbackHandler, tokenMaker)
+	voucherHandler := handler.NewVoucherHandler(voucherService, invoiceService, validate)
+	mux := http.NewRouter(userHandler, authHandler, workspaceHandler, projectHandler, invoiceHandler, releaseHandler, paymentHandler, adminHandler, feedbackHandler, voucherHandler, tokenMaker)
 	grpcAuthHandler := grpc.NewAuthHandler(authService, userService, validate)
 	activityRepository := postgres.NewActivityRepository(db)
 	activityService := service.NewActivityService(activityRepository, projectRepository, workspaceRepository, userRepository)
@@ -128,7 +134,7 @@ func InitializeApplication(cfg *config.Config) (*Application, error) {
 	writeBehindBuffer := service.NewWriteBehindBuffer(client, projectRepository, activityRepository, eventBus)
 	grpcWorkspaceHandler := grpc.NewWorkspaceHandler(workspaceService, userService, eventBus, activityService)
 	grpcProjectHandler := grpc.NewProjectHandler(projectService, activityService, eventBus)
-	grpcInvoiceHandler := grpc.NewInvoiceHandler(invoiceService, paymentService, userRepository, eventBus)
+	grpcInvoiceHandler := grpc.NewInvoiceHandler(invoiceService, paymentService, voucherService, userRepository, eventBus)
 	eventHandler := grpc.NewEventHandler(eventBus, workspaceService)
 	chatRepository := postgres.NewChatRepository(db)
 	chatService := service.NewChatService(chatRepository, projectRepository, workspaceRepository, userRepository, eventBus)

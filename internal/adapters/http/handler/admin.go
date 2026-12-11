@@ -208,3 +208,79 @@ func (h *AdminHandler) RecordVisit(w http.ResponseWriter, r *http.Request) {
 
 	ResponseOK(w, r, "Visit recorded", nil)
 }
+
+func (h *AdminHandler) ListPlans(w http.ResponseWriter, r *http.Request) {
+	plans, err := h.adminService.ListPlans(r.Context())
+	if err != nil {
+		ResponseError(w, r, err)
+		return
+	}
+	ResponseOK(w, r, "Plans retrieved successfully", plans)
+}
+
+func (h *AdminHandler) CreatePlan(w http.ResponseWriter, r *http.Request) {
+	var req domain.AdminCreatePlanRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, "invalid json request body", err))
+		return
+	}
+
+	if err := h.validate.StructCtx(r.Context(), &req); err != nil {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, err.Error(), err))
+		return
+	}
+
+	plan, err := h.adminService.CreatePlan(r.Context(), req)
+	if err != nil {
+		ResponseError(w, r, err)
+		return
+	}
+	ResponseCreated(w, r, "Plan created successfully", plan)
+}
+
+func (h *AdminHandler) UpdatePlan(w http.ResponseWriter, r *http.Request) {
+	planID := chi.URLParam(r, "id")
+	if planID == "" {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, "plan id is required", domain.ErrInvalidInput))
+		return
+	}
+
+	var req domain.AdminUpdatePlanRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, "invalid json request body", err))
+		return
+	}
+
+	if err := h.validate.StructCtx(r.Context(), &req); err != nil {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, err.Error(), err))
+		return
+	}
+
+	plan, err := h.adminService.UpdatePlan(r.Context(), planID, req)
+	if err != nil {
+		ResponseError(w, r, err)
+		return
+	}
+	ResponseOK(w, r, "Plan updated successfully", plan)
+}
+
+func (h *AdminHandler) UpdatePlanStatus(w http.ResponseWriter, r *http.Request) {
+	planID := chi.URLParam(r, "id")
+	if planID == "" {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, "plan id is required", domain.ErrInvalidInput))
+		return
+	}
+
+	var req domain.AdminUpdatePlanStatusRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, "invalid json request body", err))
+		return
+	}
+
+	plan, err := h.adminService.UpdatePlanStatus(r.Context(), planID, req.IsActive)
+	if err != nil {
+		ResponseError(w, r, err)
+		return
+	}
+	ResponseOK(w, r, "Plan status updated successfully", plan)
+}

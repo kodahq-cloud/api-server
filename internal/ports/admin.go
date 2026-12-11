@@ -22,6 +22,11 @@ type AdminRepository interface {
 	RecordVisit(ctx context.Context, sessionID, path, userAgent string) error
 	GetDailyVisitors(ctx context.Context, start, end time.Time) ([]domain.DashboardDailyPoint, error)
 	GetDailyDownloads(ctx context.Context, start, end time.Time) ([]domain.DashboardDailyPoint, error)
+	ListPlans(ctx context.Context) ([]domain.AdminPlan, error)
+	GetPlanByID(ctx context.Context, id string) (*domain.AdminPlan, error)
+	CreatePlan(ctx context.Context, plan domain.AdminPlan) (*domain.AdminPlan, error)
+	UpdatePlan(ctx context.Context, plan domain.AdminPlan) (*domain.AdminPlan, error)
+	UpdatePlanStatus(ctx context.Context, id string, isActive bool) (*domain.AdminPlan, error)
 }
 
 type AdminService interface {
@@ -34,4 +39,8 @@ type AdminService interface {
 	GrantUserPro(ctx context.Context, userID string, req domain.AdminGrantProRequest) (*domain.AdminUserDetailResponse, error)
 	GetDashboard(ctx context.Context, startDate, endDate string) (*domain.AdminDashboardResponse, error)
 	RecordVisit(ctx context.Context, req domain.RecordVisitRequest, userAgent string) error
+	ListPlans(ctx context.Context) ([]domain.AdminPlan, error)
+	CreatePlan(ctx context.Context, req domain.AdminCreatePlanRequest) (*domain.AdminPlan, error)
+	UpdatePlan(ctx context.Context, id string, req domain.AdminUpdatePlanRequest) (*domain.AdminPlan, error)
+	UpdatePlanStatus(ctx context.Context, id string, isActive bool) (*domain.AdminPlan, error)
 }

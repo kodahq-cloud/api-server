@@ -23,6 +23,7 @@ type invoiceService struct {
 	workspaceRepo ports.WorkspaceRepository
 	userRepo      ports.UserRepository
 	eventBus      ports.EventBus
+	voucherSvc    ports.VoucherService
 }
 
 func NewInvoiceService(
@@ -36,6 +37,22 @@ func NewInvoiceService(
 		workspaceRepo: workspaceRepo,
 		userRepo:      userRepo,
 		eventBus:      eventBus,
+	}
+}
+
+func NewInvoiceServiceWithVoucher(
+	invoiceRepo ports.InvoiceRepository,
+	workspaceRepo ports.WorkspaceRepository,
+	userRepo ports.UserRepository,
+	eventBus ports.EventBus,
+	voucherSvc ports.VoucherService,
+) ports.InvoiceService {
+	return &invoiceService{
+		invoiceRepo:   invoiceRepo,
+		workspaceRepo: workspaceRepo,
+		userRepo:      userRepo,
+		eventBus:      eventBus,
+		voucherSvc:    voucherSvc,
 	}
 }
 
@@ -84,6 +101,26 @@ func (s *invoiceService) CreateInvoice(ctx context.Context, workspaceID, userID 
 	now := time.Now().UTC()
 	var periodStart, periodEnd *time.Time
 	totalAmount := resolvedPrice
+	var voucherID *string
+	var voucherCode string
+	var discountAmount float64
+
+	if code := strings.TrimSpace(req.VoucherCode); code != "" {
+		if s.voucherSvc == nil {
+			return nil, utils.NewAppError(http.StatusBadRequest, "voucher service unavailable", nil)
+		}
+		vres, verr := s.voucherSvc.ValidateVoucher(ctx, code, resolvedPlanID, userID)
+		if verr != nil {
+			return nil, verr
+		}
+		if !vres.Valid {
+			return nil, utils.NewAppError(http.StatusBadRequest, vres.Message, nil)
+		}
+		voucherID = &vres.VoucherID
+		voucherCode = vres.Code
+		discountAmount = vres.DiscountAmount
+		totalAmount = vres.FinalAmount
+	}
 
 	switch req.Type {
 	case domain.InvoiceTypeSubscription:
@@ -118,25 +155,37 @@ func (s *invoiceService) CreateInvoice(ctx context.Context, workspaceID, userID 
 	}
 
 	inv := &domain.Invoice{
-		ID:            invID.String(),
-		UserID:        userID,
-		WorkspaceID:   wsIDPtr,
-		PlanID:        resolvedPlanID,
-		Type:          req.Type,
-		Seats:         1,
-		Price:         req.Price,
-		TotalAmount:   totalAmount,
-		PeriodStart:   periodStart,
-		PeriodEnd:     periodEnd,
-		Status:        domain.InvoiceStatusPending,
-		PaymentMethod: req.PaymentMethod,
-		CreatedAt:     now,
-		UpdatedAt:     now,
+		ID:             invID.String(),
+		UserID:         userID,
+		WorkspaceID:    wsIDPtr,
+		PlanID:         resolvedPlanID,
+		Type:           req.Type,
+		Seats:          1,
+		Price:          req.Price,
+		TotalAmount:    totalAmount,
+		PeriodStart:    periodStart,
+		PeriodEnd:      periodEnd,
+		Status:         domain.InvoiceStatusPending,
+		PaymentMethod:  req.PaymentMethod,
+		VoucherID:      voucherID,
+		VoucherCode:    voucherCode,
+		DiscountAmount: discountAmount,
+		CreatedAt:      now,
+		UpdatedAt:      now,
 	}
 
 	if err := s.invoiceRepo.CreateInvoice(ctx, inv); err != nil {
 		log.Error().Err(err).Str("user_id", userID).Msg("Failed to create invoice")
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to create invoice", err)
+	}
+
+	// If voucher covers 100% of the price, activate the subscription immediately
+	if inv.TotalAmount <= 0 {
+		paidInv, payErr := s.applyPaidSubscription(ctx, inv, userID, "VOUCHER")
+		if payErr != nil {
+			return nil, payErr
+		}
+		return paidInv, nil
 	}
 
 	log.Info().Str("invoice_id", inv.ID).Str("user_id", userID).Str("type", string(inv.Type)).Msg("Invoice created successfully")

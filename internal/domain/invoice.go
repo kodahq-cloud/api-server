@@ -30,9 +30,12 @@ type Invoice struct {
 	TotalAmount   float64       `db:"total_amount" json:"total_amount"`
 	PeriodStart   *time.Time    `db:"period_start" json:"period_start,omitempty"`
 	PeriodEnd     *time.Time    `db:"period_end" json:"period_end,omitempty"`
-	Status        InvoiceStatus `db:"status" json:"status"`
-	PaymentMethod string        `db:"payment_method" json:"payment_method,omitempty"`
-	Note          string        `db:"note" json:"note,omitempty"`
+	Status         InvoiceStatus `db:"status" json:"status"`
+	PaymentMethod  string        `db:"payment_method" json:"payment_method,omitempty"`
+	VoucherID      *string       `db:"voucher_id" json:"voucher_id,omitempty"`
+	VoucherCode    string        `db:"voucher_code" json:"voucher_code,omitempty"`
+	DiscountAmount float64       `db:"discount_amount" json:"discount_amount"`
+	Note           string        `db:"note" json:"note,omitempty"`
 	PaidAt        *time.Time    `db:"paid_at" json:"paid_at,omitempty"`
 	CreatedAt     time.Time     `db:"created_at" json:"created_at"`
 	UpdatedAt     time.Time     `db:"updated_at" json:"updated_at"`

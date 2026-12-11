@@ -1,0 +1,303 @@
+package postgres
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+
+	sq "github.com/Masterminds/squirrel"
+	"github.com/google/uuid"
+	"github.com/jmoiron/sqlx"
+	"github.com/kodahq-cloud/api-server/internal/domain"
+	"github.com/kodahq-cloud/api-server/internal/ports"
+)
+
+type voucherRepository struct {
+	db      *sqlx.DB
+	builder sq.StatementBuilderType
+}
+
+func NewVoucherRepository(db *sqlx.DB) ports.VoucherRepository {
+	return &voucherRepository{
+		db:      db,
+		builder: sq.StatementBuilder.PlaceholderFormat(sq.Dollar),
+	}
+}
+
+func (r *voucherRepository) Create(ctx context.Context, voucher *domain.Voucher) error {
+	if voucher.ID == "" {
+		id, err := uuid.NewV7()
+		if err != nil {
+			id = uuid.Must(uuid.NewRandom())
+		}
+		voucher.ID = id.String()
+	}
+
+	tx, err := r.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	query, args, err := r.builder.
+		Insert("vouchers").
+		Columns("id", "code", "description", "discount_type", "discount_value", "start_date", "end_date", "is_active", "created_at", "updated_at").
+		Values(voucher.ID, voucher.Code, voucher.Description, voucher.DiscountType, voucher.DiscountValue, voucher.StartDate, voucher.EndDate, voucher.IsActive, voucher.CreatedAt, voucher.UpdatedAt).
+		ToSql()
+	if err != nil {
+		return fmt.Errorf("failed to build insert voucher query: %w", err)
+	}
+
+	if _, err := tx.ExecContext(ctx, query, args...); err != nil {
+		if strings.Contains(err.Error(), "duplicate key") || strings.Contains(err.Error(), "unique") {
+			return domain.ErrConflict
+		}
+		return fmt.Errorf("failed to insert voucher: %w", err)
+	}
+
+	if err := r.replaceRelations(ctx, tx, voucher.ID, voucher.PlanIDs, voucher.UserIDs); err != nil {
+		return err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("failed to commit voucher transaction: %w", err)
+	}
+	return nil
+}
+
+func (r *voucherRepository) Update(ctx context.Context, voucher *domain.Voucher) error {
+	tx, err := r.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	query, args, err := r.builder.
+		Update("vouchers").
+		Set("code", voucher.Code).
+		Set("description", voucher.Description).
+		Set("discount_type", voucher.DiscountType).
+		Set("discount_value", voucher.DiscountValue).
+		Set("start_date", voucher.StartDate).
+		Set("end_date", voucher.EndDate).
+		Set("is_active", voucher.IsActive).
+		Set("updated_at", voucher.UpdatedAt).
+		Where(sq.Eq{"id": voucher.ID}).
+		ToSql()
+	if err != nil {
+		return fmt.Errorf("failed to build update voucher query: %w", err)
+	}
+
+	res, err := tx.ExecContext(ctx, query, args...)
+	if err != nil {
+		if strings.Contains(err.Error(), "duplicate key") || strings.Contains(err.Error(), "unique") {
+			return domain.ErrConflict
+		}
+		return fmt.Errorf("failed to update voucher: %w", err)
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return domain.ErrNotFound
+	}
+
+	if err := r.replaceRelations(ctx, tx, voucher.ID, voucher.PlanIDs, voucher.UserIDs); err != nil {
+		return err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("failed to commit voucher update: %w", err)
+	}
+	return nil
+}
+
+func (r *voucherRepository) replaceRelations(ctx context.Context, tx *sqlx.Tx, voucherID string, planIDs, userIDs []string) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM voucher_plans WHERE voucher_id = $1`, voucherID); err != nil {
+		return fmt.Errorf("failed to clear voucher plans: %w", err)
+	}
+	for _, pid := range uniqueNonEmpty(planIDs) {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO voucher_plans (voucher_id, plan_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, voucherID, pid); err != nil {
+			return fmt.Errorf("failed to insert voucher plan: %w", err)
+		}
+	}
+
+	if _, err := tx.ExecContext(ctx, `DELETE FROM voucher_users WHERE voucher_id = $1`, voucherID); err != nil {
+		return fmt.Errorf("failed to clear voucher users: %w", err)
+	}
+	for _, uid := range uniqueNonEmpty(userIDs) {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO voucher_users (voucher_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, voucherID, uid); err != nil {
+			return fmt.Errorf("failed to insert voucher user: %w", err)
+		}
+	}
+	return nil
+}
+
+func (r *voucherRepository) Delete(ctx context.Context, id string) error {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM vouchers WHERE id = $1`, id)
+	if err != nil {
+		return fmt.Errorf("failed to delete voucher: %w", err)
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+func (r *voucherRepository) GetByID(ctx context.Context, id string) (*domain.Voucher, error) {
+	var v domain.Voucher
+	err := r.db.GetContext(ctx, &v, `
+		SELECT id, code, description, discount_type, discount_value, start_date, end_date, is_active, created_at, updated_at
+		FROM vouchers WHERE id = $1
+	`, id)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, domain.ErrNotFound
+		}
+		return nil, fmt.Errorf("failed to get voucher by id: %w", err)
+	}
+	if err := r.hydrateRelations(ctx, &v); err != nil {
+		return nil, err
+	}
+	return &v, nil
+}
+
+func (r *voucherRepository) GetByCode(ctx context.Context, code string) (*domain.Voucher, error) {
+	var v domain.Voucher
+	err := r.db.GetContext(ctx, &v, `
+		SELECT id, code, description, discount_type, discount_value, start_date, end_date, is_active, created_at, updated_at
+		FROM vouchers WHERE UPPER(code) = UPPER($1)
+	`, strings.TrimSpace(code))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, domain.ErrNotFound
+		}
+		return nil, fmt.Errorf("failed to get voucher by code: %w", err)
+	}
+	if err := r.hydrateRelations(ctx, &v); err != nil {
+		return nil, err
+	}
+	return &v, nil
+}
+
+func (r *voucherRepository) List(ctx context.Context, filter domain.VoucherListFilter) ([]domain.Voucher, int64, error) {
+	page := filter.Page
+	if page < 1 {
+		page = 1
+	}
+	limit := filter.Limit
+	if limit < 1 {
+		limit = 20
+	}
+	if limit > 100 {
+		limit = 100
+	}
+
+	countBuilder := r.builder.Select("COUNT(*)").From("vouchers")
+	selectBuilder := r.builder.
+		Select("id", "code", "description", "discount_type", "discount_value", "start_date", "end_date", "is_active", "created_at", "updated_at").
+		From("vouchers")
+
+	if search := strings.TrimSpace(filter.Search); search != "" {
+		pattern := "%" + search + "%"
+		pred := sq.Or{
+			sq.ILike{"code": pattern},
+			sq.ILike{"description": pattern},
+		}
+		countBuilder = countBuilder.Where(pred)
+		selectBuilder = selectBuilder.Where(pred)
+	}
+
+	if filter.IsActive != nil {
+		countBuilder = countBuilder.Where(sq.Eq{"is_active": *filter.IsActive})
+		selectBuilder = selectBuilder.Where(sq.Eq{"is_active": *filter.IsActive})
+	}
+
+	countSQL, countArgs, err := countBuilder.ToSql()
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to build voucher count query: %w", err)
+	}
+	var total int64
+	if err := r.db.GetContext(ctx, &total, countSQL, countArgs...); err != nil {
+		return nil, 0, fmt.Errorf("failed to count vouchers: %w", err)
+	}
+
+	offset := (page - 1) * limit
+	selectSQL, selectArgs, err := selectBuilder.
+		OrderBy("created_at DESC").
+		Limit(uint64(limit)).
+		Offset(uint64(offset)).
+		ToSql()
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to build voucher list query: %w", err)
+	}
+
+	var list []domain.Voucher
+	if err := r.db.SelectContext(ctx, &list, selectSQL, selectArgs...); err != nil {
+		return nil, 0, fmt.Errorf("failed to list vouchers: %w", err)
+	}
+	if list == nil {
+		list = []domain.Voucher{}
+	}
+
+	for i := range list {
+		if err := r.hydrateRelations(ctx, &list[i]); err != nil {
+			return nil, 0, err
+		}
+	}
+
+	return list, total, nil
+}
+
+func (r *voucherRepository) hydrateRelations(ctx context.Context, v *domain.Voucher) error {
+	var plans []domain.VoucherPlanSummary
+	if err := r.db.SelectContext(ctx, &plans, `
+		SELECT p.id, p.name, p.type
+		FROM voucher_plans vp
+		JOIN plans p ON p.id = vp.plan_id
+		WHERE vp.voucher_id = $1
+		ORDER BY p.sort_order ASC
+	`, v.ID); err != nil {
+		return fmt.Errorf("failed to load voucher plans: %w", err)
+	}
+	v.Plans = plans
+	v.PlanIDs = make([]string, 0, len(plans))
+	for _, p := range plans {
+		v.PlanIDs = append(v.PlanIDs, p.ID)
+	}
+
+	var users []domain.VoucherUserSummary
+	if err := r.db.SelectContext(ctx, &users, `
+		SELECT u.id, u.name, u.email
+		FROM voucher_users vu
+		JOIN users u ON u.id = vu.user_id
+		WHERE vu.voucher_id = $1
+		ORDER BY u.name ASC
+	`, v.ID); err != nil {
+		return fmt.Errorf("failed to load voucher users: %w", err)
+	}
+	v.Users = users
+	v.UserIDs = make([]string, 0, len(users))
+	for _, u := range users {
+		v.UserIDs = append(v.UserIDs, u.ID)
+	}
+	return nil
+}
+
+func uniqueNonEmpty(items []string) []string {
+	seen := make(map[string]struct{}, len(items))
+	out := make([]string, 0, len(items))
+	for _, item := range items {
+		trimmed := strings.TrimSpace(item)
+		if trimmed == "" {
+			continue
+		}
+		if _, ok := seen[trimmed]; ok {
+			continue
+		}
+		seen[trimmed] = struct{}{}
+		out = append(out, trimmed)
+	}
+	return out
+}

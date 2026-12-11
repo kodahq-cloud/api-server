@@ -352,7 +352,7 @@ func TestNewRouter(t *testing.T) {
 	}
 	tokenMaker, _ := security.NewPasetoMaker(cfg)
 
-	r := httpAdapter.NewRouter(userH, authH, wsH, projH, invH, nil, payH, nil, nil, tokenMaker)
+	r := httpAdapter.NewRouter(userH, authH, wsH, projH, invH, nil, payH, nil, nil, nil, tokenMaker)
 
 	// 1. Health check
 	req := httptest.NewRequest("GET", "/health", nil)

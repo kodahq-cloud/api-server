@@ -39,6 +39,7 @@ type CreateInvoiceRequest struct {
 	Seats         int                `json:"seats"`
 	Price         float64            `json:"price"`
 	PaymentMethod string             `json:"payment_method"`
+	VoucherCode   string             `json:"voucher_code"`
 }
 
 type InvoiceService interface {

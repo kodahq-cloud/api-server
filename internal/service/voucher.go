@@ -1,0 +1,322 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"math"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/kodahq-cloud/api-server/internal/domain"
+	"github.com/kodahq-cloud/api-server/internal/ports"
+	"github.com/kodahq-cloud/api-server/pkg/utils"
+)
+
+type voucherService struct {
+	voucherRepo ports.VoucherRepository
+	invoiceRepo ports.InvoiceRepository
+}
+
+func NewVoucherService(
+	voucherRepo ports.VoucherRepository,
+	invoiceRepo ports.InvoiceRepository,
+) ports.VoucherService {
+	return &voucherService{
+		voucherRepo: voucherRepo,
+		invoiceRepo: invoiceRepo,
+	}
+}
+
+func normalizeVoucherCode(code string) string {
+	return strings.ToUpper(strings.TrimSpace(code))
+}
+
+func validateVoucherPayload(discountType domain.VoucherDiscountType, discountValue float64, startDate, endDate time.Time) error {
+	if discountType != domain.VoucherDiscountTypePercentage && discountType != domain.VoucherDiscountTypeFixed {
+		return utils.NewAppError(http.StatusBadRequest, "discount_type must be 'percentage' or 'fixed'", nil)
+	}
+	if discountValue <= 0 {
+		return utils.NewAppError(http.StatusBadRequest, "discount_value must be greater than 0", nil)
+	}
+	if discountType == domain.VoucherDiscountTypePercentage && discountValue > 100 {
+		return utils.NewAppError(http.StatusBadRequest, "percentage discount_value cannot exceed 100", nil)
+	}
+	if endDate.Before(startDate) {
+		return utils.NewAppError(http.StatusBadRequest, "end_date must be after start_date", nil)
+	}
+	return nil
+}
+
+func (s *voucherService) CreateVoucher(ctx context.Context, req domain.CreateVoucherRequest) (*domain.Voucher, error) {
+	code := normalizeVoucherCode(req.Code)
+	if len(code) < 2 || len(code) > 50 {
+		return nil, utils.NewAppError(http.StatusBadRequest, "voucher code must be between 2 and 50 characters", nil)
+	}
+	if err := validateVoucherPayload(req.DiscountType, req.DiscountValue, req.StartDate, req.EndDate); err != nil {
+		return nil, err
+	}
+
+	isActive := true
+	if req.IsActive != nil {
+		isActive = *req.IsActive
+	}
+
+	now := time.Now().UTC()
+	id, err := uuid.NewV7()
+	if err != nil {
+		id = uuid.Must(uuid.NewRandom())
+	}
+
+	v := &domain.Voucher{
+		ID:            id.String(),
+		Code:          code,
+		Description:   strings.TrimSpace(req.Description),
+		DiscountType:  req.DiscountType,
+		DiscountValue: req.DiscountValue,
+		StartDate:     req.StartDate.UTC(),
+		EndDate:       req.EndDate.UTC(),
+		IsActive:      isActive,
+		PlanIDs:       req.PlanIDs,
+		UserIDs:       req.UserIDs,
+		CreatedAt:     now,
+		UpdatedAt:     now,
+	}
+
+	if err := s.voucherRepo.Create(ctx, v); err != nil {
+		if errors.Is(err, domain.ErrConflict) {
+			return nil, utils.NewAppError(http.StatusConflict, "voucher code already exists", err)
+		}
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to create voucher", err)
+	}
+
+	return s.voucherRepo.GetByID(ctx, v.ID)
+}
+
+func (s *voucherService) UpdateVoucher(ctx context.Context, id string, req domain.UpdateVoucherRequest) (*domain.Voucher, error) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return nil, domain.ErrInvalidInput
+	}
+
+	code := normalizeVoucherCode(req.Code)
+	if len(code) < 2 || len(code) > 50 {
+		return nil, utils.NewAppError(http.StatusBadRequest, "voucher code must be between 2 and 50 characters", nil)
+	}
+	if err := validateVoucherPayload(req.DiscountType, req.DiscountValue, req.StartDate, req.EndDate); err != nil {
+		return nil, err
+	}
+
+	existing, err := s.voucherRepo.GetByID(ctx, id)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil, domain.ErrNotFound
+		}
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to get voucher", err)
+	}
+
+	existing.Code = code
+	existing.Description = strings.TrimSpace(req.Description)
+	existing.DiscountType = req.DiscountType
+	existing.DiscountValue = req.DiscountValue
+	existing.StartDate = req.StartDate.UTC()
+	existing.EndDate = req.EndDate.UTC()
+	existing.IsActive = req.IsActive
+	existing.PlanIDs = req.PlanIDs
+	existing.UserIDs = req.UserIDs
+	existing.UpdatedAt = time.Now().UTC()
+
+	if err := s.voucherRepo.Update(ctx, existing); err != nil {
+		if errors.Is(err, domain.ErrConflict) {
+			return nil, utils.NewAppError(http.StatusConflict, "voucher code already exists", err)
+		}
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil, domain.ErrNotFound
+		}
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to update voucher", err)
+	}
+
+	return s.voucherRepo.GetByID(ctx, id)
+}
+
+func (s *voucherService) DeleteVoucher(ctx context.Context, id string) error {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return domain.ErrInvalidInput
+	}
+	if err := s.voucherRepo.Delete(ctx, id); err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return domain.ErrNotFound
+		}
+		return utils.NewAppError(http.StatusInternalServerError, "failed to delete voucher", err)
+	}
+	return nil
+}
+
+func (s *voucherService) GetVoucher(ctx context.Context, id string) (*domain.Voucher, error) {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return nil, domain.ErrInvalidInput
+	}
+	v, err := s.voucherRepo.GetByID(ctx, id)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil, domain.ErrNotFound
+		}
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to get voucher", err)
+	}
+	return v, nil
+}
+
+func (s *voucherService) ListVouchers(ctx context.Context, filter domain.VoucherListFilter) (*domain.VoucherListResponse, error) {
+	if filter.Page < 1 {
+		filter.Page = 1
+	}
+	if filter.Limit < 1 {
+		filter.Limit = 20
+	}
+	list, total, err := s.voucherRepo.List(ctx, filter)
+	if err != nil {
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to list vouchers", err)
+	}
+	return &domain.VoucherListResponse{
+		Vouchers: list,
+		Total:    total,
+		Page:     filter.Page,
+		Limit:    filter.Limit,
+	}, nil
+}
+
+func (s *voucherService) ValidateVoucher(ctx context.Context, code, planID, userID string) (*domain.ValidateVoucherResult, error) {
+	code = normalizeVoucherCode(code)
+	planID = strings.TrimSpace(planID)
+	userID = strings.TrimSpace(userID)
+
+	if code == "" {
+		return &domain.ValidateVoucherResult{
+			Valid:   false,
+			Message: "Voucher code is required",
+		}, nil
+	}
+
+	planPrice, err := s.resolvePlanPrice(ctx, planID)
+	if err != nil || planPrice <= 0 {
+		return &domain.ValidateVoucherResult{
+			Valid:   false,
+			Message: "Selected plan is not eligible for a voucher",
+		}, nil
+	}
+
+	v, err := s.voucherRepo.GetByCode(ctx, code)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return &domain.ValidateVoucherResult{
+				Valid:          false,
+				Message:        "Voucher code not found",
+				OriginalAmount: planPrice,
+				FinalAmount:    planPrice,
+			}, nil
+		}
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to validate voucher", err)
+	}
+
+	if !v.IsActive {
+		return &domain.ValidateVoucherResult{
+			Valid:          false,
+			Message:        "Voucher is inactive",
+			OriginalAmount: planPrice,
+			FinalAmount:    planPrice,
+		}, nil
+	}
+
+	now := time.Now().UTC()
+	if now.Before(v.StartDate) {
+		return &domain.ValidateVoucherResult{
+			Valid:          false,
+			Message:        "Voucher is not active yet",
+			OriginalAmount: planPrice,
+			FinalAmount:    planPrice,
+		}, nil
+	}
+	if now.After(v.EndDate) {
+		return &domain.ValidateVoucherResult{
+			Valid:          false,
+			Message:        "Voucher has expired",
+			OriginalAmount: planPrice,
+			FinalAmount:    planPrice,
+		}, nil
+	}
+
+	if len(v.PlanIDs) > 0 && !containsString(v.PlanIDs, planID) {
+		return &domain.ValidateVoucherResult{
+			Valid:          false,
+			Message:        "Voucher is not valid for the selected plan",
+			OriginalAmount: planPrice,
+			FinalAmount:    planPrice,
+		}, nil
+	}
+
+	if len(v.UserIDs) > 0 && !containsString(v.UserIDs, userID) {
+		return &domain.ValidateVoucherResult{
+			Valid:          false,
+			Message:        "Voucher is not valid for your account",
+			OriginalAmount: planPrice,
+			FinalAmount:    planPrice,
+		}, nil
+	}
+
+	var discountAmount float64
+	if v.DiscountType == domain.VoucherDiscountTypePercentage {
+		discountAmount = math.Round(planPrice * (v.DiscountValue / 100.0))
+	} else {
+		discountAmount = v.DiscountValue
+	}
+	if discountAmount > planPrice {
+		discountAmount = planPrice
+	}
+	if discountAmount < 0 {
+		discountAmount = 0
+	}
+	finalAmount := math.Max(0, planPrice-discountAmount)
+
+	return &domain.ValidateVoucherResult{
+		Valid:          true,
+		Message:        "Voucher applied successfully",
+		VoucherID:      v.ID,
+		Code:           v.Code,
+		Description:    v.Description,
+		DiscountType:   v.DiscountType,
+		DiscountValue:  v.DiscountValue,
+		OriginalAmount: planPrice,
+		DiscountAmount: discountAmount,
+		FinalAmount:    finalAmount,
+	}, nil
+}
+
+func (s *voucherService) resolvePlanPrice(ctx context.Context, planID string) (float64, error) {
+	var plans []*domain.PlanPricing
+	if s.invoiceRepo != nil {
+		if dbPlans, err := s.invoiceRepo.GetPlans(ctx); err == nil && len(dbPlans) > 0 {
+			plans = dbPlans
+		}
+	}
+	if len(plans) == 0 {
+		plans = defaultProPlans()
+	}
+	for _, p := range plans {
+		if p != nil && p.ID == planID {
+			return p.DiscountedPricePerSeat, nil
+		}
+	}
+	return 0, domain.ErrNotFound
+}
+
+func containsString(list []string, target string) bool {
+	for _, item := range list {
+		if item == target {
+			return true
+		}
+	}
+	return false
+}
