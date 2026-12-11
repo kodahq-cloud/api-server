@@ -32,6 +32,16 @@ func (m *mockReleaseService) ListReleases(ctx context.Context, platform *domain.
 	return m.releases, nil
 }
 
+func (m *mockReleaseService) ListReleasesPaginated(ctx context.Context, platform *domain.ReleasePlatform, page, limit int) (*domain.PaginatedReleasesResponse, error) {
+	return &domain.PaginatedReleasesResponse{
+		Items:      m.releases,
+		Total:      len(m.releases),
+		Page:       page,
+		Limit:      limit,
+		TotalPages: 1,
+	}, nil
+}
+
 func (m *mockReleaseService) TrackDownload(ctx context.Context, downloadID string) error {
 	return nil
 }

@@ -28,6 +28,16 @@ func (m *mockReleaseServiceGRPC) ListReleases(ctx context.Context, platform *dom
 	return []*domain.ReleaseDetailResponse{m.latest}, nil
 }
 
+func (m *mockReleaseServiceGRPC) ListReleasesPaginated(ctx context.Context, platform *domain.ReleasePlatform, page, limit int) (*domain.PaginatedReleasesResponse, error) {
+	return &domain.PaginatedReleasesResponse{
+		Items:      []*domain.ReleaseDetailResponse{m.latest},
+		Total:      1,
+		Page:       page,
+		Limit:      limit,
+		TotalPages: 1,
+	}, nil
+}
+
 func (m *mockReleaseServiceGRPC) TrackDownload(ctx context.Context, downloadID string) error {
 	m.tracked = downloadID
 	return nil

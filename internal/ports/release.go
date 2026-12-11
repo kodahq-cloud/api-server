@@ -45,6 +45,7 @@ type ReleaseRepository interface {
 	GetLatestRelease(ctx context.Context) (*domain.AppRelease, error)
 	GetReleaseByVersion(ctx context.Context, version string) (*domain.AppRelease, error)
 	ListReleases(ctx context.Context, platform *domain.ReleasePlatform) ([]*domain.AppRelease, error)
+	ListReleasesPaginated(ctx context.Context, platform *domain.ReleasePlatform, page, limit int) ([]*domain.AppRelease, int, error)
 	GetDownloadsByReleaseID(ctx context.Context, releaseID string) ([]domain.AppReleaseDownload, error)
 	IncrementDownloadCount(ctx context.Context, downloadID string) error
 	PublishRelease(ctx context.Context, rel *domain.AppRelease, downloads []domain.AppReleaseDownload) (*domain.AppRelease, error)
@@ -60,6 +61,7 @@ type ReleaseService interface {
 	GetLatestRelease(ctx context.Context) (*domain.ReleaseDetailResponse, error)
 	GetReleaseByVersion(ctx context.Context, version string) (*domain.ReleaseDetailResponse, error)
 	ListReleases(ctx context.Context, platform *domain.ReleasePlatform) ([]*domain.ReleaseDetailResponse, error)
+	ListReleasesPaginated(ctx context.Context, platform *domain.ReleasePlatform, page, limit int) (*domain.PaginatedReleasesResponse, error)
 	TrackDownload(ctx context.Context, downloadID string) error
 	PublishRelease(ctx context.Context, req PublishReleaseRequest) (*domain.ReleaseDetailResponse, error)
 

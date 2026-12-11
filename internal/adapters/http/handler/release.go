@@ -4,6 +4,7 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/kodahq-cloud/api-server/internal/domain"
@@ -59,11 +60,37 @@ func (h *ReleaseHandler) GetReleaseByVersion(w http.ResponseWriter, r *http.Requ
 
 // ListReleases handles GET /releases
 func (h *ReleaseHandler) ListReleases(w http.ResponseWriter, r *http.Request) {
-	platformQuery := r.URL.Query().Get("platform")
+	q := r.URL.Query()
+	platformQuery := q.Get("platform")
 	var platformPtr *domain.ReleasePlatform
 	if platformQuery != "" {
 		p := domain.ReleasePlatform(platformQuery)
 		platformPtr = &p
+	}
+
+	if q.Has("page") || q.Has("limit") {
+		page := 1
+		if rawPage := strings.TrimSpace(q.Get("page")); rawPage != "" {
+			if parsed, err := strconv.Atoi(rawPage); err == nil && parsed > 0 {
+				page = parsed
+			}
+		}
+
+		limit := 10
+		if rawLimit := strings.TrimSpace(q.Get("limit")); rawLimit != "" {
+			if parsed, err := strconv.Atoi(rawLimit); err == nil && parsed > 0 {
+				limit = parsed
+			}
+		}
+
+		paginated, err := h.releaseService.ListReleasesPaginated(r.Context(), platformPtr, page, limit)
+		if err != nil {
+			ResponseError(w, r, err)
+			return
+		}
+
+		ResponseOK(w, r, "Releases retrieved successfully", paginated)
+		return
 	}
 
 	releases, err := h.releaseService.ListReleases(r.Context(), platformPtr)

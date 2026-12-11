@@ -29,6 +29,10 @@ func (m *mockReleaseRepo) ListReleases(ctx context.Context, platform *domain.Rel
 	return m.releases, nil
 }
 
+func (m *mockReleaseRepo) ListReleasesPaginated(ctx context.Context, platform *domain.ReleasePlatform, page, limit int) ([]*domain.AppRelease, int, error) {
+	return m.releases, len(m.releases), nil
+}
+
 func (m *mockReleaseRepo) GetDownloadsByReleaseID(ctx context.Context, releaseID string) ([]domain.AppReleaseDownload, error) {
 	return m.latestRelease.Downloads, nil
 }

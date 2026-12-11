@@ -94,3 +94,12 @@ type ReleaseDetailResponse struct {
 	Platforms  map[ReleasePlatform][]AppReleaseDownload `json:"platforms"`
 	Histories  []AppReleaseHistory                      `json:"histories,omitempty"`
 }
+
+// PaginatedReleasesResponse represents a paginated list of releases for public consumption
+type PaginatedReleasesResponse struct {
+	Items      []*ReleaseDetailResponse `json:"items"`
+	Total      int                      `json:"total"`
+	Page       int                      `json:"page"`
+	Limit      int                      `json:"limit"`
+	TotalPages int                      `json:"total_pages"`
+}

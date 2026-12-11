@@ -56,6 +56,41 @@ func (s *releaseService) ListReleases(ctx context.Context, platform *domain.Rele
 	return responses, nil
 }
 
+func (s *releaseService) ListReleasesPaginated(ctx context.Context, platform *domain.ReleasePlatform, page, limit int) (*domain.PaginatedReleasesResponse, error) {
+	if page < 1 {
+		page = 1
+	}
+	if limit < 1 {
+		limit = 10
+	}
+	if limit > 50 {
+		limit = 50
+	}
+
+	releases, total, err := s.releaseRepo.ListReleasesPaginated(ctx, platform, page, limit)
+	if err != nil {
+		return nil, err
+	}
+
+	items := make([]*domain.ReleaseDetailResponse, 0, len(releases))
+	for _, rel := range releases {
+		items = append(items, s.mapReleaseToResponse(ctx, rel))
+	}
+
+	totalPages := 0
+	if total > 0 {
+		totalPages = (total + limit - 1) / limit
+	}
+
+	return &domain.PaginatedReleasesResponse{
+		Items:      items,
+		Total:      total,
+		Page:       page,
+		Limit:      limit,
+		TotalPages: totalPages,
+	}, nil
+}
+
 func (s *releaseService) TrackDownload(ctx context.Context, downloadID string) error {
 	return s.releaseRepo.IncrementDownloadCount(ctx, downloadID)
 }

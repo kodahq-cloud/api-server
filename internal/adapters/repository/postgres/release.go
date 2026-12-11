@@ -133,6 +133,80 @@ func (r *releaseRepository) ListReleases(ctx context.Context, platform *domain.R
 	return releases, nil
 }
 
+func (r *releaseRepository) ListReleasesPaginated(ctx context.Context, platform *domain.ReleasePlatform, page, limit int) ([]*domain.AppRelease, int, error) {
+	if page < 1 {
+		page = 1
+	}
+	if limit < 1 {
+		limit = 10
+	}
+	offset := (page - 1) * limit
+
+	countBuilder := r.builder.
+		Select("COUNT(*)").
+		From("app_releases").
+		Where(sq.Eq{"status": domain.ReleaseStatusApproved})
+
+	listBuilder := r.builder.
+		Select("id", "version", "title", "changelog", "is_latest", "status", "released_at", "created_at", "updated_at").
+		From("app_releases").
+		Where(sq.Eq{"status": domain.ReleaseStatusApproved}).
+		OrderBy("released_at DESC").
+		Limit(uint64(limit)).
+		Offset(uint64(offset))
+
+	if platform != nil && *platform != "" {
+		platformFilter := sq.Expr("EXISTS (SELECT 1 FROM app_release_downloads d WHERE d.release_id = app_releases.id AND d.platform = ?)", string(*platform))
+		countBuilder = countBuilder.Where(platformFilter)
+		listBuilder = listBuilder.Where(platformFilter)
+	}
+
+	countQuery, countArgs, err := countBuilder.ToSql()
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to build count query for releases: %w", err)
+	}
+
+	var total int
+	if err := r.db.GetContext(ctx, &total, countQuery, countArgs...); err != nil {
+		return nil, 0, fmt.Errorf("failed to count releases: %w", err)
+	}
+
+	if total == 0 {
+		return []*domain.AppRelease{}, 0, nil
+	}
+
+	query, args, err := listBuilder.ToSql()
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to build paginated query for releases: %w", err)
+	}
+
+	var releases []*domain.AppRelease
+	if err := r.db.SelectContext(ctx, &releases, query, args...); err != nil {
+		return nil, 0, fmt.Errorf("failed to select paginated releases: %w", err)
+	}
+
+	for _, rel := range releases {
+		downloads, err := r.GetDownloadsByReleaseID(ctx, rel.ID)
+		if err != nil {
+			return nil, 0, err
+		}
+
+		if platform != nil && *platform != "" {
+			var filtered []domain.AppReleaseDownload
+			for _, d := range downloads {
+				if d.Platform == *platform {
+					filtered = append(filtered, d)
+				}
+			}
+			rel.Downloads = filtered
+		} else {
+			rel.Downloads = downloads
+		}
+	}
+
+	return releases, total, nil
+}
+
 func (r *releaseRepository) GetDownloadsByReleaseID(ctx context.Context, releaseID string) ([]domain.AppReleaseDownload, error) {
 	query, args, err := r.builder.
 		Select("id", "release_id", "platform", "arch", "package_type", "file_name", "download_url", "file_size_bytes", "checksum_sha256", "download_count", "created_at").
