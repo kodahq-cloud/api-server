@@ -43,8 +43,21 @@ func dockerSocketPath() string {
 	return "/var/run/docker.sock"
 }
 
-func newDockerHTTPClient() *http.Client {
-	sock := dockerSocketPath()
+func dockerBaseURLAndClient() (string, *http.Client) {
+	if host := strings.TrimSpace(os.Getenv("DOCKER_HOST")); host != "" {
+		if strings.HasPrefix(host, "tcp://") || strings.HasPrefix(host, "http://") {
+			base := strings.TrimRight(strings.Replace(host, "tcp://", "http://", 1), "/")
+			return base, &http.Client{Timeout: 15 * time.Second}
+		}
+		if strings.HasPrefix(host, "unix://") {
+			sock := strings.TrimPrefix(host, "unix://")
+			return "http://docker", newUnixClient(sock)
+		}
+	}
+	return "http://docker", newUnixClient(dockerSocketPath())
+}
+
+func newUnixClient(sock string) *http.Client {
 	return &http.Client{
 		Timeout: 15 * time.Second,
 		Transport: &http.Transport{
@@ -57,8 +70,8 @@ func newDockerHTTPClient() *http.Client {
 }
 
 func (h *AdminHandler) ListDockerContainers(w http.ResponseWriter, r *http.Request) {
-	client := newDockerHTTPClient()
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, "http://docker/containers/json?all=true", nil)
+	baseURL, client := dockerBaseURLAndClient()
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, baseURL+"/containers/json?all=true", nil)
 	if err != nil {
 		ResponseError(w, r, utils.NewAppError(http.StatusInternalServerError, "failed to create docker request", err))
 		return
@@ -66,7 +79,7 @@ func (h *AdminHandler) ListDockerContainers(w http.ResponseWriter, r *http.Reque
 
 	resp, err := client.Do(req)
 	if err != nil {
-		ResponseError(w, r, utils.NewAppError(http.StatusBadGateway, "failed to connect to docker socket", err))
+		ResponseError(w, r, utils.NewAppError(http.StatusBadGateway, fmt.Sprintf("failed to connect to docker socket: %v", err), err))
 		return
 	}
 	defer resp.Body.Close()
@@ -132,9 +145,9 @@ func (h *AdminHandler) GetDockerContainerLogs(w http.ResponseWriter, r *http.Req
 	}
 
 	timestamps := r.URL.Query().Get("timestamps") != "false"
-	url := fmt.Sprintf("http://docker/containers/%s/logs?stdout=true&stderr=true&tail=%d&timestamps=%t", id, tail, timestamps)
+	baseURL, client := dockerBaseURLAndClient()
+	url := fmt.Sprintf("%s/containers/%s/logs?stdout=true&stderr=true&tail=%d&timestamps=%t", baseURL, id, tail, timestamps)
 
-	client := newDockerHTTPClient()
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, url, nil)
 	if err != nil {
 		ResponseError(w, r, utils.NewAppError(http.StatusInternalServerError, "failed to create docker log request", err))
@@ -143,7 +156,7 @@ func (h *AdminHandler) GetDockerContainerLogs(w http.ResponseWriter, r *http.Req
 
 	resp, err := client.Do(req)
 	if err != nil {
-		ResponseError(w, r, utils.NewAppError(http.StatusBadGateway, "failed to connect to docker socket", err))
+		ResponseError(w, r, utils.NewAppError(http.StatusBadGateway, fmt.Sprintf("failed to connect to docker socket: %v", err), err))
 		return
 	}
 	defer resp.Body.Close()
