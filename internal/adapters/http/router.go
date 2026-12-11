@@ -21,6 +21,7 @@ func NewRouter(
 	releaseHandler *handler.ReleaseHandler,
 	paymentHandler *handler.PaymentHandler,
 	adminHandler *handler.AdminHandler,
+	feedbackHandler *handler.FeedbackHandler,
 	tokenMaker ports.TokenMaker,
 ) *chi.Mux {
 	r := chi.NewRouter()
@@ -96,6 +97,14 @@ func NewRouter(
 			r.Get("/invoices/{id}", invoiceHandler.GetInvoiceByID)
 			r.Post("/invoices/{id}/pay", invoiceHandler.PayInvoice)
 		}
+
+		// Feedback endpoints
+		if feedbackHandler != nil {
+			r.Post("/feedbacks", feedbackHandler.CreateFeedback)
+			r.Get("/feedbacks", feedbackHandler.ListMyFeedbacks)
+			r.Get("/feedbacks/{id}", feedbackHandler.GetMyFeedbackDetail)
+			r.Post("/feedbacks/{id}/reply", feedbackHandler.ReplyMyFeedback)
+		}
 	})
 
 	// Admin REST API
@@ -127,6 +136,13 @@ func NewRouter(
 				r.Get("/releases/{id}", releaseHandler.AdminGetReleaseDetail)
 				r.Post("/releases/{id}/approve", releaseHandler.AdminApproveRelease)
 				r.Post("/releases/{id}/reject", releaseHandler.AdminRejectRelease)
+			}
+
+			if feedbackHandler != nil {
+				r.Get("/feedbacks", feedbackHandler.AdminListFeedbacks)
+				r.Get("/feedbacks/{id}", feedbackHandler.AdminGetFeedbackDetail)
+				r.Post("/feedbacks/{id}/reply", feedbackHandler.AdminReplyFeedback)
+				r.Patch("/feedbacks/{id}/status", feedbackHandler.AdminUpdateFeedbackStatus)
 			}
 		})
 	})

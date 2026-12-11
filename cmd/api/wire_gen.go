@@ -68,7 +68,10 @@ func InitializeServer(cfg *config.Config) (*chi.Mux, error) {
 	adminRepository := postgres.NewAdminRepository(db)
 	adminService := service.NewAdminService(adminRepository, tokenMaker, cfg)
 	adminHandler := handler.NewAdminHandler(adminService, validate)
-	mux := http.NewRouter(userHandler, authHandler, workspaceHandler, projectHandler, invoiceHandler, releaseHandler, paymentHandler, adminHandler, tokenMaker)
+	feedbackRepository := postgres.NewFeedbackRepository(db)
+	feedbackService := service.NewFeedbackService(feedbackRepository, userRepository, adminRepository)
+	feedbackHandler := handler.NewFeedbackHandler(feedbackService, validate)
+	mux := http.NewRouter(userHandler, authHandler, workspaceHandler, projectHandler, invoiceHandler, releaseHandler, paymentHandler, adminHandler, feedbackHandler, tokenMaker)
 	return mux, nil
 }
 
@@ -114,7 +117,10 @@ func InitializeApplication(cfg *config.Config) (*Application, error) {
 	adminRepository := postgres.NewAdminRepository(db)
 	adminService := service.NewAdminService(adminRepository, tokenMaker, cfg)
 	adminHandler := handler.NewAdminHandler(adminService, validate)
-	mux := http.NewRouter(userHandler, authHandler, workspaceHandler, projectHandler, invoiceHandler, releaseHandler, paymentHandler, adminHandler, tokenMaker)
+	feedbackRepository := postgres.NewFeedbackRepository(db)
+	feedbackService := service.NewFeedbackService(feedbackRepository, userRepository, adminRepository)
+	feedbackHandler := handler.NewFeedbackHandler(feedbackService, validate)
+	mux := http.NewRouter(userHandler, authHandler, workspaceHandler, projectHandler, invoiceHandler, releaseHandler, paymentHandler, adminHandler, feedbackHandler, tokenMaker)
 	grpcAuthHandler := grpc.NewAuthHandler(authService, userService, validate)
 	activityRepository := postgres.NewActivityRepository(db)
 	activityService := service.NewActivityService(activityRepository, projectRepository, workspaceRepository, userRepository)
@@ -128,7 +134,8 @@ func InitializeApplication(cfg *config.Config) (*Application, error) {
 	chatService := service.NewChatService(chatRepository, projectRepository, workspaceRepository, userRepository, eventBus)
 	chatHandler := grpc.NewChatHandler(chatService, eventBus)
 	releaseGRPCHandler := grpc.NewReleaseHandler(releaseService)
-	server, err := grpc.NewServer(cfg, tokenMaker, grpcAuthHandler, grpcWorkspaceHandler, grpcProjectHandler, grpcInvoiceHandler, eventHandler, chatHandler, releaseGRPCHandler)
+	feedbackGRPCHandler := grpc.NewFeedbackHandler(feedbackService)
+	server, err := grpc.NewServer(cfg, tokenMaker, grpcAuthHandler, grpcWorkspaceHandler, grpcProjectHandler, grpcInvoiceHandler, eventHandler, chatHandler, releaseGRPCHandler, feedbackGRPCHandler)
 	if err != nil {
 		return nil, err
 	}

@@ -32,6 +32,7 @@ func NewServer(
 	eventHandler *EventHandler,
 	chatHandler *ChatHandler,
 	releaseHandler *ReleaseHandler,
+	feedbackHandler *FeedbackHandler,
 ) (*Server, error) {
 	addr := fmt.Sprintf("%s:%s", cfg.GRPCHost, cfg.GRPCPort)
 	listener, err := net.Listen("tcp", addr)
@@ -62,6 +63,9 @@ func NewServer(
 	pb.RegisterEventServiceServer(grpcServer, eventHandler)
 	pb.RegisterChatServiceServer(grpcServer, chatHandler)
 	pb.RegisterReleaseServiceServer(grpcServer, releaseHandler)
+	if feedbackHandler != nil {
+		pb.RegisterFeedbackServiceServer(grpcServer, feedbackHandler)
+	}
 
 	if cfg.AppEnv == "development" {
 		reflection.Register(grpcServer)
