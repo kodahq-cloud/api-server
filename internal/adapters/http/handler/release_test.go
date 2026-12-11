@@ -1,6 +1,7 @@
 package handler_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -10,6 +11,8 @@ import (
 
 	"github.com/kodahq-cloud/api-server/internal/adapters/http/handler"
 	"github.com/kodahq-cloud/api-server/internal/domain"
+	"github.com/kodahq-cloud/api-server/internal/infrastructure/config"
+	"github.com/kodahq-cloud/api-server/internal/ports"
 )
 
 type mockReleaseService struct {
@@ -33,6 +36,10 @@ func (m *mockReleaseService) TrackDownload(ctx context.Context, downloadID strin
 	return nil
 }
 
+func (m *mockReleaseService) PublishRelease(ctx context.Context, req ports.PublishReleaseRequest) (*domain.ReleaseDetailResponse, error) {
+	return m.latestRelease, nil
+}
+
 func TestReleaseHandler_GetLatestRelease(t *testing.T) {
 	mockResp := &domain.ReleaseDetailResponse{
 		ID:         "rel-1",
@@ -54,7 +61,7 @@ func TestReleaseHandler_GetLatestRelease(t *testing.T) {
 	}
 
 	svc := &mockReleaseService{latestRelease: mockResp}
-	h := handler.NewReleaseHandler(svc)
+	h := handler.NewReleaseHandler(svc, nil)
 
 	req := httptest.NewRequest(http.MethodGet, "/releases/latest", nil)
 	w := httptest.NewRecorder()
@@ -72,5 +79,35 @@ func TestReleaseHandler_GetLatestRelease(t *testing.T) {
 
 	if resp.Msg != "Latest release retrieved successfully" {
 		t.Errorf("unexpected message: %s", resp.Msg)
+	}
+}
+
+func TestReleaseHandler_PublishRelease(t *testing.T) {
+	mockResp := &domain.ReleaseDetailResponse{
+		ID:       "rel-1",
+		Version:  "0.1.0",
+		Title:    "Koda API Desktop v0.1.0",
+		IsLatest: true,
+	}
+	svc := &mockReleaseService{latestRelease: mockResp}
+	h := handler.NewReleaseHandler(svc, &config.Config{ReleasePublishSecret: "super-secret"})
+
+	body := []byte(`{"version":"0.1.0","downloads":[{"platform":"linux","arch":"x64","package_type":"deb","file_name":"koda-api_0.1.0_linux_amd64.deb","download_url":"desktop/v0.1.0/koda-api_0.1.0_linux_amd64.deb"}]}`)
+
+	// 1. Missing/invalid secret -> 401
+	reqUnauth := httptest.NewRequest(http.MethodPost, "/releases/publish", bytes.NewReader(body))
+	wUnauth := httptest.NewRecorder()
+	h.PublishRelease(wUnauth, reqUnauth)
+	if wUnauth.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 without secret, got %d", wUnauth.Code)
+	}
+
+	// 2. Valid secret -> 200
+	reqOK := httptest.NewRequest(http.MethodPost, "/releases/publish", bytes.NewReader(body))
+	reqOK.Header.Set("X-Release-Secret", "super-secret")
+	wOK := httptest.NewRecorder()
+	h.PublishRelease(wOK, reqOK)
+	if wOK.Code != http.StatusOK {
+		t.Fatalf("expected 200 with valid secret, got %d (%s)", wOK.Code, wOK.Body.String())
 	}
 }

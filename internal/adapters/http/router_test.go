@@ -276,6 +276,10 @@ func (d *dummyInvoiceService) GetInvoiceByID(ctx context.Context, invoiceID, use
 	return &domain.Invoice{ID: invoiceID, UserID: userID, WorkspaceID: &ws1}, nil
 }
 
+func (d *dummyInvoiceService) CancelInvoice(ctx context.Context, invoiceID, userID string) (*domain.Invoice, error) {
+	return &domain.Invoice{ID: invoiceID, UserID: userID, Status: domain.InvoiceStatusCancelled}, nil
+}
+
 func (d *dummyInvoiceService) ListWorkspaceInvoices(ctx context.Context, workspaceID, userID string, filter ports.ListInvoicesFilter) (*ports.ListInvoicesResult, error) {
 	return &ports.ListInvoicesResult{
 		Invoices:   []*domain.Invoice{},

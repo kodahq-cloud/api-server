@@ -52,6 +52,7 @@ func NewRouter(
 			r.Get("/version/{version}", releaseHandler.GetReleaseByVersion)
 			r.Get("/", releaseHandler.ListReleases)
 			r.Post("/download/{id}/track", releaseHandler.TrackDownload)
+			r.Post("/publish", releaseHandler.PublishRelease)
 		})
 	}
 

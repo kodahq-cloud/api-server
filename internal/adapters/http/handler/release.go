@@ -1,9 +1,13 @@
 package handler
 
 import (
+	"crypto/subtle"
+	"encoding/json"
 	"net/http"
+	"strings"
 
 	"github.com/kodahq-cloud/api-server/internal/domain"
+	"github.com/kodahq-cloud/api-server/internal/infrastructure/config"
 	"github.com/kodahq-cloud/api-server/internal/ports"
 
 	"github.com/go-chi/chi/v5"
@@ -11,11 +15,17 @@ import (
 
 type ReleaseHandler struct {
 	releaseService ports.ReleaseService
+	publishSecret  string
 }
 
-func NewReleaseHandler(releaseService ports.ReleaseService) *ReleaseHandler {
+func NewReleaseHandler(releaseService ports.ReleaseService, cfg *config.Config) *ReleaseHandler {
+	secret := ""
+	if cfg != nil {
+		secret = strings.TrimSpace(cfg.ReleasePublishSecret)
+	}
 	return &ReleaseHandler{
 		releaseService: releaseService,
+		publishSecret:  secret,
 	}
 }
 
@@ -75,4 +85,40 @@ func (h *ReleaseHandler) TrackDownload(w http.ResponseWriter, r *http.Request) {
 
 	_ = h.releaseService.TrackDownload(r.Context(), downloadID)
 	ResponseOK(w, r, "Download tracked successfully", nil)
+}
+
+// PublishRelease handles POST /releases/publish (for CI/CD release automation)
+func (h *ReleaseHandler) PublishRelease(w http.ResponseWriter, r *http.Request) {
+	if h.publishSecret == "" {
+		ResponseError(w, r, domain.ErrUnauthorized)
+		return
+	}
+
+	provided := strings.TrimSpace(r.Header.Get("X-Release-Secret"))
+	if provided == "" {
+		authHeader := strings.TrimSpace(r.Header.Get("Authorization"))
+		if strings.HasPrefix(strings.ToLower(authHeader), "bearer ") {
+			provided = strings.TrimSpace(authHeader[7:])
+		}
+	}
+
+	if len(provided) != len(h.publishSecret) ||
+		subtle.ConstantTimeCompare([]byte(provided), []byte(h.publishSecret)) != 1 {
+		ResponseError(w, r, domain.ErrUnauthorized)
+		return
+	}
+
+	var req ports.PublishReleaseRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Invalid JSON request body", http.StatusBadRequest)
+		return
+	}
+
+	res, err := h.releaseService.PublishRelease(r.Context(), req)
+	if err != nil {
+		ResponseError(w, r, err)
+		return
+	}
+
+	ResponseOK(w, r, "Release published successfully", res)
 }

@@ -64,6 +64,7 @@ type Config struct {
 	S3SecretAccessKey    string        `mapstructure:"S3_SECRET_ACCESS_KEY"`
 	S3UsePathStyle       bool          `mapstructure:"S3_USE_PATH_STYLE"`
 	S3PresignExpiry      time.Duration `mapstructure:"S3_PRESIGN_EXPIRY"`
+	ReleasePublishSecret string        `mapstructure:"RELEASE_PUBLISH_SECRET"`
 }
 
 func LoadConfig(path string) (*Config, error) {

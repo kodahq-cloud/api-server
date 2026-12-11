@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/kodahq-cloud/api-server/internal/domain"
+	"github.com/kodahq-cloud/api-server/internal/ports"
 
 	pb "github.com/kodahq-cloud/proto/gen/go/koda-api/v1"
 )
@@ -30,6 +31,10 @@ func (m *mockReleaseServiceGRPC) ListReleases(ctx context.Context, platform *dom
 func (m *mockReleaseServiceGRPC) TrackDownload(ctx context.Context, downloadID string) error {
 	m.tracked = downloadID
 	return nil
+}
+
+func (m *mockReleaseServiceGRPC) PublishRelease(ctx context.Context, req ports.PublishReleaseRequest) (*domain.ReleaseDetailResponse, error) {
+	return m.latest, nil
 }
 
 func TestReleaseHandler_CheckUpdate(t *testing.T) {

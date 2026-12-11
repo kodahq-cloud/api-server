@@ -37,6 +37,12 @@ func (m *mockReleaseRepo) IncrementDownloadCount(ctx context.Context, downloadID
 	return nil
 }
 
+func (m *mockReleaseRepo) PublishRelease(ctx context.Context, rel *domain.AppRelease, downloads []domain.AppReleaseDownload) (*domain.AppRelease, error) {
+	rel.ID = "rel-published"
+	rel.Downloads = downloads
+	return rel, nil
+}
+
 func TestReleaseService_GetLatestRelease(t *testing.T) {
 	mockRel := &domain.AppRelease{
 		ID:         "rel-1",

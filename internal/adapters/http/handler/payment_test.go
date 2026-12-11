@@ -84,6 +84,9 @@ func (d *dummyInvoiceServiceForPayment) CreateInvoice(ctx context.Context, works
 func (d *dummyInvoiceServiceForPayment) GetInvoiceByID(ctx context.Context, invoiceID, userID string) (*domain.Invoice, error) {
 	return nil, nil
 }
+func (d *dummyInvoiceServiceForPayment) CancelInvoice(ctx context.Context, invoiceID, userID string) (*domain.Invoice, error) {
+	return nil, nil
+}
 func (d *dummyInvoiceServiceForPayment) ListWorkspaceInvoices(ctx context.Context, workspaceID, userID string, filter ports.ListInvoicesFilter) (*ports.ListInvoicesResult, error) {
 	return nil, nil
 }

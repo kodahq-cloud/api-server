@@ -5,11 +5,13 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/kodahq-cloud/api-server/internal/domain"
 	"github.com/kodahq-cloud/api-server/internal/ports"
 
 	sq "github.com/Masterminds/squirrel"
+	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 )
 
@@ -167,4 +169,89 @@ func (r *releaseRepository) IncrementDownloadCount(ctx context.Context, download
 	}
 
 	return nil
+}
+
+func (r *releaseRepository) PublishRelease(ctx context.Context, rel *domain.AppRelease, downloads []domain.AppReleaseDownload) (*domain.AppRelease, error) {
+	tx, err := r.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to begin publish release transaction: %w", err)
+	}
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	if rel.IsLatest {
+		if _, err := tx.ExecContext(ctx, `UPDATE app_releases SET is_latest = FALSE, updated_at = CURRENT_TIMESTAMP WHERE is_latest = TRUE`); err != nil {
+			return nil, fmt.Errorf("failed to clear previous latest release: %w", err)
+		}
+	}
+
+	releaseID := rel.ID
+	if releaseID == "" {
+		id, err := uuid.NewV7()
+		if err != nil {
+			id = uuid.New()
+		}
+		releaseID = id.String()
+	}
+
+	now := time.Now().UTC()
+	releasedAt := rel.ReleasedAt
+	if releasedAt.IsZero() {
+		releasedAt = now
+	}
+	status := rel.Status
+	if status == "" {
+		status = "published"
+	}
+
+	var saved domain.AppRelease
+	err = tx.QueryRowxContext(ctx, `
+		INSERT INTO app_releases (id, version, title, changelog, is_latest, status, released_at, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)
+		ON CONFLICT (version) DO UPDATE SET
+			title = EXCLUDED.title,
+			changelog = EXCLUDED.changelog,
+			is_latest = EXCLUDED.is_latest,
+			status = EXCLUDED.status,
+			released_at = EXCLUDED.released_at,
+			updated_at = CURRENT_TIMESTAMP
+		RETURNING id, version, title, changelog, is_latest, status, released_at, created_at, updated_at
+	`, releaseID, rel.Version, rel.Title, rel.Changelog, rel.IsLatest, status, releasedAt, now).StructScan(&saved)
+	if err != nil {
+		return nil, fmt.Errorf("failed to upsert app_releases: %w", err)
+	}
+
+	if _, err := tx.ExecContext(ctx, `DELETE FROM app_release_downloads WHERE release_id = $1`, saved.ID); err != nil {
+		return nil, fmt.Errorf("failed to clear existing release downloads: %w", err)
+	}
+
+	savedDownloads := make([]domain.AppReleaseDownload, 0, len(downloads))
+	for _, d := range downloads {
+		dlID := d.ID
+		if dlID == "" {
+			id, err := uuid.NewV7()
+			if err != nil {
+				id = uuid.New()
+			}
+			dlID = id.String()
+		}
+		var savedDL domain.AppReleaseDownload
+		err = tx.QueryRowxContext(ctx, `
+			INSERT INTO app_release_downloads (id, release_id, platform, arch, package_type, file_name, download_url, file_size_bytes, checksum_sha256, download_count, created_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 0, $10)
+			RETURNING id, release_id, platform, arch, package_type, file_name, download_url, file_size_bytes, checksum_sha256, download_count, created_at
+		`, dlID, saved.ID, d.Platform, d.Arch, d.PackageType, d.FileName, d.DownloadURL, d.FileSizeBytes, d.ChecksumSHA256, now).StructScan(&savedDL)
+		if err != nil {
+			return nil, fmt.Errorf("failed to insert app_release_downloads (%s): %w", d.FileName, err)
+		}
+		savedDownloads = append(savedDownloads, savedDL)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("failed to commit publish release transaction: %w", err)
+	}
+
+	saved.Downloads = savedDownloads
+	return &saved, nil
 }
