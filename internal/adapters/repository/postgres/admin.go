@@ -158,15 +158,14 @@ func (r *adminRepository) GetUserDetail(ctx context.Context, userID string) (*do
 		return nil, err
 	}
 
-	var workspaces []domain.Workspace
-	wsQuery := `
-		SELECT w.id, w.name, w.current_period_start, w.subscription_end_at, w.status, COALESCE(w.is_default, FALSE) AS is_default, w.created_at, w.updated_at, w.deleted_at
+	var workspaceCount int64
+	wsCountQuery := `
+		SELECT COUNT(*)
 		FROM workspaces w
 		INNER JOIN workspace_users wu ON wu.workspace_id = w.id
 		WHERE wu.user_id = $1 AND w.deleted_at IS NULL
-		ORDER BY w.is_default DESC, w.created_at DESC
 	`
-	if err := r.db.SelectContext(ctx, &workspaces, wsQuery, userID); err != nil {
+	if err := r.db.GetContext(ctx, &workspaceCount, wsCountQuery, userID); err != nil {
 		return nil, err
 	}
 
@@ -184,9 +183,10 @@ func (r *adminRepository) GetUserDetail(ctx context.Context, userID string) (*do
 	}
 
 	return &domain.AdminUserDetailResponse{
-		User:       user,
-		Workspaces: workspaces,
-		Invoices:   invoices,
+		User:           user,
+		WorkspaceCount: workspaceCount,
+		Workspaces:     []domain.Workspace{},
+		Invoices:       invoices,
 	}, nil
 }
 
@@ -267,6 +267,7 @@ func (r *adminRepository) GetDashboardSummary(ctx context.Context) (*domain.Dash
 			(SELECT COUNT(*) FROM users) AS total_users,
 			(SELECT COUNT(*) FROM users WHERE plan = 'pro' AND (subscription_end_at IS NULL OR subscription_end_at > NOW())) AS pro_users,
 			(SELECT COUNT(*) FROM users WHERE plan != 'pro' OR (subscription_end_at IS NOT NULL AND subscription_end_at <= NOW())) AS free_users,
+			(SELECT COUNT(*) FROM workspaces WHERE deleted_at IS NULL) AS total_workspaces,
 			(SELECT COUNT(DISTINCT session_id) FROM web_visitor_sessions WHERE last_seen_at >= NOW() - INTERVAL '5 minutes') AS online_visitors,
 			(SELECT COUNT(*) FROM web_visitor_sessions WHERE visit_date = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date) AS today_visitors,
 			(SELECT COALESCE(SUM(download_count), 0) FROM app_release_downloads) AS total_downloads

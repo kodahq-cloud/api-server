@@ -63,9 +63,10 @@ type AdminUserListResponse struct {
 }
 
 type AdminUserDetailResponse struct {
-	User       AdminUserSummary `json:"user"`
-	Workspaces []Workspace      `json:"workspaces"`
-	Invoices   []Invoice        `json:"invoices"`
+	User           AdminUserSummary `json:"user"`
+	WorkspaceCount int64            `json:"workspace_count"`
+	Workspaces     []Workspace      `json:"workspaces"`
+	Invoices       []Invoice        `json:"invoices"`
 }
 
 type AdminGrantProRequest struct {
@@ -74,12 +75,13 @@ type AdminGrantProRequest struct {
 }
 
 type DashboardSummary struct {
-	TotalUsers     int64 `db:"total_users" json:"total_users"`
-	ProUsers       int64 `db:"pro_users" json:"pro_users"`
-	FreeUsers      int64 `db:"free_users" json:"free_users"`
-	OnlineVisitors int64 `db:"online_visitors" json:"online_visitors"`
-	TodayVisitors  int64 `db:"today_visitors" json:"today_visitors"`
-	TotalDownloads int64 `db:"total_downloads" json:"total_downloads"`
+	TotalUsers      int64 `db:"total_users" json:"total_users"`
+	ProUsers        int64 `db:"pro_users" json:"pro_users"`
+	FreeUsers       int64 `db:"free_users" json:"free_users"`
+	TotalWorkspaces int64 `db:"total_workspaces" json:"total_workspaces"`
+	OnlineVisitors  int64 `db:"online_visitors" json:"online_visitors"`
+	TodayVisitors   int64 `db:"today_visitors" json:"today_visitors"`
+	TotalDownloads  int64 `db:"total_downloads" json:"total_downloads"`
 }
 
 type DashboardDailyPoint struct {
