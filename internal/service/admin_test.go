@@ -18,6 +18,7 @@ type mockAdminRepo struct {
 	upgrades      []domain.DashboardDailyPoint
 	renewals      []domain.DashboardDailyPoint
 	visitors      []domain.DashboardDailyPoint
+	desktopActive []domain.DashboardDailyPoint
 	downloads     []domain.DashboardDailyPoint
 	users         []domain.AdminUserSummary
 	userDetail    *domain.AdminUserDetailResponse
@@ -130,6 +131,10 @@ func (m *mockAdminRepo) RecordVisit(ctx context.Context, sessionID, path, userAg
 
 func (m *mockAdminRepo) GetDailyVisitors(ctx context.Context, start, end time.Time) ([]domain.DashboardDailyPoint, error) {
 	return m.visitors, nil
+}
+
+func (m *mockAdminRepo) GetDailyDesktopActive(ctx context.Context, start, end time.Time) ([]domain.DashboardDailyPoint, error) {
+	return m.desktopActive, nil
 }
 
 func (m *mockAdminRepo) GetDailyDownloads(ctx context.Context, start, end time.Time) ([]domain.DashboardDailyPoint, error) {

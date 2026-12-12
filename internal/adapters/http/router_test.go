@@ -112,6 +112,12 @@ func (d *dummyWorkspaceService) RemoveWorkspaceUser(ctx context.Context, workspa
 func (d *dummyWorkspaceService) HardDeleteExpiredWorkspaces(ctx context.Context) (int64, error) {
 	return 0, nil
 }
+func (d *dummyWorkspaceService) ListTrashedWorkspaces(ctx context.Context, userID string) ([]*domain.WorkspaceWithUser, error) {
+	return []*domain.WorkspaceWithUser{}, nil
+}
+func (d *dummyWorkspaceService) RestoreWorkspace(ctx context.Context, workspaceID, userID string) (*domain.WorkspaceWithUser, error) {
+	return nil, nil
+}
 func (d *dummyWorkspaceService) ListUserWorkspaces(ctx context.Context, userID string, lastSync *time.Time) ([]*domain.WorkspaceWithUser, error) {
 	return []*domain.WorkspaceWithUser{{
 		Workspace: domain.Workspace{ID: "ws-1", Name: "Test Workspace", Status: domain.WorkspaceStatusActive},

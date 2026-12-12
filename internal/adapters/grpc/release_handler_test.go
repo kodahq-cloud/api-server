@@ -43,6 +43,10 @@ func (m *mockReleaseServiceGRPC) TrackDownload(ctx context.Context, downloadID s
 	return nil
 }
 
+func (m *mockReleaseServiceGRPC) RecordDesktopHeartbeat(ctx context.Context, clientID, appVersion, platform string) error {
+	return nil
+}
+
 func (m *mockReleaseServiceGRPC) PublishRelease(ctx context.Context, req ports.PublishReleaseRequest) (*domain.ReleaseDetailResponse, error) {
 	return m.latest, nil
 }

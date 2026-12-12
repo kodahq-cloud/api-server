@@ -271,6 +271,8 @@ func (r *adminRepository) GetDashboardSummary(ctx context.Context) (*domain.Dash
 			(SELECT COUNT(*) FROM workspaces WHERE deleted_at IS NULL) AS total_workspaces,
 			(SELECT COUNT(DISTINCT session_id) FROM web_visitor_sessions WHERE last_seen_at >= NOW() - INTERVAL '5 minutes') AS online_visitors,
 			(SELECT COUNT(*) FROM web_visitor_sessions WHERE visit_date = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date) AS today_visitors,
+			(SELECT COUNT(DISTINCT client_id) FROM desktop_active_sessions WHERE last_seen_at >= NOW() - INTERVAL '5 minutes') AS online_desktop,
+			(SELECT COUNT(*) FROM desktop_active_sessions WHERE visit_date = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date) AS today_desktop,
 			(SELECT COALESCE(SUM(download_count), 0) FROM app_release_downloads) AS total_downloads
 	`
 	if err := r.db.GetContext(ctx, &summary, query); err != nil {
@@ -333,6 +335,21 @@ func (r *adminRepository) GetDailyVisitors(ctx context.Context, start, end time.
 	query := `
 		SELECT TO_CHAR(visit_date, 'YYYY-MM-DD') AS date, COUNT(*) AS count
 		FROM web_visitor_sessions
+		WHERE visit_date >= $1::date AND visit_date < $2::date
+		GROUP BY visit_date
+		ORDER BY visit_date ASC
+	`
+	var points []domain.DashboardDailyPoint
+	if err := r.db.SelectContext(ctx, &points, query, start, end); err != nil {
+		return nil, err
+	}
+	return points, nil
+}
+
+func (r *adminRepository) GetDailyDesktopActive(ctx context.Context, start, end time.Time) ([]domain.DashboardDailyPoint, error) {
+	query := `
+		SELECT TO_CHAR(visit_date, 'YYYY-MM-DD') AS date, COUNT(*) AS count
+		FROM desktop_active_sessions
 		WHERE visit_date >= $1::date AND visit_date < $2::date
 		GROUP BY visit_date
 		ORDER BY visit_date ASC

@@ -513,6 +513,12 @@ func (m *mockWorkspaceService) RemoveWorkspaceUser(ctx context.Context, workspac
 func (m *mockWorkspaceService) HardDeleteExpiredWorkspaces(ctx context.Context) (int64, error) {
 	return 0, nil
 }
+func (m *mockWorkspaceService) ListTrashedWorkspaces(ctx context.Context, userID string) ([]*domain.WorkspaceWithUser, error) {
+	return []*domain.WorkspaceWithUser{}, nil
+}
+func (m *mockWorkspaceService) RestoreWorkspace(ctx context.Context, workspaceID, userID string) (*domain.WorkspaceWithUser, error) {
+	return nil, nil
+}
 func (m *mockWorkspaceService) ListUserWorkspaces(ctx context.Context, userID string, lastSync *time.Time) ([]*domain.WorkspaceWithUser, error) {
 	if m.listUserWorkspacesFunc != nil {
 		return m.listUserWorkspacesFunc(ctx, userID, lastSync)

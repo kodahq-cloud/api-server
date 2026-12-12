@@ -21,6 +21,7 @@ type AdminRepository interface {
 	GetDailyInvoiceMetrics(ctx context.Context, invoiceType string, start, end time.Time) ([]domain.DashboardDailyPoint, error)
 	RecordVisit(ctx context.Context, sessionID, path, userAgent string) error
 	GetDailyVisitors(ctx context.Context, start, end time.Time) ([]domain.DashboardDailyPoint, error)
+	GetDailyDesktopActive(ctx context.Context, start, end time.Time) ([]domain.DashboardDailyPoint, error)
 	GetDailyDownloads(ctx context.Context, start, end time.Time) ([]domain.DashboardDailyPoint, error)
 	ListPlans(ctx context.Context) ([]domain.AdminPlan, error)
 	GetPlanByID(ctx context.Context, id string) (*domain.AdminPlan, error)

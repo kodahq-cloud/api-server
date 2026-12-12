@@ -38,7 +38,7 @@ func (h *WorkspaceHandler) CreateWorkspace(ctx context.Context, req *pb.CreateWo
 		return nil, status.Errorf(codes.Unauthenticated, "unauthorized")
 	}
 
-	ws, err := h.workspaceService.CreateWorkspaceWithDEK(ctx, payload.UserID, req.GetName(), req.GetDekEncrypted(), int(req.GetSeats()), req.GetIsDefault())
+	ws, err := h.workspaceService.CreateWorkspaceWithDEK(ctx, payload.UserID, req.GetName(), req.GetDekEncrypted(), int(req.GetSeats()))
 	if err != nil {
 		return nil, toStatusError(err)
 	}
@@ -111,6 +111,52 @@ func (h *WorkspaceHandler) DeleteWorkspace(ctx context.Context, req *pb.DeleteWo
 
 	return &pb.DeleteWorkspaceResponse{
 		Message: "Workspace deleted successfully",
+	}, nil
+}
+
+func (h *WorkspaceHandler) ListTrashedWorkspaces(ctx context.Context, _ *pb.ListTrashedWorkspacesRequest) (*pb.ListTrashedWorkspacesResponse, error) {
+	payload, ok := domain.GetAuthPayload(ctx)
+	if !ok || payload == nil || payload.UserID == "" {
+		return nil, status.Errorf(codes.Unauthenticated, "unauthorized")
+	}
+
+	list, err := h.workspaceService.ListTrashedWorkspaces(ctx, payload.UserID)
+	if err != nil {
+		return nil, toStatusError(err)
+	}
+
+	pbList := make([]*pb.Workspace, 0, len(list))
+	for _, ws := range list {
+		pbList = append(pbList, domainWorkspaceWithUserToPB(ws))
+	}
+	return &pb.ListTrashedWorkspacesResponse{Workspaces: pbList}, nil
+}
+
+func (h *WorkspaceHandler) RestoreWorkspace(ctx context.Context, req *pb.RestoreWorkspaceRequest) (*pb.RestoreWorkspaceResponse, error) {
+	payload, ok := domain.GetAuthPayload(ctx)
+	if !ok || payload == nil || payload.UserID == "" {
+		return nil, status.Errorf(codes.Unauthenticated, "unauthorized")
+	}
+
+	restored, err := h.workspaceService.RestoreWorkspace(ctx, req.GetWorkspaceId(), payload.UserID)
+	if err != nil {
+		return nil, toStatusError(err)
+	}
+
+	if h.eventBus != nil {
+		wsJSON, _ := json.Marshal(restored)
+		_ = h.eventBus.PublishWorkspaceEvent(ctx, restored.ID, &pb.WorkspaceEvent{
+			EventId:     restored.ID,
+			Type:        pb.EventType_EVENT_TYPE_WORKSPACE_UPDATED,
+			WorkspaceId: restored.ID,
+			UserId:      payload.UserID,
+			PayloadJson: string(wsJSON),
+			Timestamp:   time.Now().UTC().Unix(),
+		})
+	}
+
+	return &pb.RestoreWorkspaceResponse{
+		Workspace: domainWorkspaceWithUserToPB(restored),
 	}, nil
 }
 
@@ -589,12 +635,15 @@ func domainWorkspaceToPB(ws *domain.Workspace) *pb.Workspace {
 		wsType = pb.WorkspaceType_WORKSPACE_TYPE_FREE
 	}
 
-	var curStart, subEnd string
+	var curStart, subEnd, deletedAt string
 	if ws.CurrentPeriodStart != nil {
 		curStart = ws.CurrentPeriodStart.UTC().Format(time.RFC3339)
 	}
 	if ws.SubscriptionEndAt != nil {
 		subEnd = ws.SubscriptionEndAt.UTC().Format(time.RFC3339)
+	}
+	if ws.DeletedAt != nil {
+		deletedAt = ws.DeletedAt.UTC().Format(time.RFC3339)
 	}
 
 	return &pb.Workspace{
@@ -605,7 +654,7 @@ func domainWorkspaceToPB(ws *domain.Workspace) *pb.Workspace {
 		CurrentPeriodStart: curStart,
 		SubscriptionEndAt:  subEnd,
 		Status:             string(ws.Status),
-		IsDefault:          ws.IsDefault,
+		DeletedAt:          deletedAt,
 		CreatedAt:          ws.CreatedAt.UTC().Format(time.RFC3339),
 		UpdatedAt:          ws.UpdatedAt.UTC().Format(time.RFC3339),
 	}
@@ -623,12 +672,15 @@ func domainWorkspaceWithUserToPB(ws *domain.WorkspaceWithUser) *pb.Workspace {
 		wsType = pb.WorkspaceType_WORKSPACE_TYPE_FREE
 	}
 
-	var curStart, subEnd string
+	var curStart, subEnd, deletedAt string
 	if ws.CurrentPeriodStart != nil {
 		curStart = ws.CurrentPeriodStart.UTC().Format(time.RFC3339)
 	}
 	if ws.SubscriptionEndAt != nil {
 		subEnd = ws.SubscriptionEndAt.UTC().Format(time.RFC3339)
+	}
+	if ws.DeletedAt != nil {
+		deletedAt = ws.DeletedAt.UTC().Format(time.RFC3339)
 	}
 
 	return &pb.Workspace{
@@ -641,7 +693,7 @@ func domainWorkspaceWithUserToPB(ws *domain.WorkspaceWithUser) *pb.Workspace {
 		Status:             string(ws.Status),
 		Role:               string(ws.Role),
 		DekEncrypted:       ws.DEKEncrypted,
-		IsDefault:          ws.IsDefault,
+		DeletedAt:          deletedAt,
 		CreatedAt:          ws.CreatedAt.UTC().Format(time.RFC3339),
 		UpdatedAt:          ws.UpdatedAt.UTC().Format(time.RFC3339),
 	}

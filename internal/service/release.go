@@ -95,6 +95,25 @@ func (s *releaseService) TrackDownload(ctx context.Context, downloadID string) e
 	return s.releaseRepo.IncrementDownloadCount(ctx, downloadID)
 }
 
+func (s *releaseService) RecordDesktopHeartbeat(ctx context.Context, clientID, appVersion, platform string) error {
+	clientID = strings.TrimSpace(clientID)
+	if clientID == "" {
+		return domain.ErrInvalidInput
+	}
+	if len(clientID) > 128 {
+		clientID = clientID[:128]
+	}
+	appVersion = strings.TrimSpace(appVersion)
+	if len(appVersion) > 50 {
+		appVersion = appVersion[:50]
+	}
+	platform = strings.TrimSpace(platform)
+	if len(platform) > 50 {
+		platform = platform[:50]
+	}
+	return s.releaseRepo.RecordDesktopHeartbeat(ctx, clientID, appVersion, platform)
+}
+
 func (s *releaseService) PublishRelease(ctx context.Context, req ports.PublishReleaseRequest) (*domain.ReleaseDetailResponse, error) {
 	version := strings.TrimSpace(strings.TrimPrefix(req.Version, "v"))
 	if version == "" {

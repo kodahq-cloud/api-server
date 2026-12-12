@@ -163,8 +163,8 @@ func TestWorkspaceRepository_All(t *testing.T) {
 	now := time.Now().UTC()
 
 	// 1. CreateWorkspace (Success & Error)
-	mock.ExpectExec(regexp.QuoteMeta(`INSERT INTO workspaces (id,name,current_period_start,subscription_end_at,status,is_default,deleted_at,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`)).
-		WithArgs("ws-1", "My Workspace", nil, nil, domain.WorkspaceStatusActive, false, nil, now, now).
+	mock.ExpectExec(regexp.QuoteMeta(`INSERT INTO workspaces (id,name,current_period_start,subscription_end_at,status,deleted_at,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`)).
+		WithArgs("ws-1", "My Workspace", nil, nil, domain.WorkspaceStatusActive, nil, now, now).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	err = repo.CreateWorkspace(ctx, &domain.Workspace{
@@ -180,10 +180,10 @@ func TestWorkspaceRepository_All(t *testing.T) {
 	_ = repo.CreateWorkspace(ctx, &domain.Workspace{Name: "Auto WS"})
 
 	// 2. GetWorkspaceByID (Found, Not Found, DB Error)
-	rows := sqlmock.NewRows([]string{"id", "name", "current_period_start", "subscription_end_at", "status", "is_default", "deleted_at", "created_at", "updated_at"}).
-		AddRow("ws-1", "My Workspace", nil, nil, domain.WorkspaceStatusActive, false, nil, now, now)
+	rows := sqlmock.NewRows([]string{"id", "name", "current_period_start", "subscription_end_at", "status", "deleted_at", "created_at", "updated_at"}).
+		AddRow("ws-1", "My Workspace", nil, nil, domain.WorkspaceStatusActive, nil, now, now)
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, current_period_start, subscription_end_at, status, COALESCE(is_default, FALSE) as is_default, deleted_at, created_at, updated_at FROM workspaces WHERE id = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, current_period_start, subscription_end_at, status, deleted_at, created_at, updated_at FROM workspaces WHERE id = $1`)).
 		WithArgs("ws-1").
 		WillReturnRows(rows)
 
@@ -192,7 +192,7 @@ func TestWorkspaceRepository_All(t *testing.T) {
 		t.Errorf("GetWorkspaceByID failed: %v", err)
 	}
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, current_period_start, subscription_end_at, status, COALESCE(is_default, FALSE) as is_default, deleted_at, created_at, updated_at FROM workspaces WHERE id = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, current_period_start, subscription_end_at, status, deleted_at, created_at, updated_at FROM workspaces WHERE id = $1`)).
 		WithArgs("non-existent").
 		WillReturnError(sql.ErrNoRows)
 
@@ -201,14 +201,14 @@ func TestWorkspaceRepository_All(t *testing.T) {
 		t.Errorf("expected ErrNotFound, got %v", err)
 	}
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, current_period_start, subscription_end_at, status, COALESCE(is_default, FALSE) as is_default, deleted_at, created_at, updated_at FROM workspaces WHERE id = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, current_period_start, subscription_end_at, status, deleted_at, created_at, updated_at FROM workspaces WHERE id = $1`)).
 		WithArgs("ws-err").
 		WillReturnError(errors.New("db error"))
 	_, _ = repo.GetWorkspaceByID(ctx, "ws-err")
 
 	// 3. UpdateWorkspace (Success & Error)
-	mock.ExpectExec(regexp.QuoteMeta(`UPDATE workspaces SET name = $1, current_period_start = $2, subscription_end_at = $3, status = $4, is_default = $5, deleted_at = $6, updated_at = $7 WHERE id = $8`)).
-		WithArgs("Renamed Workspace", nil, nil, domain.WorkspaceStatusActive, false, nil, now, "ws-1").
+	mock.ExpectExec(regexp.QuoteMeta(`UPDATE workspaces SET name = $1, current_period_start = $2, subscription_end_at = $3, status = $4, deleted_at = $5, updated_at = $6 WHERE id = $7`)).
+		WithArgs("Renamed Workspace", nil, nil, domain.WorkspaceStatusActive, nil, now, "ws-1").
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	err = repo.UpdateWorkspace(ctx, &domain.Workspace{
@@ -282,11 +282,11 @@ func TestWorkspaceRepository_All(t *testing.T) {
 	_, _ = repo.GetWorkspaceUser(ctx, "ws-1", "usr-3")
 
 	// 6. ListUserWorkspaces (Success & Error & Delta)
-	listRows := sqlmock.NewRows([]string{"id", "name", "current_period_start", "subscription_end_at", "status", "is_default", "deleted_at", "created_at", "updated_at", "role", "dek_encrypted", "member_status"}).
-		AddRow("ws-1", "My Workspace", nil, nil, domain.WorkspaceStatusActive, false, nil, now, now, domain.WorkspaceRoleOwner, "enc-dek", domain.WorkspaceStatusActive)
+	listRows := sqlmock.NewRows([]string{"id", "name", "current_period_start", "subscription_end_at", "status", "deleted_at", "created_at", "updated_at", "role", "dek_encrypted", "member_status"}).
+		AddRow("ws-1", "My Workspace", nil, nil, domain.WorkspaceStatusActive, nil, now, now, domain.WorkspaceRoleOwner, "enc-dek", domain.WorkspaceStatusActive)
 
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT 
-				w.id, w.name, w.current_period_start, w.subscription_end_at, w.status, COALESCE(w.is_default, FALSE) as is_default, w.deleted_at, w.created_at, w.updated_at,
+				w.id, w.name, w.current_period_start, w.subscription_end_at, w.status, w.deleted_at, w.created_at, w.updated_at,
 				wu.role, wu.dek_encrypted, wu.status AS member_status
 			FROM workspaces w
 			JOIN workspace_users wu ON w.id = wu.workspace_id
@@ -302,11 +302,11 @@ func TestWorkspaceRepository_All(t *testing.T) {
 	}
 
 	// 6b. ListUserWorkspaces with lastSync
-	deltaRows := sqlmock.NewRows([]string{"id", "name", "current_period_start", "subscription_end_at", "status", "is_default", "deleted_at", "created_at", "updated_at", "role", "dek_encrypted", "member_status"}).
-		AddRow("ws-1", "My Workspace", nil, nil, domain.WorkspaceStatusActive, false, nil, now, now, domain.WorkspaceRoleOwner, "enc-dek", domain.WorkspaceStatusActive)
+	deltaRows := sqlmock.NewRows([]string{"id", "name", "current_period_start", "subscription_end_at", "status", "deleted_at", "created_at", "updated_at", "role", "dek_encrypted", "member_status"}).
+		AddRow("ws-1", "My Workspace", nil, nil, domain.WorkspaceStatusActive, nil, now, now, domain.WorkspaceRoleOwner, "enc-dek", domain.WorkspaceStatusActive)
 
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT 
-				w.id, w.name, w.current_period_start, w.subscription_end_at, w.status, COALESCE(w.is_default, FALSE) as is_default, w.deleted_at, w.created_at, w.updated_at,
+				w.id, w.name, w.current_period_start, w.subscription_end_at, w.status, w.deleted_at, w.created_at, w.updated_at,
 				wu.role, wu.dek_encrypted, wu.status AS member_status
 			FROM workspaces w
 			JOIN workspace_users wu ON w.id = wu.workspace_id
@@ -323,7 +323,7 @@ func TestWorkspaceRepository_All(t *testing.T) {
 	}
 
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT 
-				w.id, w.name, w.current_period_start, w.subscription_end_at, w.status, COALESCE(w.is_default, FALSE) as is_default, w.deleted_at, w.created_at, w.updated_at,
+				w.id, w.name, w.current_period_start, w.subscription_end_at, w.status, w.deleted_at, w.created_at, w.updated_at,
 				wu.role, wu.dek_encrypted, wu.status AS member_status
 			FROM workspaces w
 			JOIN workspace_users wu ON w.id = wu.workspace_id

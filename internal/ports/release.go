@@ -48,6 +48,7 @@ type ReleaseRepository interface {
 	ListReleasesPaginated(ctx context.Context, platform *domain.ReleasePlatform, page, limit int) ([]*domain.AppRelease, int, error)
 	GetDownloadsByReleaseID(ctx context.Context, releaseID string) ([]domain.AppReleaseDownload, error)
 	IncrementDownloadCount(ctx context.Context, downloadID string) error
+	RecordDesktopHeartbeat(ctx context.Context, clientID, appVersion, platform string) error
 	PublishRelease(ctx context.Context, rel *domain.AppRelease, downloads []domain.AppReleaseDownload) (*domain.AppRelease, error)
 
 	// Admin release management
@@ -63,6 +64,7 @@ type ReleaseService interface {
 	ListReleases(ctx context.Context, platform *domain.ReleasePlatform) ([]*domain.ReleaseDetailResponse, error)
 	ListReleasesPaginated(ctx context.Context, platform *domain.ReleasePlatform, page, limit int) (*domain.PaginatedReleasesResponse, error)
 	TrackDownload(ctx context.Context, downloadID string) error
+	RecordDesktopHeartbeat(ctx context.Context, clientID, appVersion, platform string) error
 	PublishRelease(ctx context.Context, req PublishReleaseRequest) (*domain.ReleaseDetailResponse, error)
 
 	// Admin release management

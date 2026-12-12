@@ -90,6 +90,18 @@ func (h *ReleaseHandler) TrackReleaseDownload(ctx context.Context, req *pb.Track
 	return &pb.TrackReleaseDownloadResponse{Success: true}, nil
 }
 
+func (h *ReleaseHandler) RecordDesktopHeartbeat(ctx context.Context, req *pb.RecordDesktopHeartbeatRequest) (*pb.RecordDesktopHeartbeatResponse, error) {
+	if strings.TrimSpace(req.GetClientId()) == "" {
+		return nil, status.Error(codes.InvalidArgument, "client_id is required")
+	}
+
+	if err := h.releaseService.RecordDesktopHeartbeat(ctx, req.GetClientId(), req.GetAppVersion(), req.GetPlatform()); err != nil {
+		return nil, status.Errorf(codes.Internal, "failed to record desktop heartbeat: %v", err)
+	}
+
+	return &pb.RecordDesktopHeartbeatResponse{Success: true}, nil
+}
+
 func toProtoReleaseDownload(d domain.AppReleaseDownload) *pb.ReleaseDownload {
 	return &pb.ReleaseDownload{
 		Id:             d.ID,

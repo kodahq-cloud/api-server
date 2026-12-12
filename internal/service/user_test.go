@@ -224,6 +224,35 @@ func (m *mockWorkspaceRepository) HardDeleteExpiredWorkspaces(ctx context.Contex
 	return count, nil
 }
 
+func (m *mockWorkspaceRepository) CountUserActiveWorkspaces(ctx context.Context, userID string) (int, error) {
+	count := 0
+	for _, member := range m.members {
+		if member.UserID == userID && member.Status == domain.WorkspaceStatusActive {
+			if ws, ok := m.workspaces[member.WorkspaceID]; ok && ws.Status != domain.WorkspaceStatusDeleted && ws.DeletedAt == nil {
+				count++
+			}
+		}
+	}
+	return count, nil
+}
+
+func (m *mockWorkspaceRepository) ListTrashedWorkspaces(ctx context.Context, userID string, cutoff time.Time) ([]*domain.WorkspaceWithUser, error) {
+	var list []*domain.WorkspaceWithUser
+	for _, member := range m.members {
+		if member.UserID == userID && member.Role == domain.WorkspaceRoleOwner && member.Status == domain.WorkspaceStatusActive {
+			if ws, ok := m.workspaces[member.WorkspaceID]; ok && ws.Status == domain.WorkspaceStatusDeleted && ws.DeletedAt != nil && !ws.DeletedAt.Before(cutoff) {
+				list = append(list, &domain.WorkspaceWithUser{
+					Workspace:    *ws,
+					Role:         member.Role,
+					DEKEncrypted: member.DEKEncrypted,
+					MemberStatus: member.Status,
+				})
+			}
+		}
+	}
+	return list, nil
+}
+
 type mockEmailSender struct {
 	sentOTPs map[string]string
 }

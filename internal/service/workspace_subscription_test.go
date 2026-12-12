@@ -112,9 +112,6 @@ func TestAuthService_RegistrationDefaultWorkspace(t *testing.T) {
 	if ws.Type != domain.WorkspaceTypeFree {
 		t.Errorf("expected workspace type free, got %s", ws.Type)
 	}
-	if !ws.IsDefault {
-		t.Errorf("expected default workspace to have is_default=true")
-	}
 	if ws.SubscriptionEndAt != nil {
 		t.Errorf("expected subscription_end_at to be nil for free workspace, got %v", ws.SubscriptionEndAt)
 	}

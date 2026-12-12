@@ -255,6 +255,20 @@ func (r *releaseRepository) IncrementDownloadCount(ctx context.Context, download
 	return nil
 }
 
+func (r *releaseRepository) RecordDesktopHeartbeat(ctx context.Context, clientID, appVersion, platform string) error {
+	query := `
+		INSERT INTO desktop_active_sessions (id, client_id, visit_date, app_version, platform, first_seen_at, last_seen_at)
+		VALUES ($1, $2, (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date, $3, $4, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+		ON CONFLICT (client_id, visit_date)
+		DO UPDATE SET
+			app_version = CASE WHEN EXCLUDED.app_version != '' THEN EXCLUDED.app_version ELSE desktop_active_sessions.app_version END,
+			platform = CASE WHEN EXCLUDED.platform != '' THEN EXCLUDED.platform ELSE desktop_active_sessions.platform END,
+			last_seen_at = CURRENT_TIMESTAMP
+	`
+	_, err := r.db.ExecContext(ctx, query, uuid.NewString(), clientID, appVersion, platform)
+	return err
+}
+
 func (r *releaseRepository) PublishRelease(ctx context.Context, rel *domain.AppRelease, downloads []domain.AppReleaseDownload) (*domain.AppRelease, error) {
 	tx, err := r.db.BeginTxx(ctx, nil)
 	if err != nil {

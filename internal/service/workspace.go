@@ -363,7 +363,6 @@ func (s *workspaceService) CreateWorkspaceWithDEK(ctx context.Context, userID, n
 	if seats <= 0 {
 		seats = 1
 	}
-	markDefault := len(isDefault) > 0 && isDefault[0]
 
 	now := time.Now().UTC()
 	wsID, err := uuid.NewV7()
@@ -379,7 +378,6 @@ func (s *workspaceService) CreateWorkspaceWithDEK(ctx context.Context, userID, n
 		CurrentPeriodStart: nil,
 		SubscriptionEndAt:  nil,
 		Status:             wsStatus,
-		IsDefault:          markDefault,
 		CreatedAt:          now,
 		UpdatedAt:          now,
 	}
@@ -467,8 +465,12 @@ func (s *workspaceService) DeleteWorkspace(ctx context.Context, workspaceID, use
 		return utils.NewAppError(http.StatusInternalServerError, "failed to get workspace", err)
 	}
 
-	if ws.IsDefault {
-		return domain.ErrCannotDeleteDefaultWS
+	activeCount, err := s.workspaceRepo.CountUserActiveWorkspaces(ctx, userID)
+	if err != nil {
+		return utils.NewAppError(http.StatusInternalServerError, "failed to count active workspaces", err)
+	}
+	if activeCount <= 1 {
+		return utils.NewAppError(http.StatusBadRequest, "cannot delete your last remaining workspace", domain.ErrInvalidInput)
 	}
 	if err := user.EnsureProActive(); err != nil {
 		return err
@@ -699,6 +701,69 @@ func (s *workspaceService) HardDeleteExpiredWorkspaces(ctx context.Context) (int
 		log.Info().Int64("count", count).Time("cutoff", cutoff).Msg("Hard-deleted expired soft-deleted workspaces")
 	}
 	return count, nil
+}
+
+func (s *workspaceService) ListTrashedWorkspaces(ctx context.Context, userID string) ([]*domain.WorkspaceWithUser, error) {
+	userID = strings.TrimSpace(userID)
+	if userID == "" {
+		return nil, domain.ErrInvalidInput
+	}
+
+	_, _ = s.HardDeleteExpiredWorkspaces(ctx)
+	cutoff := time.Now().UTC().AddDate(0, 0, -30)
+	return s.workspaceRepo.ListTrashedWorkspaces(ctx, userID, cutoff)
+}
+
+func (s *workspaceService) RestoreWorkspace(ctx context.Context, workspaceID, userID string) (*domain.WorkspaceWithUser, error) {
+	workspaceID = strings.TrimSpace(workspaceID)
+	userID = strings.TrimSpace(userID)
+	if workspaceID == "" || userID == "" {
+		return nil, domain.ErrInvalidInput
+	}
+
+	member, err := s.workspaceRepo.GetWorkspaceUser(ctx, workspaceID, userID)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil, domain.ErrUnauthorized
+		}
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to check membership", err)
+	}
+	if member.Role != domain.WorkspaceRoleOwner {
+		return nil, utils.NewAppError(http.StatusForbidden, "only workspace owner can restore the workspace", domain.ErrUnauthorized)
+	}
+
+	ws, err := s.workspaceRepo.GetWorkspaceByID(ctx, workspaceID)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil, domain.ErrWorkspaceNotFound
+		}
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to get workspace", err)
+	}
+
+	if ws.Status != domain.WorkspaceStatusDeleted || ws.DeletedAt == nil {
+		return nil, utils.NewAppError(http.StatusBadRequest, "workspace is not in trash", domain.ErrInvalidInput)
+	}
+
+	cutoff := time.Now().UTC().AddDate(0, 0, -30)
+	if ws.DeletedAt.Before(cutoff) {
+		_, _ = s.HardDeleteExpiredWorkspaces(ctx)
+		return nil, domain.ErrWorkspaceNotFound
+	}
+
+	now := time.Now().UTC()
+	ws.Status = domain.WorkspaceStatusActive
+	ws.DeletedAt = nil
+	ws.UpdatedAt = now
+	if err := s.workspaceRepo.UpdateWorkspace(ctx, ws); err != nil {
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to restore workspace", err)
+	}
+
+	return &domain.WorkspaceWithUser{
+		Workspace:    *ws,
+		Role:         member.Role,
+		DEKEncrypted: member.DEKEncrypted,
+		MemberStatus: member.Status,
+	}, nil
 }
 
 func (s *workspaceService) GetTeams(ctx context.Context, workspaceID, userID string) (*domain.WorkspaceTeamsResponse, error) {

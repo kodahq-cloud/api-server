@@ -23,9 +23,10 @@ var publicMethods = map[string]bool{
 	"/koda_api.v1.AuthService/RefreshToken":          true,
 	"/koda_api.v1.InvoiceService/GetPlans":           true,
 	"/koda_api.v1.InvoiceService/GetPaymentMethods":  true,
-	"/koda_api.v1.ReleaseService/CheckUpdate":        true,
-	"/koda_api.v1.ReleaseService/GetLatestRelease":   true,
-	"/koda_api.v1.ReleaseService/TrackReleaseDownload": true,
+	"/koda_api.v1.ReleaseService/CheckUpdate":            true,
+	"/koda_api.v1.ReleaseService/GetLatestRelease":       true,
+	"/koda_api.v1.ReleaseService/TrackReleaseDownload":   true,
+	"/koda_api.v1.ReleaseService/RecordDesktopHeartbeat": true,
 }
 
 // AuthInterceptor handles token verification for gRPC calls

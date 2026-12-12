@@ -42,6 +42,10 @@ func (m *mockReleaseRepo) IncrementDownloadCount(ctx context.Context, downloadID
 	return nil
 }
 
+func (m *mockReleaseRepo) RecordDesktopHeartbeat(ctx context.Context, clientID, appVersion, platform string) error {
+	return nil
+}
+
 func (m *mockReleaseRepo) PublishRelease(ctx context.Context, rel *domain.AppRelease, downloads []domain.AppReleaseDownload) (*domain.AppRelease, error) {
 	rel.ID = "rel-published"
 	rel.Downloads = downloads

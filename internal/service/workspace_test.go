@@ -555,7 +555,26 @@ func TestWorkspaceService_DeleteWorkspace(t *testing.T) {
 		t.Errorf("expected ErrInvalidCredentials for wrong password, got: %v", err)
 	}
 
-	// Owner can delete with valid password
+	// Cannot delete last remaining workspace
+	err = wsSvc.DeleteWorkspace(context.Background(), "ws-del-1", "usr-owner", "secret123")
+	if !errors.Is(err, domain.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput when deleting last remaining workspace, got: %v", err)
+	}
+
+	// Add a second workspace so deletion is allowed
+	_ = wsRepo.CreateWorkspace(context.Background(), &domain.Workspace{
+		ID:     "ws-del-2",
+		Name:   "Second Workspace",
+		Status: domain.WorkspaceStatusActive,
+	})
+	_ = wsRepo.CreateWorkspaceUser(context.Background(), &domain.WorkspaceUser{
+		WorkspaceID: "ws-del-2",
+		UserID:      "usr-owner",
+		Role:        domain.WorkspaceRoleOwner,
+		Status:      domain.WorkspaceStatusActive,
+	})
+
+	// Owner can delete with valid password when > 1 workspace exists
 	err = wsSvc.DeleteWorkspace(context.Background(), "ws-del-1", "usr-owner", "secret123")
 	if err != nil {
 		t.Fatalf("expected successful delete by owner, got: %v", err)
@@ -567,6 +586,16 @@ func TestWorkspaceService_DeleteWorkspace(t *testing.T) {
 	}
 	if deletedWS.DeletedAt == nil {
 		t.Errorf("expected deleted_at timestamp to be set")
+	}
+
+	// Trashed workspace appears in ListTrashedWorkspaces and can be restored
+	trashed, err := wsSvc.ListTrashedWorkspaces(context.Background(), "usr-owner")
+	if err != nil || len(trashed) != 1 || trashed[0].ID != "ws-del-1" {
+		t.Fatalf("expected 1 trashed workspace ws-del-1, got len=%d err=%v", len(trashed), err)
+	}
+	restored, err := wsSvc.RestoreWorkspace(context.Background(), "ws-del-1", "usr-owner")
+	if err != nil || restored.Status != domain.WorkspaceStatusActive || restored.DeletedAt != nil {
+		t.Fatalf("expected ws-del-1 restored to active, got status=%v deletedAt=%v err=%v", restored.Status, restored.DeletedAt, err)
 	}
 
 	// Invalid input

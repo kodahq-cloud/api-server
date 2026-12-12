@@ -11,6 +11,10 @@ CREATE TABLE IF NOT EXISTS invoices (
     period_end TIMESTAMP WITH TIME ZONE,
     status VARCHAR(20) NOT NULL DEFAULT 'pending',
     payment_method VARCHAR(50) DEFAULT '',
+    note TEXT DEFAULT '',
+    voucher_id UUID,
+    voucher_code VARCHAR(50) NOT NULL DEFAULT '',
+    discount_amount NUMERIC(15, 2) NOT NULL DEFAULT 0,
     paid_at TIMESTAMP WITH TIME ZONE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP

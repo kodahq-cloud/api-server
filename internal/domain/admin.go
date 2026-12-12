@@ -81,6 +81,8 @@ type DashboardSummary struct {
 	TotalWorkspaces int64 `db:"total_workspaces" json:"total_workspaces"`
 	OnlineVisitors  int64 `db:"online_visitors" json:"online_visitors"`
 	TodayVisitors   int64 `db:"today_visitors" json:"today_visitors"`
+	OnlineDesktop   int64 `db:"online_desktop" json:"online_desktop"`
+	TodayDesktop    int64 `db:"today_desktop" json:"today_desktop"`
 	TotalDownloads  int64 `db:"total_downloads" json:"total_downloads"`
 }
 
@@ -98,6 +100,7 @@ type AdminDashboardResponse struct {
 	Upgrades      []DashboardDailyPoint `json:"upgrades"`
 	Renewals      []DashboardDailyPoint `json:"renewals"`
 	Visitors      []DashboardDailyPoint `json:"visitors"`
+	DesktopActive []DashboardDailyPoint `json:"desktop_active"`
 	Downloads     []DashboardDailyPoint `json:"downloads"`
 }
 

@@ -340,8 +340,8 @@ func normalizeFeedbackPagination(page, limit int) (int, int) {
 	if limit < 1 {
 		limit = 20
 	}
-	if limit > 100 {
-		limit = 100
+	if limit > 20 {
+		limit = 20
 	}
 	return page, limit
 }

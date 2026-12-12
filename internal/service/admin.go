@@ -262,6 +262,10 @@ func (s *adminService) GetDashboard(ctx context.Context, startDateStr, endDateSt
 	if err != nil {
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to load visitor metrics", err)
 	}
+	desktopRaw, err := s.repo.GetDailyDesktopActive(ctx, startDate, endExclusive)
+	if err != nil {
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to load desktop activity metrics", err)
+	}
 	downloadsRaw, err := s.repo.GetDailyDownloads(ctx, startDate, endExclusive)
 	if err != nil {
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to load download metrics", err)
@@ -275,6 +279,7 @@ func (s *adminService) GetDashboard(ctx context.Context, startDateStr, endDateSt
 		Upgrades:      fillDailySeries(startDate, endDate, upgradesRaw),
 		Renewals:      fillDailySeries(startDate, endDate, renewalsRaw),
 		Visitors:      fillDailySeries(startDate, endDate, visitorsRaw),
+		DesktopActive: fillDailySeries(startDate, endDate, desktopRaw),
 		Downloads:     fillDailySeries(startDate, endDate, downloadsRaw),
 	}, nil
 }

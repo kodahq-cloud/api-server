@@ -21,6 +21,8 @@ type WorkspaceRepository interface {
 	GetActiveWorkspaceUserCount(ctx context.Context, workspaceID string) (int, error)
 	GetPendingInvitations(ctx context.Context, userID string) ([]*domain.WorkspaceInvitation, error)
 	HardDeleteExpiredWorkspaces(ctx context.Context, cutoff time.Time) (int64, error)
+	CountUserActiveWorkspaces(ctx context.Context, userID string) (int, error)
+	ListTrashedWorkspaces(ctx context.Context, userID string, cutoff time.Time) ([]*domain.WorkspaceWithUser, error)
 }
 
 type WorkspaceService interface {
@@ -43,4 +45,6 @@ type WorkspaceService interface {
 	RejectInvitation(ctx context.Context, invitationID, userID string) error
 	GetTeams(ctx context.Context, workspaceID, userID string) (*domain.WorkspaceTeamsResponse, error)
 	HardDeleteExpiredWorkspaces(ctx context.Context) (int64, error)
+	ListTrashedWorkspaces(ctx context.Context, userID string) ([]*domain.WorkspaceWithUser, error)
+	RestoreWorkspace(ctx context.Context, workspaceID, userID string) (*domain.WorkspaceWithUser, error)
 }

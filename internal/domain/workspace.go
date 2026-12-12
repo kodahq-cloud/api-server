@@ -36,7 +36,6 @@ type Workspace struct {
 	CurrentPeriodStart *time.Time      `db:"current_period_start" json:"current_period_start,omitempty"`
 	SubscriptionEndAt  *time.Time      `db:"subscription_end_at" json:"subscription_end_at,omitempty"`
 	Status             WorkspaceStatus `db:"status" json:"status"`
-	IsDefault          bool            `db:"is_default" json:"is_default"`
 	DeletedAt          *time.Time      `db:"deleted_at" json:"deleted_at,omitempty"`
 	CreatedAt          time.Time       `db:"created_at" json:"created_at"`
 	UpdatedAt          time.Time       `db:"updated_at" json:"updated_at"`

@@ -183,7 +183,6 @@ func (s *authService) Register(ctx context.Context, req domain.RegisterRequest) 
 				CurrentPeriodStart: nil,
 				SubscriptionEndAt:  nil,
 				Status:             domain.WorkspaceStatusActive,
-				IsDefault:          true,
 				CreatedAt:          now,
 				UpdatedAt:          now,
 			}

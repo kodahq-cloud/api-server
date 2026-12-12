@@ -25,8 +25,3 @@ CREATE TABLE IF NOT EXISTS voucher_users (
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     PRIMARY KEY (voucher_id, user_id)
 );
-
-ALTER TABLE invoices
-    ADD COLUMN IF NOT EXISTS voucher_id UUID REFERENCES vouchers(id) ON DELETE SET NULL,
-    ADD COLUMN IF NOT EXISTS voucher_code VARCHAR(50) NOT NULL DEFAULT '',
-    ADD COLUMN IF NOT EXISTS discount_amount NUMERIC(15, 2) NOT NULL DEFAULT 0;
