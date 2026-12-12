@@ -6,6 +6,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io"
+	"net/http"
 	"net/url"
 	"sort"
 	"strconv"
@@ -77,10 +79,50 @@ func (s *S3Presigner) ResolveDownloadURL(ctx context.Context, rawURL string, exp
 }
 
 func (s *S3Presigner) PresignGetObject(ctx context.Context, objectKey string, expiry time.Duration) (string, error) {
-	return s.presignGetObject(ctx, s.bucket, objectKey, expiry)
+	return s.presignRequest(ctx, http.MethodGet, s.bucket, objectKey, expiry)
 }
 
-func (s *S3Presigner) presignGetObject(_ context.Context, bucket, objectKey string, expiry time.Duration) (string, error) {
+func (s *S3Presigner) DeleteObject(ctx context.Context, rawURL string) error {
+	trimmed := strings.TrimSpace(rawURL)
+	if trimmed == "" || !s.IsConfigured() {
+		return nil
+	}
+
+	key, bucketOverride, isS3 := s.extractS3Key(trimmed)
+	if !isS3 {
+		return nil
+	}
+
+	deleteURL, err := s.presignRequest(ctx, http.MethodDelete, bucketOverride, key, 2*time.Minute)
+	if err != nil {
+		return err
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, deleteURL, nil)
+	if err != nil {
+		return fmt.Errorf("failed to create s3 delete request: %w", err)
+	}
+
+	client := &http.Client{Timeout: 30 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("failed to delete s3 object %q: %w", key, err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusAccepted || resp.StatusCode == http.StatusNoContent || resp.StatusCode == http.StatusNotFound {
+		return nil
+	}
+
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+	return fmt.Errorf("s3 delete object %q failed with status %d: %s", key, resp.StatusCode, strings.TrimSpace(string(body)))
+}
+
+func (s *S3Presigner) presignGetObject(ctx context.Context, bucket, objectKey string, expiry time.Duration) (string, error) {
+	return s.presignRequest(ctx, http.MethodGet, bucket, objectKey, expiry)
+}
+
+func (s *S3Presigner) presignRequest(_ context.Context, method, bucket, objectKey string, expiry time.Duration) (string, error) {
 	if !s.IsConfigured() {
 		return "", fmt.Errorf("s3 storage is not configured")
 	}
@@ -134,7 +176,7 @@ func (s *S3Presigner) presignGetObject(_ context.Context, bucket, objectKey stri
 	canonicalQuery := buildCanonicalQuery(queryParams)
 	canonicalHeaders := "host:" + host + "\n"
 	canonicalRequest := strings.Join([]string{
-		"GET",
+		method,
 		canonicalURI,
 		canonicalQuery,
 		canonicalHeaders,

@@ -177,6 +177,44 @@ func (h *AdminHandler) GrantUserPro(w http.ResponseWriter, r *http.Request) {
 	ResponseOK(w, r, "Pro subscription updated successfully", res)
 }
 
+func (h *AdminHandler) BanUser(w http.ResponseWriter, r *http.Request) {
+	userID := chi.URLParam(r, "id")
+	if userID == "" {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, "user id is required", domain.ErrInvalidInput))
+		return
+	}
+
+	var req domain.AdminBanUserRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, "invalid json request body", err))
+		return
+	}
+
+	res, err := h.adminService.BanUser(r.Context(), userID, req)
+	if err != nil {
+		ResponseError(w, r, err)
+		return
+	}
+
+	ResponseOK(w, r, "User banned successfully", res)
+}
+
+func (h *AdminHandler) UnbanUser(w http.ResponseWriter, r *http.Request) {
+	userID := chi.URLParam(r, "id")
+	if userID == "" {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, "user id is required", domain.ErrInvalidInput))
+		return
+	}
+
+	res, err := h.adminService.UnbanUser(r.Context(), userID)
+	if err != nil {
+		ResponseError(w, r, err)
+		return
+	}
+
+	ResponseOK(w, r, "User unbanned successfully", res)
+}
+
 func (h *AdminHandler) GetDashboard(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	res, err := h.adminService.GetDashboard(r.Context(), q.Get("start_date"), q.Get("end_date"))

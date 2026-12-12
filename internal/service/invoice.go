@@ -101,15 +101,21 @@ func (s *invoiceService) CreateInvoice(ctx context.Context, workspaceID, userID 
 	now := time.Now().UTC()
 	var periodStart, periodEnd *time.Time
 	totalAmount := resolvedPrice
+	invID, err := uuid.NewV7()
+	if err != nil {
+		invID = uuid.Must(uuid.NewRandom())
+	}
+
 	var voucherID *string
 	var voucherCode string
 	var discountAmount float64
+	var trialDays int
 
 	if code := strings.TrimSpace(req.VoucherCode); code != "" {
 		if s.voucherSvc == nil {
 			return nil, utils.NewAppError(http.StatusBadRequest, "voucher service unavailable", nil)
 		}
-		vres, verr := s.voucherSvc.ValidateVoucher(ctx, code, resolvedPlanID, userID)
+		vres, verr := s.voucherSvc.ReserveVoucher(ctx, code, resolvedPlanID, userID, invID.String())
 		if verr != nil {
 			return nil, verr
 		}
@@ -120,12 +126,20 @@ func (s *invoiceService) CreateInvoice(ctx context.Context, workspaceID, userID 
 		voucherCode = vres.Code
 		discountAmount = vres.DiscountAmount
 		totalAmount = vres.FinalAmount
+		if vres.DiscountType == domain.VoucherDiscountTypeFreeTrial && vres.TrialDays > 0 {
+			trialDays = vres.TrialDays
+		}
 	}
 
 	switch req.Type {
 	case domain.InvoiceTypeSubscription:
 		pStart := now
-		pEnd := addBillingPeriod(pStart, billingPeriod)
+		var pEnd time.Time
+		if trialDays > 0 {
+			pEnd = pStart.AddDate(0, 0, trialDays)
+		} else {
+			pEnd = addBillingPeriod(pStart, billingPeriod)
+		}
 		periodStart = &pStart
 		periodEnd = &pEnd
 
@@ -136,17 +150,20 @@ func (s *invoiceService) CreateInvoice(ctx context.Context, workspaceID, userID 
 		} else {
 			pStart = now
 		}
-		pEnd := addBillingPeriod(pStart, billingPeriod)
+		var pEnd time.Time
+		if trialDays > 0 {
+			pEnd = pStart.AddDate(0, 0, trialDays)
+		} else {
+			pEnd = addBillingPeriod(pStart, billingPeriod)
+		}
 		periodStart = &pStart
 		periodEnd = &pEnd
 
 	default:
+		if voucherID != nil && s.voucherSvc != nil {
+			_ = s.voucherSvc.ReleaseVoucherReservation(ctx, invID.String())
+		}
 		return nil, domain.ErrInvalidInvoiceType
-	}
-
-	invID, err := uuid.NewV7()
-	if err != nil {
-		invID = uuid.Must(uuid.NewRandom())
 	}
 
 	var wsIDPtr *string
@@ -175,6 +192,9 @@ func (s *invoiceService) CreateInvoice(ctx context.Context, workspaceID, userID 
 	}
 
 	if err := s.invoiceRepo.CreateInvoice(ctx, inv); err != nil {
+		if voucherID != nil && s.voucherSvc != nil {
+			_ = s.voucherSvc.ReleaseVoucherReservation(ctx, inv.ID)
+		}
 		log.Error().Err(err).Str("user_id", userID).Msg("Failed to create invoice")
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to create invoice", err)
 	}
@@ -260,6 +280,10 @@ func (s *invoiceService) CancelInvoice(ctx context.Context, invoiceID, userID st
 	inv.UpdatedAt = time.Now().UTC()
 	if err := s.invoiceRepo.UpdateInvoice(ctx, inv); err != nil {
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to cancel invoice", err)
+	}
+
+	if inv.VoucherID != nil && s.voucherSvc != nil {
+		_ = s.voucherSvc.ReleaseVoucherReservation(ctx, inv.ID)
 	}
 
 	return inv, nil

@@ -98,7 +98,7 @@ func (r *adminRepository) UpdateAdminPassword(ctx context.Context, id, hashedPas
 func (r *adminRepository) ListUsers(ctx context.Context, filter domain.AdminUserListFilter) ([]domain.AdminUserSummary, int64, error) {
 	countBuilder := r.builder.Select("COUNT(*)").From("users")
 	dataBuilder := r.builder.
-		Select("id", "name", "email", "email_verified", "status", "plan", "current_period_start", "subscription_end_at", "created_at", "updated_at").
+		Select("id", "name", "email", "email_verified", "status", "banned_until", "COALESCE(ban_reason, '') as ban_reason", "plan", "current_period_start", "subscription_end_at", "created_at", "updated_at").
 		From("users")
 
 	if filter.Plan != "" {
@@ -148,7 +148,7 @@ func (r *adminRepository) ListUsers(ctx context.Context, filter domain.AdminUser
 func (r *adminRepository) GetUserDetail(ctx context.Context, userID string) (*domain.AdminUserDetailResponse, error) {
 	var user domain.AdminUserSummary
 	userQuery := `
-		SELECT id, name, email, email_verified, status, plan, current_period_start, subscription_end_at, created_at, updated_at
+		SELECT id, name, email, email_verified, status, banned_until, COALESCE(ban_reason, '') as ban_reason, plan, current_period_start, subscription_end_at, created_at, updated_at
 		FROM users
 		WHERE id = $1
 	`
@@ -189,6 +189,38 @@ func (r *adminRepository) GetUserDetail(ctx context.Context, userID string) (*do
 		Workspaces:     []domain.Workspace{},
 		Invoices:       invoices,
 	}, nil
+}
+
+func (r *adminRepository) BanUser(ctx context.Context, userID string, bannedUntil *time.Time, reason string) error {
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE users
+		SET status = $2, banned_until = $3, ban_reason = $4, updated_at = $5
+		WHERE id = $1
+	`, userID, domain.UserStatusBanned, bannedUntil, reason, time.Now().UTC())
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+func (r *adminRepository) UnbanUser(ctx context.Context, userID string) error {
+	res, err := r.db.ExecContext(ctx, `
+		UPDATE users
+		SET status = $2, banned_until = NULL, ban_reason = '', updated_at = $3
+		WHERE id = $1
+	`, userID, domain.UserStatusActive, time.Now().UTC())
+	if err != nil {
+		return err
+	}
+	affected, _ := res.RowsAffected()
+	if affected == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
 }
 
 func (r *adminRepository) GrantUserPro(ctx context.Context, userID string, days int, note string) error {

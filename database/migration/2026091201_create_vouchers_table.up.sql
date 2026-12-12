@@ -2,8 +2,12 @@ CREATE TABLE IF NOT EXISTS vouchers (
     id UUID PRIMARY KEY,
     code VARCHAR(50) NOT NULL UNIQUE,
     description TEXT NOT NULL DEFAULT '',
-    discount_type VARCHAR(20) NOT NULL CHECK (discount_type IN ('percentage', 'fixed')),
-    discount_value NUMERIC(15, 2) NOT NULL CHECK (discount_value > 0),
+    discount_type VARCHAR(20) NOT NULL CHECK (discount_type IN ('percentage', 'fixed', 'free_trial')),
+    discount_value NUMERIC(15, 2) NOT NULL DEFAULT 0 CHECK (discount_value >= 0),
+    trial_days INTEGER NOT NULL DEFAULT 0 CHECK (trial_days >= 0),
+    max_used_per_user INTEGER NOT NULL DEFAULT 0 CHECK (max_used_per_user >= 0),
+    quota INTEGER NOT NULL DEFAULT 0 CHECK (quota >= 0),
+    used_count INTEGER NOT NULL DEFAULT 0 CHECK (used_count >= 0),
     start_date TIMESTAMPTZ NOT NULL,
     end_date TIMESTAMPTZ NOT NULL,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
@@ -25,3 +29,14 @@ CREATE TABLE IF NOT EXISTS voucher_users (
     user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     PRIMARY KEY (voucher_id, user_id)
 );
+
+CREATE TABLE IF NOT EXISTS voucher_redemptions (
+    id UUID PRIMARY KEY,
+    voucher_id UUID NOT NULL REFERENCES vouchers(id) ON DELETE CASCADE,
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    invoice_id UUID NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (invoice_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_voucher_redemptions_voucher_user ON voucher_redemptions (voucher_id, user_id);

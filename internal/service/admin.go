@@ -14,12 +14,14 @@ import (
 	"github.com/kodahq-cloud/api-server/internal/infrastructure/security"
 	"github.com/kodahq-cloud/api-server/internal/ports"
 	"github.com/kodahq-cloud/api-server/pkg/utils"
+	"github.com/rs/zerolog/log"
 )
 
 type adminService struct {
-	repo       ports.AdminRepository
-	tokenMaker ports.TokenMaker
-	cfg        *config.Config
+	repo        ports.AdminRepository
+	tokenMaker  ports.TokenMaker
+	cfg         *config.Config
+	emailSender ports.EmailSender
 }
 
 func NewAdminService(repo ports.AdminRepository, tokenMaker ports.TokenMaker, cfg *config.Config) ports.AdminService {
@@ -27,6 +29,15 @@ func NewAdminService(repo ports.AdminRepository, tokenMaker ports.TokenMaker, cf
 		repo:       repo,
 		tokenMaker: tokenMaker,
 		cfg:        cfg,
+	}
+}
+
+func NewAdminServiceWithEmail(repo ports.AdminRepository, tokenMaker ports.TokenMaker, cfg *config.Config, emailSender ports.EmailSender) ports.AdminService {
+	return &adminService{
+		repo:        repo,
+		tokenMaker:  tokenMaker,
+		cfg:         cfg,
+		emailSender: emailSender,
 	}
 }
 
@@ -202,6 +213,71 @@ func (s *adminService) GrantUserPro(ctx context.Context, userID string, req doma
 			return nil, utils.NewAppError(http.StatusNotFound, "user not found", err)
 		}
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to grant pro subscription", err)
+	}
+
+	return s.GetUserDetail(ctx, userID)
+}
+
+func (s *adminService) BanUser(ctx context.Context, userID string, req domain.AdminBanUserRequest) (*domain.AdminUserDetailResponse, error) {
+	userID = strings.TrimSpace(userID)
+	if userID == "" {
+		return nil, utils.NewAppError(http.StatusBadRequest, "user id is required", domain.ErrInvalidInput)
+	}
+	if !req.Approved {
+		return nil, utils.NewAppError(http.StatusBadRequest, "explicit approval is required to ban a user", domain.ErrInvalidInput)
+	}
+	reason := strings.TrimSpace(req.Reason)
+	if reason == "" {
+		return nil, utils.NewAppError(http.StatusBadRequest, "ban reason is required", domain.ErrInvalidInput)
+	}
+
+	banType := strings.ToLower(strings.TrimSpace(req.BanType))
+	var bannedUntil *time.Time
+	switch banType {
+	case "temporary":
+		if req.DurationDays < 1 || req.DurationDays > 3650 {
+			return nil, utils.NewAppError(http.StatusBadRequest, "duration_days must be between 1 and 3650 for temporary ban", domain.ErrInvalidInput)
+		}
+		until := time.Now().UTC().AddDate(0, 0, req.DurationDays)
+		bannedUntil = &until
+	case "permanent":
+		bannedUntil = nil
+	default:
+		return nil, utils.NewAppError(http.StatusBadRequest, "ban_type must be 'temporary' or 'permanent'", domain.ErrInvalidInput)
+	}
+
+	detail, err := s.GetUserDetail(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := s.repo.BanUser(ctx, userID, bannedUntil, reason); err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil, utils.NewAppError(http.StatusNotFound, "user not found", err)
+		}
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to ban user", err)
+	}
+
+	if s.emailSender != nil && detail.User.Email != "" {
+		if mailErr := s.emailSender.SendBanNotificationEmail(detail.User.Email, detail.User.Name, reason, bannedUntil); mailErr != nil {
+			log.Error().Err(mailErr).Str("user_id", userID).Str("email", detail.User.Email).Msg("Failed to send ban notification email")
+		}
+	}
+
+	return s.GetUserDetail(ctx, userID)
+}
+
+func (s *adminService) UnbanUser(ctx context.Context, userID string) (*domain.AdminUserDetailResponse, error) {
+	userID = strings.TrimSpace(userID)
+	if userID == "" {
+		return nil, utils.NewAppError(http.StatusBadRequest, "user id is required", domain.ErrInvalidInput)
+	}
+
+	if err := s.repo.UnbanUser(ctx, userID); err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil, utils.NewAppError(http.StatusNotFound, "user not found", err)
+		}
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to unban user", err)
 	}
 
 	return s.GetUserDetail(ctx, userID)

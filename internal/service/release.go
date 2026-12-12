@@ -255,6 +255,37 @@ func (s *releaseService) AdminRejectRelease(ctx context.Context, idOrVersion, ac
 	return s.mapReleaseToResponse(ctx, updated), nil
 }
 
+func (s *releaseService) AdminDeleteRelease(ctx context.Context, idOrVersion string) error {
+	rel, err := s.releaseRepo.GetReleaseByIDOrVersion(ctx, idOrVersion)
+	if err != nil {
+		return err
+	}
+	if rel == nil {
+		return domain.ErrNotFound
+	}
+
+	downloads := rel.Downloads
+	if len(downloads) == 0 {
+		if fetched, err := s.releaseRepo.GetDownloadsByReleaseID(ctx, rel.ID); err == nil {
+			downloads = fetched
+		}
+	}
+
+	if s.storage != nil && s.storage.IsConfigured() {
+		for _, d := range downloads {
+			if strings.TrimSpace(d.DownloadURL) == "" {
+				continue
+			}
+			if err := s.storage.DeleteObject(ctx, d.DownloadURL); err != nil {
+				log.Error().Err(err).Str("release_id", rel.ID).Str("download_id", d.ID).Str("url", d.DownloadURL).Msg("Failed to delete release object from S3/R2 storage")
+				return fmt.Errorf("failed to delete release file %s from storage: %w", d.FileName, err)
+			}
+		}
+	}
+
+	return s.releaseRepo.DeleteRelease(ctx, rel.ID)
+}
+
 func (s *releaseService) mapReleaseToResponse(ctx context.Context, rel *domain.AppRelease) *domain.ReleaseDetailResponse {
 	platformMap := make(map[domain.ReleasePlatform][]domain.AppReleaseDownload)
 	platformMap[domain.PlatformWindows] = []domain.AppReleaseDownload{}

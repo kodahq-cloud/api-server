@@ -240,3 +240,19 @@ func (h *ReleaseHandler) AdminRejectRelease(w http.ResponseWriter, r *http.Reque
 
 	ResponseOK(w, r, "Release rejected successfully", res)
 }
+
+// AdminDeleteRelease handles DELETE /admin/releases/{id}
+func (h *ReleaseHandler) AdminDeleteRelease(w http.ResponseWriter, r *http.Request) {
+	idOrVersion := chi.URLParam(r, "id")
+	if strings.TrimSpace(idOrVersion) == "" {
+		http.Error(w, "Release ID or version is required", http.StatusBadRequest)
+		return
+	}
+
+	if err := h.releaseService.AdminDeleteRelease(r.Context(), idOrVersion); err != nil {
+		ResponseError(w, r, err)
+		return
+	}
+
+	ResponseOK(w, r, "Release deleted successfully", nil)
+}

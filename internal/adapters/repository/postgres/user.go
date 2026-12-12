@@ -96,7 +96,9 @@ func (r *userRepository) Update(ctx context.Context, u *domain.User) error {
 	}
 	builder = builder.
 		Set("current_period_start", u.CurrentPeriodStart).
-		Set("subscription_end_at", u.SubscriptionEndAt)
+		Set("subscription_end_at", u.SubscriptionEndAt).
+		Set("banned_until", u.BannedUntil).
+		Set("ban_reason", u.BanReason)
 
 	query, args, err := builder.
 		Where(sq.Eq{"id": u.ID}).
@@ -116,7 +118,7 @@ func (r *userRepository) Update(ctx context.Context, u *domain.User) error {
 
 func (r *userRepository) FindByID(ctx context.Context, id string) (*domain.User, error) {
 	query, args, err := r.builder.
-		Select("id", "name", "email", "email_verified", "password", "public_key", "encrypted_private_key", "status", "COALESCE(timezone, 'UTC') as timezone", "COALESCE(language, 'en') as language", "COALESCE(theme, 'system') as theme", "COALESCE(plan, 'free') as plan", "current_period_start", "subscription_end_at", "created_at", "updated_at").
+		Select("id", "name", "email", "email_verified", "password", "public_key", "encrypted_private_key", "status", "banned_until", "COALESCE(ban_reason, '') as ban_reason", "COALESCE(timezone, 'UTC') as timezone", "COALESCE(language, 'en') as language", "COALESCE(theme, 'system') as theme", "COALESCE(plan, 'free') as plan", "current_period_start", "subscription_end_at", "created_at", "updated_at").
 		From("users").
 		Where(sq.Eq{"id": id}).
 		ToSql()
@@ -138,7 +140,7 @@ func (r *userRepository) FindByID(ctx context.Context, id string) (*domain.User,
 
 func (r *userRepository) FindByEmail(ctx context.Context, email string) (*domain.User, error) {
 	query, args, err := r.builder.
-		Select("id", "name", "email", "email_verified", "password", "public_key", "encrypted_private_key", "status", "COALESCE(timezone, 'UTC') as timezone", "COALESCE(language, 'en') as language", "COALESCE(theme, 'system') as theme", "COALESCE(plan, 'free') as plan", "current_period_start", "subscription_end_at", "created_at", "updated_at").
+		Select("id", "name", "email", "email_verified", "password", "public_key", "encrypted_private_key", "status", "banned_until", "COALESCE(ban_reason, '') as ban_reason", "COALESCE(timezone, 'UTC') as timezone", "COALESCE(language, 'en') as language", "COALESCE(theme, 'system') as theme", "COALESCE(plan, 'free') as plan", "current_period_start", "subscription_end_at", "created_at", "updated_at").
 		From("users").
 		Where(sq.Eq{"email": email}).
 		ToSql()
@@ -160,7 +162,7 @@ func (r *userRepository) FindByEmail(ctx context.Context, email string) (*domain
 
 func (r *userRepository) List(ctx context.Context, limit, offset int) ([]*domain.User, error) {
 	query, args, err := r.builder.
-		Select("id", "name", "email", "email_verified", "password", "public_key", "encrypted_private_key", "status", "COALESCE(timezone, 'UTC') as timezone", "COALESCE(language, 'en') as language", "COALESCE(theme, 'system') as theme", "COALESCE(plan, 'free') as plan", "current_period_start", "subscription_end_at", "created_at", "updated_at").
+		Select("id", "name", "email", "email_verified", "password", "public_key", "encrypted_private_key", "status", "banned_until", "COALESCE(ban_reason, '') as ban_reason", "COALESCE(timezone, 'UTC') as timezone", "COALESCE(language, 'en') as language", "COALESCE(theme, 'system') as theme", "COALESCE(plan, 'free') as plan", "current_period_start", "subscription_end_at", "created_at", "updated_at").
 		From("users").
 		OrderBy("created_at DESC").
 		Limit(uint64(limit)).

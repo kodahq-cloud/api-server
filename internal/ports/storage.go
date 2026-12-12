@@ -10,4 +10,5 @@ type ObjectStorage interface {
 	IsConfigured() bool
 	PresignGetObject(ctx context.Context, objectKey string, expiry time.Duration) (string, error)
 	ResolveDownloadURL(ctx context.Context, rawURL string, expiry time.Duration) (string, error)
+	DeleteObject(ctx context.Context, rawURL string) error
 }

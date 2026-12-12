@@ -445,6 +445,32 @@ func (s *authService) Login(ctx context.Context, req domain.LoginRequest) (*doma
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to query user for login", err)
 	}
 
+	if user.Status == domain.UserStatusBanned {
+		now := time.Now().UTC()
+		if user.BannedUntil != nil && now.After(*user.BannedUntil) {
+			user.Status = domain.UserStatusActive
+			user.BannedUntil = nil
+			user.BanReason = ""
+			user.UpdatedAt = now
+			_ = s.userRepo.Update(ctx, user)
+		} else {
+			reason := strings.TrimSpace(user.BanReason)
+			if user.BannedUntil != nil {
+				untilStr := user.BannedUntil.UTC().Format("2006-01-02 15:04 UTC")
+				msg := fmt.Sprintf("Your account is temporarily banned until %s", untilStr)
+				if reason != "" {
+					msg += fmt.Sprintf(". Reason: %s", reason)
+				}
+				return nil, utils.NewAppError(http.StatusForbidden, msg, domain.ErrAccountLocked)
+			}
+			msg := "Your account has been permanently banned"
+			if reason != "" {
+				msg += fmt.Sprintf(". Reason: %s", reason)
+			}
+			return nil, utils.NewAppError(http.StatusForbidden, msg, domain.ErrAccountLocked)
+		}
+	}
+
 	// Check Redis lockout
 	unlockAt, err := s.cacheStore.GetLoginLockout(ctx, req.Email)
 	if err == nil && unlockAt != nil {

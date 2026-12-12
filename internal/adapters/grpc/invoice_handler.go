@@ -409,5 +409,6 @@ func (h *InvoiceHandler) ValidateVoucher(ctx context.Context, req *pb.ValidateVo
 		OriginalAmount: res.OriginalAmount,
 		DiscountAmount: res.DiscountAmount,
 		FinalAmount:    res.FinalAmount,
+		TrialDays:      int32(res.TrialDays),
 	}, nil
 }

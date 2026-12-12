@@ -80,6 +80,26 @@ func (m *mockAdminRepo) GetUserDetail(ctx context.Context, userID string) (*doma
 	return m.userDetail, nil
 }
 
+func (m *mockAdminRepo) BanUser(ctx context.Context, userID string, bannedUntil *time.Time, reason string) error {
+	if m.userDetail == nil || m.userDetail.User.ID != userID {
+		return domain.ErrNotFound
+	}
+	m.userDetail.User.Status = domain.UserStatusBanned
+	m.userDetail.User.BannedUntil = bannedUntil
+	m.userDetail.User.BanReason = reason
+	return nil
+}
+
+func (m *mockAdminRepo) UnbanUser(ctx context.Context, userID string) error {
+	if m.userDetail == nil || m.userDetail.User.ID != userID {
+		return domain.ErrNotFound
+	}
+	m.userDetail.User.Status = domain.UserStatusActive
+	m.userDetail.User.BannedUntil = nil
+	m.userDetail.User.BanReason = ""
+	return nil
+}
+
 func (m *mockAdminRepo) GrantUserPro(ctx context.Context, userID string, days int, note string) error {
 	if m.userDetail == nil || m.userDetail.User.ID != userID {
 		return domain.ErrNotFound
@@ -514,5 +534,100 @@ func TestAdminService_Plans(t *testing.T) {
 	activated, err := svc.UpdatePlanStatus(context.Background(), "plan_pro", true)
 	if err != nil || !activated.IsActive {
 		t.Fatalf("expected plan_pro activated, got isActive=%v err=%v", activated.IsActive, err)
+	}
+}
+
+type mockBanEmailSender struct {
+	sentCount int
+	lastEmail string
+	lastReason string
+	lastUntil *time.Time
+}
+
+func (m *mockBanEmailSender) SendOTPEmail(toEmail, otpCode string) error { return nil }
+func (m *mockBanEmailSender) SendBanNotificationEmail(toEmail, userName, reason string, bannedUntil *time.Time) error {
+	m.sentCount++
+	m.lastEmail = toEmail
+	m.lastReason = reason
+	m.lastUntil = bannedUntil
+	return nil
+}
+
+func TestAdminService_BanAndUnbanUser(t *testing.T) {
+	repo := &mockAdminRepo{
+		userDetail: &domain.AdminUserDetailResponse{
+			User: domain.AdminUserSummary{
+				ID:     "u-ban-1",
+				Name:   "Budi",
+				Email:  "budi@example.com",
+				Status: domain.UserStatusActive,
+			},
+		},
+	}
+	cfg := &config.Config{
+		TokenSymmetricKey: "12345678901234567890123456789012",
+		TokenDuration:     time.Hour,
+	}
+	tokenMaker, _ := security.NewPasetoMaker(cfg)
+	mailer := &mockBanEmailSender{}
+	svc := service.NewAdminServiceWithEmail(repo, tokenMaker, cfg, mailer)
+
+	// Requires approval
+	if _, err := svc.BanUser(context.Background(), "u-ban-1", domain.AdminBanUserRequest{
+		BanType:      "temporary",
+		DurationDays: 7,
+		Reason:       "Spam",
+		Approved:     false,
+	}); err == nil {
+		t.Fatalf("expected error when approved=false")
+	}
+
+	// Requires reason
+	if _, err := svc.BanUser(context.Background(), "u-ban-1", domain.AdminBanUserRequest{
+		BanType:      "temporary",
+		DurationDays: 7,
+		Reason:       "   ",
+		Approved:     true,
+	}); err == nil {
+		t.Fatalf("expected error when reason is empty")
+	}
+
+	// Temporary ban succeeds & sends email
+	res, err := svc.BanUser(context.Background(), "u-ban-1", domain.AdminBanUserRequest{
+		BanType:      "temporary",
+		DurationDays: 14,
+		Reason:       "Abuse of API",
+		Approved:     true,
+	})
+	if err != nil {
+		t.Fatalf("temporary ban failed: %v", err)
+	}
+	if res.User.Status != domain.UserStatusBanned || res.User.BannedUntil == nil || res.User.BanReason != "Abuse of API" {
+		t.Fatalf("unexpected user ban state: %+v", res.User)
+	}
+	if mailer.sentCount != 1 || mailer.lastEmail != "budi@example.com" || mailer.lastUntil == nil {
+		t.Fatalf("expected ban email sent, got %+v", mailer)
+	}
+
+	// Unban restores active status
+	unbanned, err := svc.UnbanUser(context.Background(), "u-ban-1")
+	if err != nil {
+		t.Fatalf("unban failed: %v", err)
+	}
+	if unbanned.User.Status != domain.UserStatusActive || unbanned.User.BannedUntil != nil || unbanned.User.BanReason != "" {
+		t.Fatalf("unexpected unbanned user state: %+v", unbanned.User)
+	}
+
+	// Permanent ban succeeds
+	perm, err := svc.BanUser(context.Background(), "u-ban-1", domain.AdminBanUserRequest{
+		BanType:  "permanent",
+		Reason:   "Repeated TOS violations",
+		Approved: true,
+	})
+	if err != nil {
+		t.Fatalf("permanent ban failed: %v", err)
+	}
+	if perm.User.Status != domain.UserStatusBanned || perm.User.BannedUntil != nil {
+		t.Fatalf("expected permanent ban with nil BannedUntil, got %+v", perm.User)
 	}
 }

@@ -40,6 +40,8 @@ type AdminUserSummary struct {
 	Email              string     `db:"email" json:"email"`
 	EmailVerified      bool       `db:"email_verified" json:"email_verified"`
 	Status             string     `db:"status" json:"status"`
+	BannedUntil        *time.Time `db:"banned_until" json:"banned_until,omitempty"`
+	BanReason          string     `db:"ban_reason" json:"ban_reason,omitempty"`
 	Plan               string     `db:"plan" json:"plan"`
 	CurrentPeriodStart *time.Time `db:"current_period_start" json:"current_period_start,omitempty"`
 	SubscriptionEndAt  *time.Time `db:"subscription_end_at" json:"subscription_end_at,omitempty"`
@@ -72,6 +74,13 @@ type AdminUserDetailResponse struct {
 type AdminGrantProRequest struct {
 	Days int    `json:"days" validate:"required,min=1,max=3650"`
 	Note string `json:"note" validate:"required,min=1,max=500"`
+}
+
+type AdminBanUserRequest struct {
+	BanType      string `json:"ban_type"`      // "temporary" | "permanent"
+	DurationDays int    `json:"duration_days"` // > 0 when ban_type == "temporary"
+	Reason       string `json:"reason"`
+	Approved     bool   `json:"approved"`
 }
 
 type DashboardSummary struct {

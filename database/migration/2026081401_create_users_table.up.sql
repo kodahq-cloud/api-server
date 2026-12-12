@@ -10,6 +10,8 @@ CREATE TABLE IF NOT EXISTS users (
     current_period_start TIMESTAMP WITH TIME ZONE,
     subscription_end_at TIMESTAMP WITH TIME ZONE,
     status VARCHAR(20) NOT NULL DEFAULT 'active',
+    banned_until TIMESTAMP WITH TIME ZONE,
+    ban_reason TEXT NOT NULL DEFAULT '',
     timezone VARCHAR(50) NOT NULL DEFAULT 'UTC',
     language VARCHAR(10) NOT NULL DEFAULT 'en',
     theme VARCHAR(20) NOT NULL DEFAULT 'system',

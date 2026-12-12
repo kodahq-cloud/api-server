@@ -13,6 +13,9 @@ type VoucherRepository interface {
 	GetByID(ctx context.Context, id string) (*domain.Voucher, error)
 	GetByCode(ctx context.Context, code string) (*domain.Voucher, error)
 	List(ctx context.Context, filter domain.VoucherListFilter) ([]domain.Voucher, int64, error)
+	CountUserRedemptions(ctx context.Context, voucherID, userID string) (int, error)
+	ReserveVoucher(ctx context.Context, code, planID, userID, invoiceID string) (*domain.Voucher, error)
+	ReleaseVoucherReservation(ctx context.Context, invoiceID string) error
 }
 
 type VoucherService interface {
@@ -22,4 +25,6 @@ type VoucherService interface {
 	GetVoucher(ctx context.Context, id string) (*domain.Voucher, error)
 	ListVouchers(ctx context.Context, filter domain.VoucherListFilter) (*domain.VoucherListResponse, error)
 	ValidateVoucher(ctx context.Context, code, planID, userID string) (*domain.ValidateVoucherResult, error)
+	ReserveVoucher(ctx context.Context, code, planID, userID, invoiceID string) (*domain.ValidateVoucherResult, error)
+	ReleaseVoucherReservation(ctx context.Context, invoiceID string) error
 }

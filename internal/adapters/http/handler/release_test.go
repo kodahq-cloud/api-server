@@ -70,6 +70,10 @@ func (m *mockReleaseService) AdminRejectRelease(ctx context.Context, idOrVersion
 	return m.latestRelease, nil
 }
 
+func (m *mockReleaseService) AdminDeleteRelease(ctx context.Context, idOrVersion string) error {
+	return nil
+}
+
 func TestReleaseHandler_GetLatestRelease(t *testing.T) {
 	mockResp := &domain.ReleaseDetailResponse{
 		ID:         "rel-1",

@@ -1,12 +1,24 @@
 package domain
 
-import "time"
+import (
+	"fmt"
+	"time"
+)
+
+type VoucherError struct {
+	Message string
+}
+
+func (e *VoucherError) Error() string {
+	return fmt.Sprintf("voucher invalid: %s", e.Message)
+}
 
 type VoucherDiscountType string
 
 const (
 	VoucherDiscountTypePercentage VoucherDiscountType = "percentage"
 	VoucherDiscountTypeFixed      VoucherDiscountType = "fixed"
+	VoucherDiscountTypeFreeTrial  VoucherDiscountType = "free_trial"
 )
 
 type VoucherPlanSummary struct {
@@ -22,44 +34,54 @@ type VoucherUserSummary struct {
 }
 
 type Voucher struct {
-	ID            string               `db:"id" json:"id"`
-	Code          string               `db:"code" json:"code"`
-	Description   string               `db:"description" json:"description"`
-	DiscountType  VoucherDiscountType  `db:"discount_type" json:"discount_type"`
-	DiscountValue float64              `db:"discount_value" json:"discount_value"`
-	StartDate     time.Time            `db:"start_date" json:"start_date"`
-	EndDate       time.Time            `db:"end_date" json:"end_date"`
-	IsActive      bool                 `db:"is_active" json:"is_active"`
-	PlanIDs       []string             `json:"plan_ids"`
-	Plans         []VoucherPlanSummary `json:"plans,omitempty"`
-	UserIDs       []string             `json:"user_ids"`
-	Users         []VoucherUserSummary `json:"users,omitempty"`
-	CreatedAt     time.Time            `db:"created_at" json:"created_at"`
-	UpdatedAt     time.Time            `db:"updated_at" json:"updated_at"`
+	ID             string               `db:"id" json:"id"`
+	Code           string               `db:"code" json:"code"`
+	Description    string               `db:"description" json:"description"`
+	DiscountType   VoucherDiscountType  `db:"discount_type" json:"discount_type"`
+	DiscountValue  float64              `db:"discount_value" json:"discount_value"`
+	TrialDays      int                  `db:"trial_days" json:"trial_days"`
+	MaxUsedPerUser int                  `db:"max_used_per_user" json:"max_used_per_user"`
+	Quota          int                  `db:"quota" json:"quota"`
+	UsedCount      int                  `db:"used_count" json:"used_count"`
+	StartDate      time.Time            `db:"start_date" json:"start_date"`
+	EndDate        time.Time            `db:"end_date" json:"end_date"`
+	IsActive       bool                 `db:"is_active" json:"is_active"`
+	PlanIDs        []string             `json:"plan_ids"`
+	Plans          []VoucherPlanSummary `json:"plans,omitempty"`
+	UserIDs        []string             `json:"user_ids"`
+	Users          []VoucherUserSummary `json:"users,omitempty"`
+	CreatedAt      time.Time            `db:"created_at" json:"created_at"`
+	UpdatedAt      time.Time            `db:"updated_at" json:"updated_at"`
 }
 
 type CreateVoucherRequest struct {
-	Code          string              `json:"code" validate:"required,min=2,max=50"`
-	Description   string              `json:"description"`
-	DiscountType  VoucherDiscountType `json:"discount_type" validate:"required,oneof=percentage fixed"`
-	DiscountValue float64             `json:"discount_value" validate:"required,gt=0"`
-	StartDate     time.Time           `json:"start_date" validate:"required"`
-	EndDate       time.Time           `json:"end_date" validate:"required"`
-	IsActive      *bool               `json:"is_active"`
-	PlanIDs       []string            `json:"plan_ids"`
-	UserIDs       []string            `json:"user_ids"`
+	Code           string              `json:"code" validate:"required,min=2,max=50"`
+	Description    string              `json:"description"`
+	DiscountType   VoucherDiscountType `json:"discount_type" validate:"required,oneof=percentage fixed free_trial"`
+	DiscountValue  float64             `json:"discount_value" validate:"gte=0"`
+	TrialDays      int                 `json:"trial_days" validate:"gte=0"`
+	MaxUsedPerUser int                 `json:"max_used_per_user" validate:"gte=0"`
+	Quota          int                 `json:"quota" validate:"gte=0"`
+	StartDate      time.Time           `json:"start_date" validate:"required"`
+	EndDate        time.Time           `json:"end_date" validate:"required"`
+	IsActive       *bool               `json:"is_active"`
+	PlanIDs        []string            `json:"plan_ids"`
+	UserIDs        []string            `json:"user_ids"`
 }
 
 type UpdateVoucherRequest struct {
-	Code          string              `json:"code" validate:"required,min=2,max=50"`
-	Description   string              `json:"description"`
-	DiscountType  VoucherDiscountType `json:"discount_type" validate:"required,oneof=percentage fixed"`
-	DiscountValue float64             `json:"discount_value" validate:"required,gt=0"`
-	StartDate     time.Time           `json:"start_date" validate:"required"`
-	EndDate       time.Time           `json:"end_date" validate:"required"`
-	IsActive      bool                `json:"is_active"`
-	PlanIDs       []string            `json:"plan_ids"`
-	UserIDs       []string            `json:"user_ids"`
+	Code           string              `json:"code" validate:"required,min=2,max=50"`
+	Description    string              `json:"description"`
+	DiscountType   VoucherDiscountType `json:"discount_type" validate:"required,oneof=percentage fixed free_trial"`
+	DiscountValue  float64             `json:"discount_value" validate:"gte=0"`
+	TrialDays      int                 `json:"trial_days" validate:"gte=0"`
+	MaxUsedPerUser int                 `json:"max_used_per_user" validate:"gte=0"`
+	Quota          int                 `json:"quota" validate:"gte=0"`
+	StartDate      time.Time           `json:"start_date" validate:"required"`
+	EndDate        time.Time           `json:"end_date" validate:"required"`
+	IsActive       bool                `json:"is_active"`
+	PlanIDs        []string            `json:"plan_ids"`
+	UserIDs        []string            `json:"user_ids"`
 }
 
 type VoucherListFilter struct {
@@ -84,6 +106,7 @@ type ValidateVoucherResult struct {
 	Description    string              `json:"description,omitempty"`
 	DiscountType   VoucherDiscountType `json:"discount_type,omitempty"`
 	DiscountValue  float64             `json:"discount_value,omitempty"`
+	TrialDays      int                 `json:"trial_days,omitempty"`
 	OriginalAmount float64             `json:"original_amount"`
 	DiscountAmount float64             `json:"discount_amount"`
 	FinalAmount    float64             `json:"final_amount"`

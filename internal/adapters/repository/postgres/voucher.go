@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	sq "github.com/Masterminds/squirrel"
 	"github.com/google/uuid"
@@ -43,8 +44,8 @@ func (r *voucherRepository) Create(ctx context.Context, voucher *domain.Voucher)
 
 	query, args, err := r.builder.
 		Insert("vouchers").
-		Columns("id", "code", "description", "discount_type", "discount_value", "start_date", "end_date", "is_active", "created_at", "updated_at").
-		Values(voucher.ID, voucher.Code, voucher.Description, voucher.DiscountType, voucher.DiscountValue, voucher.StartDate, voucher.EndDate, voucher.IsActive, voucher.CreatedAt, voucher.UpdatedAt).
+		Columns("id", "code", "description", "discount_type", "discount_value", "trial_days", "max_used_per_user", "quota", "used_count", "start_date", "end_date", "is_active", "created_at", "updated_at").
+		Values(voucher.ID, voucher.Code, voucher.Description, voucher.DiscountType, voucher.DiscountValue, voucher.TrialDays, voucher.MaxUsedPerUser, voucher.Quota, voucher.UsedCount, voucher.StartDate, voucher.EndDate, voucher.IsActive, voucher.CreatedAt, voucher.UpdatedAt).
 		ToSql()
 	if err != nil {
 		return fmt.Errorf("failed to build insert voucher query: %w", err)
@@ -80,6 +81,9 @@ func (r *voucherRepository) Update(ctx context.Context, voucher *domain.Voucher)
 		Set("description", voucher.Description).
 		Set("discount_type", voucher.DiscountType).
 		Set("discount_value", voucher.DiscountValue).
+		Set("trial_days", voucher.TrialDays).
+		Set("max_used_per_user", voucher.MaxUsedPerUser).
+		Set("quota", voucher.Quota).
 		Set("start_date", voucher.StartDate).
 		Set("end_date", voucher.EndDate).
 		Set("is_active", voucher.IsActive).
@@ -148,7 +152,7 @@ func (r *voucherRepository) Delete(ctx context.Context, id string) error {
 func (r *voucherRepository) GetByID(ctx context.Context, id string) (*domain.Voucher, error) {
 	var v domain.Voucher
 	err := r.db.GetContext(ctx, &v, `
-		SELECT id, code, description, discount_type, discount_value, start_date, end_date, is_active, created_at, updated_at
+		SELECT id, code, description, discount_type, discount_value, trial_days, max_used_per_user, quota, used_count, start_date, end_date, is_active, created_at, updated_at
 		FROM vouchers WHERE id = $1
 	`, id)
 	if err != nil {
@@ -157,7 +161,7 @@ func (r *voucherRepository) GetByID(ctx context.Context, id string) (*domain.Vou
 		}
 		return nil, fmt.Errorf("failed to get voucher by id: %w", err)
 	}
-	if err := r.hydrateRelations(ctx, &v); err != nil {
+	if err := r.hydrateRelations(ctx, r.db, &v); err != nil {
 		return nil, err
 	}
 	return &v, nil
@@ -166,7 +170,7 @@ func (r *voucherRepository) GetByID(ctx context.Context, id string) (*domain.Vou
 func (r *voucherRepository) GetByCode(ctx context.Context, code string) (*domain.Voucher, error) {
 	var v domain.Voucher
 	err := r.db.GetContext(ctx, &v, `
-		SELECT id, code, description, discount_type, discount_value, start_date, end_date, is_active, created_at, updated_at
+		SELECT id, code, description, discount_type, discount_value, trial_days, max_used_per_user, quota, used_count, start_date, end_date, is_active, created_at, updated_at
 		FROM vouchers WHERE UPPER(code) = UPPER($1)
 	`, strings.TrimSpace(code))
 	if err != nil {
@@ -175,7 +179,7 @@ func (r *voucherRepository) GetByCode(ctx context.Context, code string) (*domain
 		}
 		return nil, fmt.Errorf("failed to get voucher by code: %w", err)
 	}
-	if err := r.hydrateRelations(ctx, &v); err != nil {
+	if err := r.hydrateRelations(ctx, r.db, &v); err != nil {
 		return nil, err
 	}
 	return &v, nil
@@ -196,7 +200,7 @@ func (r *voucherRepository) List(ctx context.Context, filter domain.VoucherListF
 
 	countBuilder := r.builder.Select("COUNT(*)").From("vouchers")
 	selectBuilder := r.builder.
-		Select("id", "code", "description", "discount_type", "discount_value", "start_date", "end_date", "is_active", "created_at", "updated_at").
+		Select("id", "code", "description", "discount_type", "discount_value", "trial_days", "max_used_per_user", "quota", "used_count", "start_date", "end_date", "is_active", "created_at", "updated_at").
 		From("vouchers")
 
 	if search := strings.TrimSpace(filter.Search); search != "" {
@@ -242,7 +246,7 @@ func (r *voucherRepository) List(ctx context.Context, filter domain.VoucherListF
 	}
 
 	for i := range list {
-		if err := r.hydrateRelations(ctx, &list[i]); err != nil {
+		if err := r.hydrateRelations(ctx, r.db, &list[i]); err != nil {
 			return nil, 0, err
 		}
 	}
@@ -250,9 +254,174 @@ func (r *voucherRepository) List(ctx context.Context, filter domain.VoucherListF
 	return list, total, nil
 }
 
-func (r *voucherRepository) hydrateRelations(ctx context.Context, v *domain.Voucher) error {
+func (r *voucherRepository) CountUserRedemptions(ctx context.Context, voucherID, userID string) (int, error) {
+	var count int
+	if err := r.db.GetContext(ctx, &count, `
+		SELECT COUNT(*) FROM voucher_redemptions
+		WHERE voucher_id = $1 AND user_id = $2
+	`, voucherID, userID); err != nil {
+		return 0, fmt.Errorf("failed to count voucher redemptions: %w", err)
+	}
+	return count, nil
+}
+
+func (r *voucherRepository) ReserveVoucher(ctx context.Context, code, planID, userID, invoiceID string) (*domain.Voucher, error) {
+	tx, err := r.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var v domain.Voucher
+	err = tx.GetContext(ctx, &v, `
+		SELECT id, code, description, discount_type, discount_value, trial_days, max_used_per_user, quota, used_count, start_date, end_date, is_active, created_at, updated_at
+		FROM vouchers
+		WHERE UPPER(code) = UPPER($1)
+		FOR UPDATE
+	`, strings.TrimSpace(code))
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, &domain.VoucherError{Message: "Voucher code not found"}
+		}
+		return nil, fmt.Errorf("failed to lock voucher: %w", err)
+	}
+
+	if !v.IsActive {
+		return nil, &domain.VoucherError{Message: "Voucher is inactive"}
+	}
+
+	now := time.Now()
+	if now.Before(v.StartDate) {
+		return nil, &domain.VoucherError{Message: "Voucher is not yet active"}
+	}
+	if now.After(v.EndDate) {
+		return nil, &domain.VoucherError{Message: "Voucher has expired"}
+	}
+
+	if v.Quota > 0 && v.UsedCount >= v.Quota {
+		return nil, &domain.VoucherError{Message: "Voucher quota has been reached"}
+	}
+
+	if v.MaxUsedPerUser > 0 {
+		var userCount int
+		if err := tx.GetContext(ctx, &userCount, `
+			SELECT COUNT(*) FROM voucher_redemptions
+			WHERE voucher_id = $1 AND user_id = $2
+		`, v.ID, userID); err != nil {
+			return nil, fmt.Errorf("failed to count user voucher redemptions: %w", err)
+		}
+		if userCount >= v.MaxUsedPerUser {
+			return nil, &domain.VoucherError{Message: "You have reached the maximum usage limit for this voucher"}
+		}
+	}
+
+	if err := r.hydrateRelations(ctx, tx, &v); err != nil {
+		return nil, err
+	}
+
+	if len(v.PlanIDs) > 0 {
+		allowed := false
+		for _, pid := range v.PlanIDs {
+			if pid == planID {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			return nil, &domain.VoucherError{Message: "Voucher is not valid for the selected plan"}
+		}
+	}
+
+	if len(v.UserIDs) > 0 {
+		allowed := false
+		for _, uid := range v.UserIDs {
+			if uid == userID {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			return nil, &domain.VoucherError{Message: "Voucher is not eligible for your account"}
+		}
+	}
+
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE vouchers
+		SET used_count = used_count + 1, updated_at = $2
+		WHERE id = $1
+	`, v.ID, now); err != nil {
+		return nil, fmt.Errorf("failed to increment voucher used_count: %w", err)
+	}
+	v.UsedCount++
+
+	redemptionID, err := uuid.NewV7()
+	if err != nil {
+		redemptionID = uuid.Must(uuid.NewRandom())
+	}
+	if _, err := tx.ExecContext(ctx, `
+		INSERT INTO voucher_redemptions (id, voucher_id, user_id, invoice_id, created_at)
+		VALUES ($1, $2, $3, $4, $5)
+	`, redemptionID.String(), v.ID, userID, invoiceID, now); err != nil {
+		return nil, fmt.Errorf("failed to insert voucher redemption: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("failed to commit voucher reservation: %w", err)
+	}
+	return &v, nil
+}
+
+func (r *voucherRepository) ReleaseVoucherReservation(ctx context.Context, invoiceID string) error {
+	if strings.TrimSpace(invoiceID) == "" {
+		return nil
+	}
+
+	tx, err := r.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var voucherID string
+	err = tx.GetContext(ctx, &voucherID, `
+		DELETE FROM voucher_redemptions
+		WHERE invoice_id = $1
+		RETURNING voucher_id
+	`, invoiceID)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		return fmt.Errorf("failed to delete voucher redemption: %w", err)
+	}
+
+	var currentUsed int
+	if err := tx.GetContext(ctx, &currentUsed, `
+		SELECT used_count FROM vouchers WHERE id = $1 FOR UPDATE
+	`, voucherID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return tx.Commit()
+		}
+		return fmt.Errorf("failed to lock voucher for release: %w", err)
+	}
+
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE vouchers
+		SET used_count = GREATEST(used_count - 1, 0), updated_at = $2
+		WHERE id = $1
+	`, voucherID, time.Now()); err != nil {
+		return fmt.Errorf("failed to decrement voucher used_count: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("failed to commit voucher release: %w", err)
+	}
+	return nil
+}
+
+func (r *voucherRepository) hydrateRelations(ctx context.Context, q sqlx.QueryerContext, v *domain.Voucher) error {
 	var plans []domain.VoucherPlanSummary
-	if err := r.db.SelectContext(ctx, &plans, `
+	if err := sqlx.SelectContext(ctx, q, &plans, `
 		SELECT p.id, p.name, p.type
 		FROM voucher_plans vp
 		JOIN plans p ON p.id = vp.plan_id
@@ -268,7 +437,7 @@ func (r *voucherRepository) hydrateRelations(ctx context.Context, v *domain.Vouc
 	}
 
 	var users []domain.VoucherUserSummary
-	if err := r.db.SelectContext(ctx, &users, `
+	if err := sqlx.SelectContext(ctx, q, &users, `
 		SELECT u.id, u.name, u.email
 		FROM voucher_users vu
 		JOIN users u ON u.id = vu.user_id

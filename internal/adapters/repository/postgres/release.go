@@ -566,3 +566,19 @@ func (r *releaseRepository) UpdateReleaseStatus(ctx context.Context, idOrVersion
 
 	return &updated, nil
 }
+
+func (r *releaseRepository) DeleteRelease(ctx context.Context, idOrVersion string) error {
+	clean := strings.TrimSpace(strings.TrimPrefix(idOrVersion, "v"))
+	res, err := r.db.ExecContext(ctx, `
+		DELETE FROM app_releases
+		WHERE id::text = $1 OR version = $2
+	`, strings.TrimSpace(idOrVersion), clean)
+	if err != nil {
+		return fmt.Errorf("failed to delete release: %w", err)
+	}
+	rows, err := res.RowsAffected()
+	if err == nil && rows == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}

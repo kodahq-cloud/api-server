@@ -268,6 +268,10 @@ func (m *mockEmailSender) SendOTPEmail(toEmail, otpCode string) error {
 	return nil
 }
 
+func (m *mockEmailSender) SendBanNotificationEmail(toEmail, userName, reason string, bannedUntil *time.Time) error {
+	return nil
+}
+
 type mockCacheStore struct {
 	otps      map[string]string
 	cooldowns map[string]time.Time

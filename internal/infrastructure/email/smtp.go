@@ -100,13 +100,70 @@ func (s *smtpEmailSender) SendOTPEmail(toEmail, otpCode string) error {
 		return err
 	}
 
+	subject := "Kode Verifikasi OTP Koda API"
+	if err := s.sendHTMLEmail(toEmail, subject, body); err != nil {
+		return err
+	}
+	log.Info().Str("to", toEmail).Msg("OTP email sent successfully via SMTP")
+	return nil
+}
+
+func (s *smtpEmailSender) SendBanNotificationEmail(toEmail, userName, reason string, bannedUntil *time.Time) error {
+	appEnv := strings.ToLower(strings.TrimSpace(s.cfg.AppEnv))
+	if appEnv == "development" || appEnv == "local" || appEnv == "dev" {
+		log.Info().
+			Str("to", toEmail).
+			Str("reason", reason).
+			Msg("🚫 [DEV MODE] Account suspension email dispatched")
+	}
+
+	if s.cfg.SMTPHost == "" || s.cfg.SMTPPort == "" {
+		log.Warn().Str("to", toEmail).Msg("SMTP host/port not configured, skipping ban notification email")
+		return nil
+	}
+
+	displayName := strings.TrimSpace(userName)
+	if displayName == "" {
+		displayName = toEmail
+	}
+	durationText := "permanently"
+	statusLabel := "Permanent Suspension"
+	if bannedUntil != nil {
+		untilStr := bannedUntil.UTC().Format("02 Jan 2006 15:04 UTC")
+		durationText = fmt.Sprintf("temporarily until <strong>%s</strong>", template.HTMLEscapeString(untilStr))
+		statusLabel = "Temporary Suspension"
+	}
+
+	htmlBody := fmt.Sprintf(`<!DOCTYPE html>
+<html>
+<body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; color: #1e293b; line-height: 1.6; max-width: 600px; margin: 0 auto; padding: 24px;">
+  <div style="border: 1px solid #e2e8f0; border-radius: 12px; padding: 24px; background: #ffffff;">
+    <h2 style="margin: 0 0 12px; color: #be123c;">Account Suspended (%s)</h2>
+    <p>Hello %s,</p>
+    <p>Your Koda API account has been suspended %s.</p>
+    <div style="background: #fff1f2; border: 1px solid #fecdd3; border-radius: 8px; padding: 12px 16px; margin: 16px 0;">
+      <strong style="color: #9f1239;">Reason:</strong>
+      <p style="margin: 6px 0 0; color: #881337;">%s</p>
+    </div>
+    <p style="font-size: 13px; color: #64748b;">If you believe this was a mistake, please contact support.</p>
+  </div>
+</body>
+</html>`, template.HTMLEscapeString(statusLabel), template.HTMLEscapeString(displayName), durationText, template.HTMLEscapeString(reason))
+
+	subject := fmt.Sprintf("Koda API Account Notice: %s", statusLabel)
+	if err := s.sendHTMLEmail(toEmail, subject, htmlBody); err != nil {
+		return err
+	}
+	log.Info().Str("to", toEmail).Msg("Ban notification email sent successfully via SMTP")
+	return nil
+}
+
+func (s *smtpEmailSender) sendHTMLEmail(toEmail, subject, body string) error {
 	fromAddr := s.cfg.SMTPFrom
 	fromHeader := fromAddr
 	if s.cfg.SMTPFromName != "" {
 		fromHeader = fmt.Sprintf("%s <%s>", s.cfg.SMTPFromName, fromAddr)
 	}
-
-	subject := "Kode Verifikasi OTP Koda API"
 
 	msg := buildEmailMessage(fromHeader, toEmail, subject, body)
 
@@ -187,11 +244,10 @@ func (s *smtpEmailSender) SendOTPEmail(toEmail, otpCode string) error {
 		// Standard STARTTLS (e.g. port 587) or Plain (port 25)
 		err := smtp.SendMail(addr, auth, fromAddr, []string{toEmail}, msg)
 		if err != nil {
-			log.Error().Err(err).Str("to", toEmail).Msg("Failed to send OTP email via SMTP")
+			log.Error().Err(err).Str("to", toEmail).Msg("Failed to send email via SMTP")
 			return fmt.Errorf("failed to send email via smtp: %w", err)
 		}
 	}
 
-	log.Info().Str("to", toEmail).Msg("OTP email sent successfully via SMTP")
 	return nil
 }

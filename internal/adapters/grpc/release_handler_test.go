@@ -67,6 +67,10 @@ func (m *mockReleaseServiceGRPC) AdminRejectRelease(ctx context.Context, idOrVer
 	return m.latest, nil
 }
 
+func (m *mockReleaseServiceGRPC) AdminDeleteRelease(ctx context.Context, idOrVersion string) error {
+	return nil
+}
+
 func TestReleaseHandler_CheckUpdate(t *testing.T) {
 	svc := &mockReleaseServiceGRPC{
 		latest: &domain.ReleaseDetailResponse{

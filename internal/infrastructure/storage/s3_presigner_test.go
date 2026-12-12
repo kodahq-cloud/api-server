@@ -2,6 +2,8 @@ package storage
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -97,5 +99,34 @@ func TestS3Presigner_ResolveDownloadURL(t *testing.T) {
 	}
 	if res != ext {
 		t.Errorf("expected external url unchanged, got %s", res)
+	}
+}
+
+func TestS3Presigner_DeleteObject(t *testing.T) {
+	var gotMethod, gotPath string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMethod = r.Method
+		gotPath = r.URL.Path
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+
+	p := NewS3Presigner(&config.Config{
+		S3Endpoint:        srv.URL,
+		S3Region:          "auto",
+		S3Bucket:          "koda-releases",
+		S3AccessKeyID:     "AKIA_TEST",
+		S3SecretAccessKey: "SECRET_TEST",
+		S3UsePathStyle:    true,
+	})
+
+	if err := p.DeleteObject(context.Background(), "releases/0.1.1/koda-api.exe"); err != nil {
+		t.Fatalf("DeleteObject failed: %v", err)
+	}
+	if gotMethod != http.MethodDelete {
+		t.Errorf("expected DELETE method, got %s", gotMethod)
+	}
+	if gotPath != "/koda-releases/releases/0.1.1/koda-api.exe" {
+		t.Errorf("expected path /koda-releases/releases/0.1.1/koda-api.exe, got %s", gotPath)
 	}
 }

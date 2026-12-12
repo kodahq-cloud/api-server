@@ -56,6 +56,7 @@ type ReleaseRepository interface {
 	GetReleaseByIDOrVersion(ctx context.Context, idOrVersion string) (*domain.AppRelease, error)
 	UpdateReleaseStatus(ctx context.Context, idOrVersion, newStatus, actorID, actorName, note string, setLatest bool) (*domain.AppRelease, error)
 	GetHistoriesByReleaseID(ctx context.Context, releaseID string) ([]domain.AppReleaseHistory, error)
+	DeleteRelease(ctx context.Context, idOrVersion string) error
 }
 
 type ReleaseService interface {
@@ -72,4 +73,5 @@ type ReleaseService interface {
 	AdminGetReleaseDetail(ctx context.Context, idOrVersion string) (*domain.ReleaseDetailResponse, error)
 	AdminApproveRelease(ctx context.Context, idOrVersion, actorID, actorName string, req ReleaseReviewRequest) (*domain.ReleaseDetailResponse, error)
 	AdminRejectRelease(ctx context.Context, idOrVersion, actorID, actorName string, req ReleaseReviewRequest) (*domain.ReleaseDetailResponse, error)
+	AdminDeleteRelease(ctx context.Context, idOrVersion string) error
 }

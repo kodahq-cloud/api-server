@@ -16,6 +16,8 @@ type AdminRepository interface {
 	ListUsers(ctx context.Context, filter domain.AdminUserListFilter) ([]domain.AdminUserSummary, int64, error)
 	GetUserDetail(ctx context.Context, userID string) (*domain.AdminUserDetailResponse, error)
 	GrantUserPro(ctx context.Context, userID string, days int, note string) error
+	BanUser(ctx context.Context, userID string, bannedUntil *time.Time, reason string) error
+	UnbanUser(ctx context.Context, userID string) error
 	GetDashboardSummary(ctx context.Context) (*domain.DashboardSummary, error)
 	GetDailyRegistrations(ctx context.Context, start, end time.Time) ([]domain.DashboardDailyPoint, error)
 	GetDailyInvoiceMetrics(ctx context.Context, invoiceType string, start, end time.Time) ([]domain.DashboardDailyPoint, error)
@@ -38,6 +40,8 @@ type AdminService interface {
 	ListUsers(ctx context.Context, filter domain.AdminUserListFilter) (*domain.AdminUserListResponse, error)
 	GetUserDetail(ctx context.Context, userID string) (*domain.AdminUserDetailResponse, error)
 	GrantUserPro(ctx context.Context, userID string, req domain.AdminGrantProRequest) (*domain.AdminUserDetailResponse, error)
+	BanUser(ctx context.Context, userID string, req domain.AdminBanUserRequest) (*domain.AdminUserDetailResponse, error)
+	UnbanUser(ctx context.Context, userID string) (*domain.AdminUserDetailResponse, error)
 	GetDashboard(ctx context.Context, startDate, endDate string) (*domain.AdminDashboardResponse, error)
 	RecordVisit(ctx context.Context, req domain.RecordVisitRequest, userAgent string) error
 	ListPlans(ctx context.Context) ([]domain.AdminPlan, error)

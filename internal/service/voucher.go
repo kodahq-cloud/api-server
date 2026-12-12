@@ -33,15 +33,29 @@ func normalizeVoucherCode(code string) string {
 	return strings.ToUpper(strings.TrimSpace(code))
 }
 
-func validateVoucherPayload(discountType domain.VoucherDiscountType, discountValue float64, startDate, endDate time.Time) error {
-	if discountType != domain.VoucherDiscountTypePercentage && discountType != domain.VoucherDiscountTypeFixed {
-		return utils.NewAppError(http.StatusBadRequest, "discount_type must be 'percentage' or 'fixed'", nil)
+func validateVoucherPayload(discountType domain.VoucherDiscountType, discountValue float64, trialDays, maxUsedPerUser, quota int, startDate, endDate time.Time) error {
+	if discountType != domain.VoucherDiscountTypePercentage &&
+		discountType != domain.VoucherDiscountTypeFixed &&
+		discountType != domain.VoucherDiscountTypeFreeTrial {
+		return utils.NewAppError(http.StatusBadRequest, "discount_type must be 'percentage', 'fixed', or 'free_trial'", nil)
 	}
-	if discountValue <= 0 {
-		return utils.NewAppError(http.StatusBadRequest, "discount_value must be greater than 0", nil)
+	if discountType == domain.VoucherDiscountTypeFreeTrial {
+		if trialDays <= 0 {
+			return utils.NewAppError(http.StatusBadRequest, "trial_days must be greater than 0 for free_trial voucher", nil)
+		}
+	} else {
+		if discountValue <= 0 {
+			return utils.NewAppError(http.StatusBadRequest, "discount_value must be greater than 0", nil)
+		}
+		if discountType == domain.VoucherDiscountTypePercentage && discountValue > 100 {
+			return utils.NewAppError(http.StatusBadRequest, "percentage discount_value cannot exceed 100", nil)
+		}
 	}
-	if discountType == domain.VoucherDiscountTypePercentage && discountValue > 100 {
-		return utils.NewAppError(http.StatusBadRequest, "percentage discount_value cannot exceed 100", nil)
+	if maxUsedPerUser < 0 {
+		return utils.NewAppError(http.StatusBadRequest, "max_used_per_user cannot be negative", nil)
+	}
+	if quota < 0 {
+		return utils.NewAppError(http.StatusBadRequest, "quota cannot be negative", nil)
 	}
 	if endDate.Before(startDate) {
 		return utils.NewAppError(http.StatusBadRequest, "end_date must be after start_date", nil)
@@ -54,13 +68,21 @@ func (s *voucherService) CreateVoucher(ctx context.Context, req domain.CreateVou
 	if len(code) < 2 || len(code) > 50 {
 		return nil, utils.NewAppError(http.StatusBadRequest, "voucher code must be between 2 and 50 characters", nil)
 	}
-	if err := validateVoucherPayload(req.DiscountType, req.DiscountValue, req.StartDate, req.EndDate); err != nil {
+	if err := validateVoucherPayload(req.DiscountType, req.DiscountValue, req.TrialDays, req.MaxUsedPerUser, req.Quota, req.StartDate, req.EndDate); err != nil {
 		return nil, err
 	}
 
 	isActive := true
 	if req.IsActive != nil {
 		isActive = *req.IsActive
+	}
+
+	discountValue := req.DiscountValue
+	trialDays := req.TrialDays
+	if req.DiscountType == domain.VoucherDiscountTypeFreeTrial {
+		discountValue = 0
+	} else {
+		trialDays = 0
 	}
 
 	now := time.Now().UTC()
@@ -70,18 +92,22 @@ func (s *voucherService) CreateVoucher(ctx context.Context, req domain.CreateVou
 	}
 
 	v := &domain.Voucher{
-		ID:            id.String(),
-		Code:          code,
-		Description:   strings.TrimSpace(req.Description),
-		DiscountType:  req.DiscountType,
-		DiscountValue: req.DiscountValue,
-		StartDate:     req.StartDate.UTC(),
-		EndDate:       req.EndDate.UTC(),
-		IsActive:      isActive,
-		PlanIDs:       req.PlanIDs,
-		UserIDs:       req.UserIDs,
-		CreatedAt:     now,
-		UpdatedAt:     now,
+		ID:             id.String(),
+		Code:           code,
+		Description:    strings.TrimSpace(req.Description),
+		DiscountType:   req.DiscountType,
+		DiscountValue:  discountValue,
+		TrialDays:      trialDays,
+		MaxUsedPerUser: req.MaxUsedPerUser,
+		Quota:          req.Quota,
+		UsedCount:      0,
+		StartDate:      req.StartDate.UTC(),
+		EndDate:        req.EndDate.UTC(),
+		IsActive:       isActive,
+		PlanIDs:        req.PlanIDs,
+		UserIDs:        req.UserIDs,
+		CreatedAt:      now,
+		UpdatedAt:      now,
 	}
 
 	if err := s.voucherRepo.Create(ctx, v); err != nil {
@@ -104,7 +130,7 @@ func (s *voucherService) UpdateVoucher(ctx context.Context, id string, req domai
 	if len(code) < 2 || len(code) > 50 {
 		return nil, utils.NewAppError(http.StatusBadRequest, "voucher code must be between 2 and 50 characters", nil)
 	}
-	if err := validateVoucherPayload(req.DiscountType, req.DiscountValue, req.StartDate, req.EndDate); err != nil {
+	if err := validateVoucherPayload(req.DiscountType, req.DiscountValue, req.TrialDays, req.MaxUsedPerUser, req.Quota, req.StartDate, req.EndDate); err != nil {
 		return nil, err
 	}
 
@@ -116,10 +142,21 @@ func (s *voucherService) UpdateVoucher(ctx context.Context, id string, req domai
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to get voucher", err)
 	}
 
+	discountValue := req.DiscountValue
+	trialDays := req.TrialDays
+	if req.DiscountType == domain.VoucherDiscountTypeFreeTrial {
+		discountValue = 0
+	} else {
+		trialDays = 0
+	}
+
 	existing.Code = code
 	existing.Description = strings.TrimSpace(req.Description)
 	existing.DiscountType = req.DiscountType
-	existing.DiscountValue = req.DiscountValue
+	existing.DiscountValue = discountValue
+	existing.TrialDays = trialDays
+	existing.MaxUsedPerUser = req.MaxUsedPerUser
+	existing.Quota = req.Quota
 	existing.StartDate = req.StartDate.UTC()
 	existing.EndDate = req.EndDate.UTC()
 	existing.IsActive = req.IsActive
@@ -266,10 +303,86 @@ func (s *voucherService) ValidateVoucher(ctx context.Context, code, planID, user
 		}, nil
 	}
 
+	if v.Quota > 0 && v.UsedCount >= v.Quota {
+		return &domain.ValidateVoucherResult{
+			Valid:          false,
+			Message:        "Voucher quota has been reached",
+			OriginalAmount: planPrice,
+			FinalAmount:    planPrice,
+		}, nil
+	}
+
+	if v.MaxUsedPerUser > 0 && userID != "" {
+		usedByUser, err := s.voucherRepo.CountUserRedemptions(ctx, v.ID, userID)
+		if err != nil {
+			return nil, utils.NewAppError(http.StatusInternalServerError, "failed to check voucher usage", err)
+		}
+		if usedByUser >= v.MaxUsedPerUser {
+			return &domain.ValidateVoucherResult{
+				Valid:          false,
+				Message:        "You have reached the maximum usage limit for this voucher",
+				OriginalAmount: planPrice,
+				FinalAmount:    planPrice,
+			}, nil
+		}
+	}
+
+	return buildValidVoucherResult(v, planPrice), nil
+}
+
+func (s *voucherService) ReserveVoucher(ctx context.Context, code, planID, userID, invoiceID string) (*domain.ValidateVoucherResult, error) {
+	code = normalizeVoucherCode(code)
+	planID = strings.TrimSpace(planID)
+	userID = strings.TrimSpace(userID)
+	invoiceID = strings.TrimSpace(invoiceID)
+
+	if code == "" {
+		return &domain.ValidateVoucherResult{
+			Valid:   false,
+			Message: "Voucher code is required",
+		}, nil
+	}
+
+	planPrice, err := s.resolvePlanPrice(ctx, planID)
+	if err != nil || planPrice <= 0 {
+		return &domain.ValidateVoucherResult{
+			Valid:   false,
+			Message: "Selected plan is not eligible for a voucher",
+		}, nil
+	}
+
+	v, err := s.voucherRepo.ReserveVoucher(ctx, code, planID, userID, invoiceID)
+	if err != nil {
+		var ve *domain.VoucherError
+		if errors.As(err, &ve) {
+			return &domain.ValidateVoucherResult{
+				Valid:          false,
+				Message:        ve.Message,
+				OriginalAmount: planPrice,
+				FinalAmount:    planPrice,
+			}, nil
+		}
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to reserve voucher", err)
+	}
+
+	return buildValidVoucherResult(v, planPrice), nil
+}
+
+func (s *voucherService) ReleaseVoucherReservation(ctx context.Context, invoiceID string) error {
+	if err := s.voucherRepo.ReleaseVoucherReservation(ctx, invoiceID); err != nil {
+		return utils.NewAppError(http.StatusInternalServerError, "failed to release voucher reservation", err)
+	}
+	return nil
+}
+
+func buildValidVoucherResult(v *domain.Voucher, planPrice float64) *domain.ValidateVoucherResult {
 	var discountAmount float64
-	if v.DiscountType == domain.VoucherDiscountTypePercentage {
+	switch v.DiscountType {
+	case domain.VoucherDiscountTypeFreeTrial:
+		discountAmount = planPrice
+	case domain.VoucherDiscountTypePercentage:
 		discountAmount = math.Round(planPrice * (v.DiscountValue / 100.0))
-	} else {
+	default:
 		discountAmount = v.DiscountValue
 	}
 	if discountAmount > planPrice {
@@ -288,10 +401,11 @@ func (s *voucherService) ValidateVoucher(ctx context.Context, code, planID, user
 		Description:    v.Description,
 		DiscountType:   v.DiscountType,
 		DiscountValue:  v.DiscountValue,
+		TrialDays:      v.TrialDays,
 		OriginalAmount: planPrice,
 		DiscountAmount: discountAmount,
 		FinalAmount:    finalAmount,
-	}, nil
+	}
 }
 
 func (s *voucherService) resolvePlanPrice(ctx context.Context, planID string) (float64, error) {

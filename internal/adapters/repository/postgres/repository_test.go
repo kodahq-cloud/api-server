@@ -53,8 +53,8 @@ func TestUserRepository_All(t *testing.T) {
 	_ = repo.Create(ctx, &domain.User{Name: "No ID"})
 
 	// 2. Update (Success & Error)
-	mock.ExpectExec(regexp.QuoteMeta(`UPDATE users SET name = $1, email = $2, email_verified = $3, password = $4, public_key = $5, encrypted_private_key = $6, updated_at = $7, status = $8, timezone = $9, language = $10, theme = $11, current_period_start = $12, subscription_end_at = $13 WHERE id = $14`)).
-		WithArgs("John Updated", "john@example.com", true, "pwd", "pub", "priv", now, domain.UserStatusActive, "Asia/Jakarta", "id", "dark", nil, nil, "usr-1").
+	mock.ExpectExec(regexp.QuoteMeta(`UPDATE users SET name = $1, email = $2, email_verified = $3, password = $4, public_key = $5, encrypted_private_key = $6, updated_at = $7, status = $8, timezone = $9, language = $10, theme = $11, current_period_start = $12, subscription_end_at = $13, banned_until = $14, ban_reason = $15 WHERE id = $16`)).
+		WithArgs("John Updated", "john@example.com", true, "pwd", "pub", "priv", now, domain.UserStatusActive, "Asia/Jakarta", "id", "dark", nil, nil, nil, "", "usr-1").
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
 	err = repo.Update(ctx, &domain.User{
@@ -80,10 +80,10 @@ func TestUserRepository_All(t *testing.T) {
 	_ = repo.Update(ctx, &domain.User{ID: "usr-err"})
 
 	// 3. FindByID (Found, Not Found, DB Error)
-	rows := sqlmock.NewRows([]string{"id", "name", "email", "email_verified", "password", "public_key", "encrypted_private_key", "status", "timezone", "language", "theme", "plan", "current_period_start", "subscription_end_at", "created_at", "updated_at"}).
-		AddRow("usr-1", "John", "john@example.com", true, "pwd", "pub", "priv", domain.UserStatusActive, "UTC", "en", "system", "free", nil, nil, now, now)
+	rows := sqlmock.NewRows([]string{"id", "name", "email", "email_verified", "password", "public_key", "encrypted_private_key", "status", "banned_until", "ban_reason", "timezone", "language", "theme", "plan", "current_period_start", "subscription_end_at", "created_at", "updated_at"}).
+		AddRow("usr-1", "John", "john@example.com", true, "pwd", "pub", "priv", domain.UserStatusActive, nil, "", "UTC", "en", "system", "free", nil, nil, now, now)
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, email, email_verified, password, public_key, encrypted_private_key, status, COALESCE(timezone, 'UTC') as timezone, COALESCE(language, 'en') as language, COALESCE(theme, 'system') as theme, COALESCE(plan, 'free') as plan, current_period_start, subscription_end_at, created_at, updated_at FROM users WHERE id = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, email, email_verified, password, public_key, encrypted_private_key, status, banned_until, COALESCE(ban_reason, '') as ban_reason, COALESCE(timezone, 'UTC') as timezone, COALESCE(language, 'en') as language, COALESCE(theme, 'system') as theme, COALESCE(plan, 'free') as plan, current_period_start, subscription_end_at, created_at, updated_at FROM users WHERE id = $1`)).
 		WithArgs("usr-1").
 		WillReturnRows(rows)
 
@@ -92,7 +92,7 @@ func TestUserRepository_All(t *testing.T) {
 		t.Errorf("FindByID failed: %v", err)
 	}
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, email, email_verified, password, public_key, encrypted_private_key, status, COALESCE(timezone, 'UTC') as timezone, COALESCE(language, 'en') as language, COALESCE(theme, 'system') as theme, COALESCE(plan, 'free') as plan, current_period_start, subscription_end_at, created_at, updated_at FROM users WHERE id = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, email, email_verified, password, public_key, encrypted_private_key, status, banned_until, COALESCE(ban_reason, '') as ban_reason, COALESCE(timezone, 'UTC') as timezone, COALESCE(language, 'en') as language, COALESCE(theme, 'system') as theme, COALESCE(plan, 'free') as plan, current_period_start, subscription_end_at, created_at, updated_at FROM users WHERE id = $1`)).
 		WithArgs("non-existent").
 		WillReturnError(sql.ErrNoRows)
 
@@ -101,16 +101,16 @@ func TestUserRepository_All(t *testing.T) {
 		t.Errorf("expected ErrUserNotFound, got %v", err)
 	}
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, email, email_verified, password, public_key, encrypted_private_key, status, COALESCE(timezone, 'UTC') as timezone, COALESCE(language, 'en') as language, COALESCE(theme, 'system') as theme, COALESCE(plan, 'free') as plan, current_period_start, subscription_end_at, created_at, updated_at FROM users WHERE id = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, email, email_verified, password, public_key, encrypted_private_key, status, banned_until, COALESCE(ban_reason, '') as ban_reason, COALESCE(timezone, 'UTC') as timezone, COALESCE(language, 'en') as language, COALESCE(theme, 'system') as theme, COALESCE(plan, 'free') as plan, current_period_start, subscription_end_at, created_at, updated_at FROM users WHERE id = $1`)).
 		WithArgs("error-id").
 		WillReturnError(errors.New("conn lost"))
 	_, _ = repo.FindByID(ctx, "error-id")
 
 	// 4. FindByEmail (Found, Not Found, DB Error)
-	rowsEmail := sqlmock.NewRows([]string{"id", "name", "email", "email_verified", "password", "public_key", "encrypted_private_key", "status", "timezone", "language", "theme", "plan", "current_period_start", "subscription_end_at", "created_at", "updated_at"}).
-		AddRow("usr-1", "John", "john@example.com", true, "pwd", "pub", "priv", domain.UserStatusActive, "UTC", "en", "system", "free", nil, nil, now, now)
+	rowsEmail := sqlmock.NewRows([]string{"id", "name", "email", "email_verified", "password", "public_key", "encrypted_private_key", "status", "banned_until", "ban_reason", "timezone", "language", "theme", "plan", "current_period_start", "subscription_end_at", "created_at", "updated_at"}).
+		AddRow("usr-1", "John", "john@example.com", true, "pwd", "pub", "priv", domain.UserStatusActive, nil, "", "UTC", "en", "system", "free", nil, nil, now, now)
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, email, email_verified, password, public_key, encrypted_private_key, status, COALESCE(timezone, 'UTC') as timezone, COALESCE(language, 'en') as language, COALESCE(theme, 'system') as theme, COALESCE(plan, 'free') as plan, current_period_start, subscription_end_at, created_at, updated_at FROM users WHERE email = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, email, email_verified, password, public_key, encrypted_private_key, status, banned_until, COALESCE(ban_reason, '') as ban_reason, COALESCE(timezone, 'UTC') as timezone, COALESCE(language, 'en') as language, COALESCE(theme, 'system') as theme, COALESCE(plan, 'free') as plan, current_period_start, subscription_end_at, created_at, updated_at FROM users WHERE email = $1`)).
 		WithArgs("john@example.com").
 		WillReturnRows(rowsEmail)
 
@@ -119,7 +119,7 @@ func TestUserRepository_All(t *testing.T) {
 		t.Errorf("FindByEmail failed: %v", err)
 	}
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, email, email_verified, password, public_key, encrypted_private_key, status, COALESCE(timezone, 'UTC') as timezone, COALESCE(language, 'en') as language, COALESCE(theme, 'system') as theme, COALESCE(plan, 'free') as plan, current_period_start, subscription_end_at, created_at, updated_at FROM users WHERE email = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, email, email_verified, password, public_key, encrypted_private_key, status, banned_until, COALESCE(ban_reason, '') as ban_reason, COALESCE(timezone, 'UTC') as timezone, COALESCE(language, 'en') as language, COALESCE(theme, 'system') as theme, COALESCE(plan, 'free') as plan, current_period_start, subscription_end_at, created_at, updated_at FROM users WHERE email = $1`)).
 		WithArgs("notfound@example.com").
 		WillReturnError(sql.ErrNoRows)
 
@@ -128,16 +128,16 @@ func TestUserRepository_All(t *testing.T) {
 		t.Errorf("expected ErrUserNotFound, got %v", err)
 	}
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, email, email_verified, password, public_key, encrypted_private_key, status, COALESCE(timezone, 'UTC') as timezone, COALESCE(language, 'en') as language, COALESCE(theme, 'system') as theme, COALESCE(plan, 'free') as plan, current_period_start, subscription_end_at, created_at, updated_at FROM users WHERE email = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, email, email_verified, password, public_key, encrypted_private_key, status, banned_until, COALESCE(ban_reason, '') as ban_reason, COALESCE(timezone, 'UTC') as timezone, COALESCE(language, 'en') as language, COALESCE(theme, 'system') as theme, COALESCE(plan, 'free') as plan, current_period_start, subscription_end_at, created_at, updated_at FROM users WHERE email = $1`)).
 		WithArgs("err@example.com").
 		WillReturnError(errors.New("query error"))
 	_, _ = repo.FindByEmail(ctx, "err@example.com")
 
 	// 5. List (Success & Error)
-	rowsList := sqlmock.NewRows([]string{"id", "name", "email", "email_verified", "password", "public_key", "encrypted_private_key", "status", "timezone", "language", "theme", "plan", "current_period_start", "subscription_end_at", "created_at", "updated_at"}).
-		AddRow("usr-1", "John", "john@example.com", true, "pwd", "pub", "priv", domain.UserStatusActive, "UTC", "en", "system", "free", nil, nil, now, now)
+	rowsList := sqlmock.NewRows([]string{"id", "name", "email", "email_verified", "password", "public_key", "encrypted_private_key", "status", "banned_until", "ban_reason", "timezone", "language", "theme", "plan", "current_period_start", "subscription_end_at", "created_at", "updated_at"}).
+		AddRow("usr-1", "John", "john@example.com", true, "pwd", "pub", "priv", domain.UserStatusActive, nil, "", "UTC", "en", "system", "free", nil, nil, now, now)
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, email, email_verified, password, public_key, encrypted_private_key, status, COALESCE(timezone, 'UTC') as timezone, COALESCE(language, 'en') as language, COALESCE(theme, 'system') as theme, COALESCE(plan, 'free') as plan, current_period_start, subscription_end_at, created_at, updated_at FROM users ORDER BY created_at DESC LIMIT 10 OFFSET 0`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, email, email_verified, password, public_key, encrypted_private_key, status, banned_until, COALESCE(ban_reason, '') as ban_reason, COALESCE(timezone, 'UTC') as timezone, COALESCE(language, 'en') as language, COALESCE(theme, 'system') as theme, COALESCE(plan, 'free') as plan, current_period_start, subscription_end_at, created_at, updated_at FROM users ORDER BY created_at DESC LIMIT 10 OFFSET 0`)).
 		WillReturnRows(rowsList)
 
 	users, err := repo.List(ctx, 10, 0)

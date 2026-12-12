@@ -131,6 +131,8 @@ func NewRouter(
 				r.Get("/users", adminHandler.ListUsers)
 				r.Get("/users/{id}", adminHandler.GetUserDetail)
 				r.Post("/users/{id}/pro", adminHandler.GrantUserPro)
+				r.Post("/users/{id}/ban", adminHandler.BanUser)
+				r.Post("/users/{id}/unban", adminHandler.UnbanUser)
 				r.Get("/plans", adminHandler.ListPlans)
 				r.Post("/plans", adminHandler.CreatePlan)
 				r.Put("/plans/{id}", adminHandler.UpdatePlan)
@@ -149,6 +151,7 @@ func NewRouter(
 				r.Get("/releases/{id}", releaseHandler.AdminGetReleaseDetail)
 				r.Post("/releases/{id}/approve", releaseHandler.AdminApproveRelease)
 				r.Post("/releases/{id}/reject", releaseHandler.AdminRejectRelease)
+				r.Delete("/releases/{id}", releaseHandler.AdminDeleteRelease)
 			}
 
 			if feedbackHandler != nil {

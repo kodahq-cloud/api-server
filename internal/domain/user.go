@@ -8,6 +8,7 @@ import (
 const (
 	UserStatusActive     = "active"
 	UserStatusInvitation = "invitation"
+	UserStatusBanned     = "banned"
 
 	SubscriptionPlanFree = "free"
 	SubscriptionPlanPro  = "pro"
@@ -22,7 +23,9 @@ type User struct {
 	Password            string    `db:"password" json:"-"`
 	PublicKey           string    `db:"public_key" json:"public_key"`
 	EncryptedPrivateKey string    `db:"encrypted_private_key" json:"encrypted_private_key"`
-	Status              string    `db:"status" json:"status"`
+	Status              string     `db:"status" json:"status"`
+	BannedUntil         *time.Time `db:"banned_until" json:"banned_until,omitempty"`
+	BanReason           string     `db:"ban_reason" json:"ban_reason,omitempty"`
 	Timezone            string     `db:"timezone" json:"timezone"`
 	Language            string     `db:"language" json:"language"`
 	Theme               string     `db:"theme" json:"theme"`
@@ -73,7 +76,9 @@ type UserResponse struct {
 	EmailVerified       bool      `json:"email_verified"`
 	PublicKey           string    `json:"public_key"`
 	EncryptedPrivateKey string    `json:"encrypted_private_key,omitempty"`
-	Status              string    `json:"status"`
+	Status              string     `json:"status"`
+	BannedUntil         *time.Time `json:"banned_until,omitempty"`
+	BanReason           string     `json:"ban_reason,omitempty"`
 	Timezone            string     `json:"timezone"`
 	Language            string     `json:"language"`
 	Theme               string     `json:"theme"`
@@ -108,6 +113,8 @@ func (u *User) ToResponse() *UserResponse {
 		PublicKey:           u.PublicKey,
 		EncryptedPrivateKey: u.EncryptedPrivateKey,
 		Status:              u.Status,
+		BannedUntil:         u.BannedUntil,
+		BanReason:           u.BanReason,
 		Timezone:            tz,
 		Language:            lang,
 		Theme:               theme,

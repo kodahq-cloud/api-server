@@ -15,6 +15,7 @@ type mockReleaseRepo struct {
 	releaseByVer    *domain.AppRelease
 	releases        []*domain.AppRelease
 	incrementCalled bool
+	deletedID       string
 }
 
 func (m *mockReleaseRepo) GetLatestRelease(ctx context.Context) (*domain.AppRelease, error) {
@@ -80,6 +81,27 @@ func (m *mockReleaseRepo) UpdateReleaseStatus(ctx context.Context, idOrVersion, 
 
 func (m *mockReleaseRepo) GetHistoriesByReleaseID(ctx context.Context, releaseID string) ([]domain.AppReleaseHistory, error) {
 	return nil, nil
+}
+
+func (m *mockReleaseRepo) DeleteRelease(ctx context.Context, idOrVersion string) error {
+	m.deletedID = idOrVersion
+	return nil
+}
+
+type mockReleaseStorage struct {
+	deleted []string
+}
+
+func (m *mockReleaseStorage) IsConfigured() bool { return true }
+func (m *mockReleaseStorage) PresignGetObject(ctx context.Context, objectKey string, expiry time.Duration) (string, error) {
+	return objectKey, nil
+}
+func (m *mockReleaseStorage) ResolveDownloadURL(ctx context.Context, rawURL string, expiry time.Duration) (string, error) {
+	return rawURL, nil
+}
+func (m *mockReleaseStorage) DeleteObject(ctx context.Context, rawURL string) error {
+	m.deleted = append(m.deleted, rawURL)
+	return nil
 }
 
 func TestReleaseService_GetLatestRelease(t *testing.T) {
@@ -188,5 +210,32 @@ func TestReleaseService_ApprovalWorkflow(t *testing.T) {
 	}
 	if rejResp.Status != domain.ReleaseStatusRejected || rejResp.IsLatest {
 		t.Errorf("expected rejected & is_latest=false, got status=%q is_latest=%v", rejResp.Status, rejResp.IsLatest)
+	}
+}
+
+func TestReleaseService_AdminDeleteRelease_DeletesStorageObjects(t *testing.T) {
+	rel := &domain.AppRelease{
+		ID:      "rel-del-1",
+		Version: "0.1.1",
+		Downloads: []domain.AppReleaseDownload{
+			{ID: "dl-1", FileName: "app.exe", DownloadURL: "releases/0.1.1/app.exe"},
+			{ID: "dl-2", FileName: "app.dmg", DownloadURL: "s3://koda/releases/0.1.1/app.dmg"},
+		},
+	}
+	repo := &mockReleaseRepo{
+		latestRelease: rel,
+		releaseByVer:  rel,
+	}
+	store := &mockReleaseStorage{}
+	svc := service.NewReleaseService(repo, store)
+
+	if err := svc.AdminDeleteRelease(context.Background(), "rel-del-1"); err != nil {
+		t.Fatalf("AdminDeleteRelease failed: %v", err)
+	}
+	if len(store.deleted) != 2 {
+		t.Fatalf("expected 2 storage objects deleted, got %d", len(store.deleted))
+	}
+	if repo.deletedID != "rel-del-1" {
+		t.Errorf("expected repo.DeleteRelease called with rel-del-1, got %q", repo.deletedID)
 	}
 }
