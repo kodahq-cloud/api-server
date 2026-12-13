@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/kodahq-cloud/api-server/internal/domain"
+	"github.com/kodahq-cloud/api-server/internal/platform/domain"
 	"github.com/kodahq-cloud/api-server/internal/infrastructure/config"
-	"github.com/kodahq-cloud/api-server/internal/ports"
+	"github.com/kodahq-cloud/api-server/internal/platform/ports"
 
 	"github.com/google/uuid"
 	"github.com/o1egl/paseto"

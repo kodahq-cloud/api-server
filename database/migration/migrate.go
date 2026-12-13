@@ -4,6 +4,8 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"io/fs"
+	"testing/fstest"
 
 	"github.com/golang-migrate/migrate/v4"
 	_ "github.com/golang-migrate/migrate/v4/database/postgres"
@@ -11,8 +13,45 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-//go:embed *.sql
-var MigrationFS embed.FS
+// Migrations are grouped per module so each product owns its own SQL:
+//
+//	platform/  global services (users, auth, invoices, vouchers, plans, ...)
+//	koda_api/  Koda API product (workspaces, projects, requests, ...)
+//	koda_db/   (future) Koda DB product
+//
+// All modules share ONE version sequence and one schema_migrations table, so
+// versions (YYYYMMDDNN) must stay globally unique across folders.
+//
+//go:embed platform/*.sql koda_api/*.sql
+var embedded embed.FS
+
+// ModuleDirs lists module migration folders. Add "koda_db" here (and to the
+// go:embed directive above) when Koda DB gets its own tables.
+var ModuleDirs = []string{"platform", "koda_api"}
+
+// MigrationFS is the merged, flat view of every module's migrations.
+var MigrationFS fs.FS = mustMerge(embedded, ModuleDirs)
+
+func mustMerge(src fs.FS, dirs []string) fs.FS {
+	merged := fstest.MapFS{}
+	for _, dir := range dirs {
+		entries, err := fs.ReadDir(src, dir)
+		if err != nil {
+			panic(fmt.Errorf("read migration dir %s: %w", dir, err))
+		}
+		for _, e := range entries {
+			if _, dup := merged[e.Name()]; dup {
+				panic(fmt.Errorf("duplicate migration file %s across modules", e.Name()))
+			}
+			b, err := fs.ReadFile(src, dir+"/"+e.Name())
+			if err != nil {
+				panic(fmt.Errorf("read migration %s/%s: %w", dir, e.Name(), err))
+			}
+			merged[e.Name()] = &fstest.MapFile{Data: b}
+		}
+	}
+	return merged
+}
 
 // RunMigrations executes database migrations using embedded SQL scripts (alias to MigrateUp)
 func RunMigrations(dbURL string) error {

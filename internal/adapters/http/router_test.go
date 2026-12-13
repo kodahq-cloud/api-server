@@ -9,53 +9,55 @@ import (
 	"time"
 
 	httpAdapter "github.com/kodahq-cloud/api-server/internal/adapters/http"
-	"github.com/kodahq-cloud/api-server/internal/adapters/http/handler"
-	"github.com/kodahq-cloud/api-server/internal/domain"
+	kodaapihandler "github.com/kodahq-cloud/api-server/internal/apps/koda_api/http/handler"
+	platformhandler "github.com/kodahq-cloud/api-server/internal/platform/http/handler"
+	"github.com/kodahq-cloud/api-server/internal/apps/koda_api/domain"
+	platformdomain "github.com/kodahq-cloud/api-server/internal/platform/domain"
 	"github.com/kodahq-cloud/api-server/internal/infrastructure/config"
 	"github.com/kodahq-cloud/api-server/internal/infrastructure/security"
 	"github.com/kodahq-cloud/api-server/internal/infrastructure/validator"
-	"github.com/kodahq-cloud/api-server/internal/ports"
+	platformports "github.com/kodahq-cloud/api-server/internal/platform/ports"
 )
 
 type dummyAuthService struct {
-	ports.AuthService
+	platformports.AuthService
 }
 
-func (d *dummyAuthService) Register(ctx context.Context, req domain.RegisterRequest) (*domain.UserResponse, error) {
-	return &domain.UserResponse{ID: "1"}, nil
+func (d *dummyAuthService) Register(ctx context.Context, req platformdomain.RegisterRequest) (*platformdomain.UserResponse, error) {
+	return &platformdomain.UserResponse{ID: "1"}, nil
 }
-func (d *dummyAuthService) VerifyOTP(ctx context.Context, req domain.VerifyOTPRequest) error {
+func (d *dummyAuthService) VerifyOTP(ctx context.Context, req platformdomain.VerifyOTPRequest) error {
 	return nil
 }
-func (d *dummyAuthService) ResendOTP(ctx context.Context, req domain.ResendOTPRequest) error {
+func (d *dummyAuthService) ResendOTP(ctx context.Context, req platformdomain.ResendOTPRequest) error {
 	return nil
 }
-func (d *dummyAuthService) ForgotPassword(ctx context.Context, req domain.ForgotPasswordRequest) error {
+func (d *dummyAuthService) ForgotPassword(ctx context.Context, req platformdomain.ForgotPasswordRequest) error {
 	return nil
 }
-func (d *dummyAuthService) ResetPassword(ctx context.Context, req domain.ResetPasswordRequest) error {
+func (d *dummyAuthService) ResetPassword(ctx context.Context, req platformdomain.ResetPasswordRequest) error {
 	return nil
 }
-func (d *dummyAuthService) Login(ctx context.Context, req domain.LoginRequest) (*domain.LoginResponse, error) {
-	return &domain.LoginResponse{}, nil
+func (d *dummyAuthService) Login(ctx context.Context, req platformdomain.LoginRequest) (*platformdomain.LoginResponse, error) {
+	return &platformdomain.LoginResponse{}, nil
 }
-func (d *dummyAuthService) RefreshToken(ctx context.Context, req domain.RefreshTokenRequest) (*domain.RefreshTokenResponse, error) {
-	return &domain.RefreshTokenResponse{}, nil
+func (d *dummyAuthService) RefreshToken(ctx context.Context, req platformdomain.RefreshTokenRequest) (*platformdomain.RefreshTokenResponse, error) {
+	return &platformdomain.RefreshTokenResponse{}, nil
 }
-func (d *dummyAuthService) UpdateProfile(ctx context.Context, userID, name, timezone, language, theme string) (*domain.UserResponse, error) {
-	return &domain.UserResponse{ID: userID, Name: name, Timezone: timezone, Language: language, Theme: theme}, nil
+func (d *dummyAuthService) UpdateProfile(ctx context.Context, userID, name, timezone, language, theme string) (*platformdomain.UserResponse, error) {
+	return &platformdomain.UserResponse{ID: userID, Name: name, Timezone: timezone, Language: language, Theme: theme}, nil
 }
 func (d *dummyAuthService) RequestChangeEmail(ctx context.Context, userID, newEmail string) error {
 	return nil
 }
-func (d *dummyAuthService) VerifyChangeEmail(ctx context.Context, userID, newEmail, otp string) (*domain.UserResponse, error) {
-	return &domain.UserResponse{ID: userID, Email: newEmail}, nil
+func (d *dummyAuthService) VerifyChangeEmail(ctx context.Context, userID, newEmail, otp string) (*platformdomain.UserResponse, error) {
+	return &platformdomain.UserResponse{ID: userID, Email: newEmail}, nil
 }
 func (d *dummyAuthService) ChangePassword(ctx context.Context, userID, oldPassword, newPassword string) error {
 	return nil
 }
-func (d *dummyAuthService) ListSessions(ctx context.Context, userID, currentTokenID string) ([]*domain.UserSessionResponse, error) {
-	return []*domain.UserSessionResponse{}, nil
+func (d *dummyAuthService) ListSessions(ctx context.Context, userID, currentTokenID string) ([]*platformdomain.UserSessionResponse, error) {
+	return []*platformdomain.UserSessionResponse{}, nil
 }
 func (d *dummyAuthService) RevokeSession(ctx context.Context, userID, sessionID string) error {
 	return nil
@@ -66,20 +68,20 @@ func (d *dummyAuthService) RevokeAllOtherSessions(ctx context.Context, userID, c
 func (d *dummyAuthService) Logout(ctx context.Context, tokenID string) error {
 	return nil
 }
-func (d *dummyAuthService) DowngradeToFree(ctx context.Context, userID string) (*domain.UserResponse, error) {
-	return &domain.UserResponse{ID: userID, Plan: domain.SubscriptionPlanFree}, nil
+func (d *dummyAuthService) DowngradeToFree(ctx context.Context, userID string) (*platformdomain.UserResponse, error) {
+	return &platformdomain.UserResponse{ID: userID, Plan: platformdomain.SubscriptionPlanFree}, nil
 }
 
 type dummyUserService struct{}
 
-func (d *dummyUserService) GetUserByID(ctx context.Context, id string) (*domain.UserResponse, error) {
-	return &domain.UserResponse{ID: id, Name: "Test"}, nil
+func (d *dummyUserService) GetUserByID(ctx context.Context, id string) (*platformdomain.UserResponse, error) {
+	return &platformdomain.UserResponse{ID: id, Name: "Test"}, nil
 }
-func (d *dummyUserService) ListUsers(ctx context.Context, page, limit int) ([]*domain.UserResponse, error) {
-	return []*domain.UserResponse{}, nil
+func (d *dummyUserService) ListUsers(ctx context.Context, page, limit int) ([]*platformdomain.UserResponse, error) {
+	return []*platformdomain.UserResponse{}, nil
 }
-func (d *dummyUserService) LookupByEmail(ctx context.Context, email string) (*domain.UserResponse, error) {
-	return &domain.UserResponse{ID: "usr-1", Email: email}, nil
+func (d *dummyUserService) LookupByEmail(ctx context.Context, email string) (*platformdomain.UserResponse, error) {
+	return &platformdomain.UserResponse{ID: "usr-1", Email: email}, nil
 }
 
 type dummyWorkspaceService struct{}
@@ -275,22 +277,22 @@ func (d *dummyProjectService) SyncTestSuites(ctx context.Context, projectID, use
 type dummyInvoiceService struct{}
 
 
-func (d *dummyInvoiceService) CreateInvoice(ctx context.Context, workspaceID, userID string, req ports.CreateInvoiceRequest) (*domain.Invoice, error) {
-	return &domain.Invoice{ID: "inv-1", UserID: userID, WorkspaceID: &workspaceID, Type: req.Type, Seats: req.Seats, Price: req.Price}, nil
+func (d *dummyInvoiceService) CreateInvoice(ctx context.Context, workspaceID, userID string, req platformports.CreateInvoiceRequest) (*platformdomain.Invoice, error) {
+	return &platformdomain.Invoice{ID: "inv-1", UserID: userID, WorkspaceID: &workspaceID, Type: req.Type, Seats: req.Seats, Price: req.Price}, nil
 }
 
-func (d *dummyInvoiceService) GetInvoiceByID(ctx context.Context, invoiceID, userID string) (*domain.Invoice, error) {
+func (d *dummyInvoiceService) GetInvoiceByID(ctx context.Context, invoiceID, userID string) (*platformdomain.Invoice, error) {
 	ws1 := "ws-1"
-	return &domain.Invoice{ID: invoiceID, UserID: userID, WorkspaceID: &ws1}, nil
+	return &platformdomain.Invoice{ID: invoiceID, UserID: userID, WorkspaceID: &ws1}, nil
 }
 
-func (d *dummyInvoiceService) CancelInvoice(ctx context.Context, invoiceID, userID string) (*domain.Invoice, error) {
-	return &domain.Invoice{ID: invoiceID, UserID: userID, Status: domain.InvoiceStatusCancelled}, nil
+func (d *dummyInvoiceService) CancelInvoice(ctx context.Context, invoiceID, userID string) (*platformdomain.Invoice, error) {
+	return &platformdomain.Invoice{ID: invoiceID, UserID: userID, Status: platformdomain.InvoiceStatusCancelled}, nil
 }
 
-func (d *dummyInvoiceService) ListWorkspaceInvoices(ctx context.Context, workspaceID, userID string, filter ports.ListInvoicesFilter) (*ports.ListInvoicesResult, error) {
-	return &ports.ListInvoicesResult{
-		Invoices:   []*domain.Invoice{},
+func (d *dummyInvoiceService) ListWorkspaceInvoices(ctx context.Context, workspaceID, userID string, filter platformports.ListInvoicesFilter) (*platformports.ListInvoicesResult, error) {
+	return &platformports.ListInvoicesResult{
+		Invoices:   []*platformdomain.Invoice{},
 		Total:      0,
 		Page:       1,
 		Limit:      10,
@@ -298,62 +300,62 @@ func (d *dummyInvoiceService) ListWorkspaceInvoices(ctx context.Context, workspa
 	}, nil
 }
 
-func (d *dummyInvoiceService) PayInvoice(ctx context.Context, invoiceID, userID, paymentMethod string) (*domain.Invoice, error) {
-	return &domain.Invoice{ID: invoiceID, Status: domain.InvoiceStatusPaid}, nil
+func (d *dummyInvoiceService) PayInvoice(ctx context.Context, invoiceID, userID, paymentMethod string) (*platformdomain.Invoice, error) {
+	return &platformdomain.Invoice{ID: invoiceID, Status: platformdomain.InvoiceStatusPaid}, nil
 }
 
-func (d *dummyInvoiceService) PayInvoiceByCallback(ctx context.Context, invoiceID, paymentMethod string) (*domain.Invoice, error) {
-	return &domain.Invoice{ID: invoiceID, Status: domain.InvoiceStatusPaid}, nil
+func (d *dummyInvoiceService) PayInvoiceByCallback(ctx context.Context, invoiceID, paymentMethod string) (*platformdomain.Invoice, error) {
+	return &platformdomain.Invoice{ID: invoiceID, Status: platformdomain.InvoiceStatusPaid}, nil
 }
 
-func (d *dummyInvoiceService) GetPlans(ctx context.Context) ([]*domain.PlanPricing, error) {
-	return []*domain.PlanPricing{}, nil
+func (d *dummyInvoiceService) GetPlans(ctx context.Context) ([]*platformdomain.PlanPricing, error) {
+	return []*platformdomain.PlanPricing{}, nil
 }
 
 type dummyPaymentService struct{}
 
-func (d *dummyPaymentService) GetPaymentMethods(ctx context.Context, amount int64) (*domain.PaymentMethodResponse, error) {
-	return &domain.PaymentMethodResponse{ResponseCode: "00", ResponseMessage: "SUCCESS"}, nil
+func (d *dummyPaymentService) GetPaymentMethods(ctx context.Context, amount int64) (*platformdomain.PaymentMethodResponse, error) {
+	return &platformdomain.PaymentMethodResponse{ResponseCode: "00", ResponseMessage: "SUCCESS"}, nil
 }
 
-func (d *dummyPaymentService) RequestTransaction(ctx context.Context, req domain.DuitkuInquiryRequest) (*domain.DuitkuInquiryResponse, error) {
-	return &domain.DuitkuInquiryResponse{Reference: "REF123", StatusCode: "00"}, nil
+func (d *dummyPaymentService) RequestTransaction(ctx context.Context, req platformdomain.DuitkuInquiryRequest) (*platformdomain.DuitkuInquiryResponse, error) {
+	return &platformdomain.DuitkuInquiryResponse{Reference: "REF123", StatusCode: "00"}, nil
 }
 
-func (d *dummyPaymentService) CheckTransactionStatus(ctx context.Context, merchantOrderID string) (*domain.DuitkuTransactionStatusResponse, error) {
-	return &domain.DuitkuTransactionStatusResponse{StatusCode: "00"}, nil
+func (d *dummyPaymentService) CheckTransactionStatus(ctx context.Context, merchantOrderID string) (*platformdomain.DuitkuTransactionStatusResponse, error) {
+	return &platformdomain.DuitkuTransactionStatusResponse{StatusCode: "00"}, nil
 }
 
 func (d *dummyPaymentService) VerifyCallbackSignature(merchantCode, amountStr, merchantOrderID, receivedSignature string) bool {
 	return true
 }
 
-func (d *dummyPaymentService) ListPaymentMethodConfigs(ctx context.Context) ([]domain.PaymentMethodConfig, error) {
-	return []domain.PaymentMethodConfig{}, nil
+func (d *dummyPaymentService) ListPaymentMethodConfigs(ctx context.Context) ([]platformdomain.PaymentMethodConfig, error) {
+	return []platformdomain.PaymentMethodConfig{}, nil
 }
 
-func (d *dummyPaymentService) UpsertPaymentMethodConfig(ctx context.Context, cfg *domain.PaymentMethodConfig) error {
+func (d *dummyPaymentService) UpsertPaymentMethodConfig(ctx context.Context, cfg *platformdomain.PaymentMethodConfig) error {
 	return nil
 }
 
 func (d *dummyPaymentService) DeletePaymentMethodConfig(ctx context.Context, code string) error {
 	return nil
 }
-func (d *dummyPaymentService) ListAdminPaymentMethods(ctx context.Context, amount int64) ([]domain.AdminPaymentMethodItem, error) {
-	return []domain.AdminPaymentMethodItem{}, nil
+func (d *dummyPaymentService) ListAdminPaymentMethods(ctx context.Context, amount int64) ([]platformdomain.AdminPaymentMethodItem, error) {
+	return []platformdomain.AdminPaymentMethodItem{}, nil
 }
-func (d *dummyPaymentService) SetActivePaymentMethods(ctx context.Context, codes []string) ([]domain.PaymentMethodConfig, error) {
-	return []domain.PaymentMethodConfig{}, nil
+func (d *dummyPaymentService) SetActivePaymentMethods(ctx context.Context, codes []string) ([]platformdomain.PaymentMethodConfig, error) {
+	return []platformdomain.PaymentMethodConfig{}, nil
 }
 
 func TestNewRouter(t *testing.T) {
 	val := validator.NewValidator()
-	authH := handler.NewAuthHandler(&dummyAuthService{}, val)
-	userH := handler.NewUserHandler(&dummyUserService{}, val)
-	wsH := handler.NewWorkspaceHandler(&dummyWorkspaceService{})
-	projH := handler.NewProjectHandler(&dummyProjectService{})
-	invH := handler.NewInvoiceHandler(&dummyInvoiceService{}, val)
-	payH := handler.NewPaymentHandler(&dummyPaymentService{}, &dummyInvoiceService{})
+	authH := platformhandler.NewAuthHandler(&dummyAuthService{}, val)
+	userH := platformhandler.NewUserHandler(&dummyUserService{}, val)
+	wsH := kodaapihandler.NewWorkspaceHandler(&dummyWorkspaceService{})
+	projH := kodaapihandler.NewProjectHandler(&dummyProjectService{})
+	invH := platformhandler.NewInvoiceHandler(&dummyInvoiceService{}, val)
+	payH := platformhandler.NewPaymentHandler(&dummyPaymentService{}, &dummyInvoiceService{})
 
 	cfg := &config.Config{
 		TokenSymmetricKey: "12345678901234567890123456789012",

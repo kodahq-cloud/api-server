@@ -15,7 +15,7 @@ import (
 	"time"
 
 	"github.com/kodahq-cloud/api-server/internal/infrastructure/config"
-	"github.com/kodahq-cloud/api-server/internal/ports"
+	"github.com/kodahq-cloud/api-server/internal/platform/ports"
 )
 
 // S3Presigner generates AWS SigV4 presigned GET URLs for any S3-compatible object storage

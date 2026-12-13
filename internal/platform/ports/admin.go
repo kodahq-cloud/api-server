@@ -1,0 +1,57 @@
+package ports
+
+import (
+	"context"
+	"time"
+
+	"github.com/kodahq-cloud/api-server/internal/platform/domain"
+)
+
+type AdminRepository interface {
+	GetAdminByEmail(ctx context.Context, email string) (*domain.Admin, error)
+	GetAdminByID(ctx context.Context, id string) (*domain.Admin, error)
+	UpdateAdminLastLogin(ctx context.Context, id string) error
+	UpdateAdminProfile(ctx context.Context, id, name, email string) (*domain.Admin, error)
+	UpdateAdminPassword(ctx context.Context, id, hashedPassword string) error
+	ListUsers(ctx context.Context, filter domain.AdminUserListFilter) ([]domain.AdminUserSummary, int64, error)
+	GetUserDetail(ctx context.Context, userID string) (*domain.AdminUserDetailResponse, error)
+	GrantUserPro(ctx context.Context, userID string, days int, note string) error
+	BanUser(ctx context.Context, userID string, bannedUntil *time.Time, reason string) error
+	UnbanUser(ctx context.Context, userID string) error
+	GetDashboardSummary(ctx context.Context) (*domain.DashboardSummary, error)
+	GetDailyRegistrations(ctx context.Context, start, end time.Time) ([]domain.DashboardDailyPoint, error)
+	GetDailyInvoiceMetrics(ctx context.Context, invoiceType string, start, end time.Time) ([]domain.DashboardDailyPoint, error)
+	RecordVisit(ctx context.Context, sessionID, path, userAgent string) error
+	GetDailyVisitors(ctx context.Context, start, end time.Time) ([]domain.DashboardDailyPoint, error)
+	GetDailyDesktopActive(ctx context.Context, start, end time.Time) ([]domain.DashboardDailyPoint, error)
+	GetDailyDownloads(ctx context.Context, start, end time.Time) ([]domain.DashboardDailyPoint, error)
+	ListPlans(ctx context.Context) ([]domain.AdminPlan, error)
+	GetPlanByID(ctx context.Context, id string) (*domain.AdminPlan, error)
+	CreatePlan(ctx context.Context, plan domain.AdminPlan) (*domain.AdminPlan, error)
+	UpdatePlan(ctx context.Context, plan domain.AdminPlan) (*domain.AdminPlan, error)
+	UpdatePlanStatus(ctx context.Context, id string, isActive bool) (*domain.AdminPlan, error)
+	ListInvoices(ctx context.Context, filter domain.AdminInvoiceListFilter) ([]domain.AdminInvoiceSummary, int64, error)
+	GetInvoiceByIDForAdmin(ctx context.Context, invoiceID string) (*domain.AdminInvoiceSummary, error)
+	UpdateInvoiceNote(ctx context.Context, invoiceID, note string) error
+}
+
+type AdminService interface {
+	Login(ctx context.Context, req domain.AdminLoginRequest) (*domain.AdminLoginResponse, error)
+	RefreshToken(ctx context.Context, req domain.AdminRefreshTokenRequest) (*domain.AdminLoginResponse, error)
+	GetProfile(ctx context.Context, adminID string) (*domain.Admin, error)
+	UpdateProfile(ctx context.Context, adminID string, req domain.AdminUpdateProfileRequest) (*domain.Admin, error)
+	ChangePassword(ctx context.Context, adminID string, req domain.AdminChangePasswordRequest) error
+	ListUsers(ctx context.Context, filter domain.AdminUserListFilter) (*domain.AdminUserListResponse, error)
+	GetUserDetail(ctx context.Context, userID string) (*domain.AdminUserDetailResponse, error)
+	GrantUserPro(ctx context.Context, userID string, req domain.AdminGrantProRequest) (*domain.AdminUserDetailResponse, error)
+	BanUser(ctx context.Context, userID string, req domain.AdminBanUserRequest) (*domain.AdminUserDetailResponse, error)
+	UnbanUser(ctx context.Context, userID string) (*domain.AdminUserDetailResponse, error)
+	GetDashboard(ctx context.Context, startDate, endDate string) (*domain.AdminDashboardResponse, error)
+	RecordVisit(ctx context.Context, req domain.RecordVisitRequest, userAgent string) error
+	ListPlans(ctx context.Context) ([]domain.AdminPlan, error)
+	CreatePlan(ctx context.Context, req domain.AdminCreatePlanRequest) (*domain.AdminPlan, error)
+	UpdatePlan(ctx context.Context, id string, req domain.AdminUpdatePlanRequest) (*domain.AdminPlan, error)
+	UpdatePlanStatus(ctx context.Context, id string, isActive bool) (*domain.AdminPlan, error)
+	ListInvoices(ctx context.Context, filter domain.AdminInvoiceListFilter) (*domain.AdminInvoiceListResponse, error)
+	ConfirmInvoiceManually(ctx context.Context, adminID, invoiceID string, req domain.AdminConfirmInvoiceRequest) (*domain.AdminInvoiceSummary, error)
+}

@@ -5,11 +5,12 @@ import (
 	"net"
 	"time"
 
-	"github.com/kodahq-cloud/api-server/internal/adapters/grpc/interceptor"
+	kodaapigrpc "github.com/kodahq-cloud/api-server/internal/apps/koda_api/grpc"
 	"github.com/kodahq-cloud/api-server/internal/infrastructure/config"
-	"github.com/kodahq-cloud/api-server/internal/ports"
+	platformgrpc "github.com/kodahq-cloud/api-server/internal/platform/grpc"
+	"github.com/kodahq-cloud/api-server/internal/platform/grpc/interceptor"
+	"github.com/kodahq-cloud/api-server/internal/platform/ports"
 
-	pb "github.com/kodahq-cloud/proto/gen/go/koda-api/v1"
 	"github.com/rs/zerolog/log"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/keepalive"
@@ -25,14 +26,14 @@ type Server struct {
 func NewServer(
 	cfg *config.Config,
 	tokenMaker ports.TokenMaker,
-	authHandler *AuthHandler,
-	workspaceHandler *WorkspaceHandler,
-	projectHandler *ProjectHandler,
-	invoiceHandler *InvoiceHandler,
-	eventHandler *EventHandler,
-	chatHandler *ChatHandler,
-	releaseHandler *ReleaseHandler,
-	feedbackHandler *FeedbackHandler,
+	authHandler *platformgrpc.AuthHandler,
+	workspaceHandler *kodaapigrpc.WorkspaceHandler,
+	projectHandler *kodaapigrpc.ProjectHandler,
+	invoiceHandler *platformgrpc.InvoiceHandler,
+	eventHandler *kodaapigrpc.EventHandler,
+	chatHandler *kodaapigrpc.ChatHandler,
+	releaseHandler *platformgrpc.ReleaseHandler,
+	feedbackHandler *platformgrpc.FeedbackHandler,
 ) (*Server, error) {
 	addr := fmt.Sprintf("%s:%s", cfg.GRPCHost, cfg.GRPCPort)
 	listener, err := net.Listen("tcp", addr)
@@ -56,16 +57,18 @@ func NewServer(
 		}),
 	)
 
-	pb.RegisterAuthServiceServer(grpcServer, authHandler)
-	pb.RegisterWorkspaceServiceServer(grpcServer, workspaceHandler)
-	pb.RegisterProjectServiceServer(grpcServer, projectHandler)
-	pb.RegisterInvoiceServiceServer(grpcServer, invoiceHandler)
-	pb.RegisterEventServiceServer(grpcServer, eventHandler)
-	pb.RegisterChatServiceServer(grpcServer, chatHandler)
-	pb.RegisterReleaseServiceServer(grpcServer, releaseHandler)
-	if feedbackHandler != nil {
-		pb.RegisterFeedbackServiceServer(grpcServer, feedbackHandler)
-	}
+	platformgrpc.RegisterServices(grpcServer, platformgrpc.Deps{
+		AuthHandler:     authHandler,
+		InvoiceHandler:  invoiceHandler,
+		ReleaseHandler:  releaseHandler,
+		FeedbackHandler: feedbackHandler,
+	})
+	kodaapigrpc.RegisterServices(grpcServer, kodaapigrpc.Deps{
+		WorkspaceHandler: workspaceHandler,
+		ProjectHandler:   projectHandler,
+		EventHandler:     eventHandler,
+		ChatHandler:      chatHandler,
+	})
 
 	if cfg.AppEnv == "development" {
 		reflection.Register(grpcServer)

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/kodahq-cloud/api-server/internal/domain"
+	"github.com/kodahq-cloud/api-server/internal/platform/domain"
 	"github.com/kodahq-cloud/api-server/internal/infrastructure/config"
 	"github.com/kodahq-cloud/api-server/internal/infrastructure/security"
 )

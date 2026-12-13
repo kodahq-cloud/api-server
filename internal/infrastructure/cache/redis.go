@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/kodahq-cloud/api-server/internal/infrastructure/config"
-	"github.com/kodahq-cloud/api-server/internal/ports"
+	"github.com/kodahq-cloud/api-server/internal/platform/ports"
 
 	"github.com/redis/go-redis/v9"
 	"github.com/rs/zerolog/log"

@@ -8,10 +8,12 @@ package main
 
 import (
 	"github.com/go-chi/chi/v5"
-	"github.com/kodahq-cloud/api-server/internal/adapters/grpc"
+	grpc3 "github.com/kodahq-cloud/api-server/internal/adapters/grpc"
 	"github.com/kodahq-cloud/api-server/internal/adapters/http"
-	"github.com/kodahq-cloud/api-server/internal/adapters/http/handler"
-	"github.com/kodahq-cloud/api-server/internal/adapters/repository/postgres"
+	grpc2 "github.com/kodahq-cloud/api-server/internal/apps/koda_api/grpc"
+	handler2 "github.com/kodahq-cloud/api-server/internal/apps/koda_api/http/handler"
+	postgres2 "github.com/kodahq-cloud/api-server/internal/apps/koda_api/repository/postgres"
+	service2 "github.com/kodahq-cloud/api-server/internal/apps/koda_api/service"
 	"github.com/kodahq-cloud/api-server/internal/infrastructure/cache"
 	"github.com/kodahq-cloud/api-server/internal/infrastructure/config"
 	"github.com/kodahq-cloud/api-server/internal/infrastructure/database"
@@ -20,8 +22,10 @@ import (
 	"github.com/kodahq-cloud/api-server/internal/infrastructure/security"
 	"github.com/kodahq-cloud/api-server/internal/infrastructure/storage"
 	"github.com/kodahq-cloud/api-server/internal/infrastructure/validator"
-	"github.com/kodahq-cloud/api-server/internal/ports"
-	"github.com/kodahq-cloud/api-server/internal/service"
+	"github.com/kodahq-cloud/api-server/internal/platform/grpc"
+	"github.com/kodahq-cloud/api-server/internal/platform/http/handler"
+	"github.com/kodahq-cloud/api-server/internal/platform/repository/postgres"
+	"github.com/kodahq-cloud/api-server/internal/platform/service"
 )
 
 // Injectors from wire.go:
@@ -36,31 +40,30 @@ func InitializeServer(cfg *config.Config) (*chi.Mux, error) {
 	validate := validator.NewValidator()
 	userHandler := handler.NewUserHandler(userService, validate)
 	sessionRepository := postgres.NewSessionRepository(db)
-	workspaceRepository := postgres.NewWorkspaceRepository(db)
+	workspaceRepository := postgres2.NewWorkspaceRepository(db)
+	userProvisioner := service2.NewWorkspaceProvisioner(workspaceRepository, cfg)
+	userIdentityRepository := postgres.NewUserIdentityRepository(db)
+	deviceApprovalRepository := postgres.NewDeviceApprovalRepository(db)
 	tokenMaker, err := security.NewPasetoMaker(cfg)
 	if err != nil {
 		return nil, err
 	}
 	client := cache.NewRedisClient(cfg)
 	cacheStore := cache.NewRedisStore(client)
-	eventBus := eventbus.NewRedisEventBus(client)
 	emailSender := email.NewSMTPEmailSender(cfg)
-	userIdentityRepository := postgres.NewUserIdentityRepository(db)
-	deviceApprovalRepository := postgres.NewDeviceApprovalRepository(db)
-	authService := service.NewAuthServiceWithRepos(userRepository, sessionRepository, workspaceRepository, userIdentityRepository, deviceApprovalRepository, tokenMaker, cacheStore, emailSender, cfg)
+	authService := service.NewAuthServiceWithRepos(userRepository, sessionRepository, userProvisioner, userIdentityRepository, deviceApprovalRepository, tokenMaker, cacheStore, emailSender, cfg)
 	authHandler := handler.NewAuthHandler(authService, validate)
-	workspaceService := service.NewWorkspaceServiceWithConfig(workspaceRepository, userRepository, cfg)
-	workspaceHandler := handler.NewWorkspaceHandler(workspaceService)
-	projectRepository := postgres.NewProjectRepository(db)
-	projectService := service.NewProjectService(projectRepository, workspaceRepository)
-	if setter, ok := projectService.(interface{ SetUserRepo(ports.UserRepository) }); ok {
-		setter.SetUserRepo(userRepository)
-	}
-	projectHandler := handler.NewProjectHandler(projectService)
+	workspaceService := service2.NewWorkspaceServiceWithConfig(workspaceRepository, userRepository, cfg)
+	workspaceHandler := handler2.NewWorkspaceHandler(workspaceService)
+	projectRepository := postgres2.NewProjectRepository(db)
+	projectService := service2.NewProjectService(projectRepository, workspaceRepository)
+	projectHandler := handler2.NewProjectHandler(projectService)
 	invoiceRepository := postgres.NewInvoiceRepository(db)
+	eventBus := eventbus.NewRedisEventBus(client)
+	subscriptionHook := service2.NewWorkspaceSubscriptionHook(workspaceRepository, eventBus)
 	voucherRepository := postgres.NewVoucherRepository(db)
 	voucherService := service.NewVoucherService(voucherRepository, invoiceRepository)
-	invoiceService := service.NewInvoiceServiceWithVoucher(invoiceRepository, workspaceRepository, userRepository, eventBus, voucherService)
+	invoiceService := service.NewInvoiceServiceWithVoucher(invoiceRepository, subscriptionHook, userRepository, voucherService)
 	invoiceHandler := handler.NewInvoiceHandler(invoiceService, validate)
 	releaseRepository := postgres.NewReleaseRepository(db)
 	objectStorage := storage.NewS3Presigner(cfg)
@@ -90,31 +93,30 @@ func InitializeApplication(cfg *config.Config) (*Application, error) {
 	validate := validator.NewValidator()
 	userHandler := handler.NewUserHandler(userService, validate)
 	sessionRepository := postgres.NewSessionRepository(db)
-	workspaceRepository := postgres.NewWorkspaceRepository(db)
+	workspaceRepository := postgres2.NewWorkspaceRepository(db)
+	userProvisioner := service2.NewWorkspaceProvisioner(workspaceRepository, cfg)
+	userIdentityRepository := postgres.NewUserIdentityRepository(db)
+	deviceApprovalRepository := postgres.NewDeviceApprovalRepository(db)
 	tokenMaker, err := security.NewPasetoMaker(cfg)
 	if err != nil {
 		return nil, err
 	}
 	client := cache.NewRedisClient(cfg)
 	cacheStore := cache.NewRedisStore(client)
-	eventBus := eventbus.NewRedisEventBus(client)
 	emailSender := email.NewSMTPEmailSender(cfg)
-	userIdentityRepository := postgres.NewUserIdentityRepository(db)
-	deviceApprovalRepository := postgres.NewDeviceApprovalRepository(db)
-	authService := service.NewAuthServiceWithRepos(userRepository, sessionRepository, workspaceRepository, userIdentityRepository, deviceApprovalRepository, tokenMaker, cacheStore, emailSender, cfg)
+	authService := service.NewAuthServiceWithRepos(userRepository, sessionRepository, userProvisioner, userIdentityRepository, deviceApprovalRepository, tokenMaker, cacheStore, emailSender, cfg)
 	authHandler := handler.NewAuthHandler(authService, validate)
-	workspaceService := service.NewWorkspaceServiceWithConfig(workspaceRepository, userRepository, cfg)
-	workspaceHandler := handler.NewWorkspaceHandler(workspaceService)
-	projectRepository := postgres.NewProjectRepository(db)
-	projectService := service.NewProjectService(projectRepository, workspaceRepository)
-	if setter, ok := projectService.(interface{ SetUserRepo(ports.UserRepository) }); ok {
-		setter.SetUserRepo(userRepository)
-	}
-	projectHandler := handler.NewProjectHandler(projectService)
+	workspaceService := service2.NewWorkspaceServiceWithConfig(workspaceRepository, userRepository, cfg)
+	workspaceHandler := handler2.NewWorkspaceHandler(workspaceService)
+	projectRepository := postgres2.NewProjectRepository(db)
+	projectService := service2.NewProjectService(projectRepository, workspaceRepository)
+	projectHandler := handler2.NewProjectHandler(projectService)
 	invoiceRepository := postgres.NewInvoiceRepository(db)
+	eventBus := eventbus.NewRedisEventBus(client)
+	subscriptionHook := service2.NewWorkspaceSubscriptionHook(workspaceRepository, eventBus)
 	voucherRepository := postgres.NewVoucherRepository(db)
 	voucherService := service.NewVoucherService(voucherRepository, invoiceRepository)
-	invoiceService := service.NewInvoiceServiceWithVoucher(invoiceRepository, workspaceRepository, userRepository, eventBus, voucherService)
+	invoiceService := service.NewInvoiceServiceWithVoucher(invoiceRepository, subscriptionHook, userRepository, voucherService)
 	invoiceHandler := handler.NewInvoiceHandler(invoiceService, validate)
 	releaseRepository := postgres.NewReleaseRepository(db)
 	objectStorage := storage.NewS3Presigner(cfg)
@@ -132,23 +134,23 @@ func InitializeApplication(cfg *config.Config) (*Application, error) {
 	voucherHandler := handler.NewVoucherHandler(voucherService, invoiceService, validate)
 	mux := http.NewRouter(userHandler, authHandler, workspaceHandler, projectHandler, invoiceHandler, releaseHandler, paymentHandler, adminHandler, feedbackHandler, voucherHandler, tokenMaker)
 	grpcAuthHandler := grpc.NewAuthHandler(authService, userService, validate)
-	activityRepository := postgres.NewActivityRepository(db)
-	activityService := service.NewActivityService(activityRepository, projectRepository, workspaceRepository, userRepository)
-	projectReadCache := service.NewProjectReadCache(client)
-	writeBehindBuffer := service.NewWriteBehindBuffer(client, projectRepository, activityRepository, eventBus)
-	grpcWorkspaceHandler := grpc.NewWorkspaceHandler(workspaceService, userService, eventBus, activityService)
-	grpcProjectHandler := grpc.NewProjectHandler(projectService, activityService, eventBus)
-	grpcInvoiceHandler := grpc.NewInvoiceHandler(invoiceService, paymentService, voucherService, userRepository, eventBus)
-	eventHandler := grpc.NewEventHandler(eventBus, workspaceService)
-	chatRepository := postgres.NewChatRepository(db)
-	chatService := service.NewChatService(chatRepository, projectRepository, workspaceRepository, userRepository, eventBus)
-	chatHandler := grpc.NewChatHandler(chatService, eventBus)
-	releaseGRPCHandler := grpc.NewReleaseHandler(releaseService)
-	feedbackGRPCHandler := grpc.NewFeedbackHandler(feedbackService)
-	server, err := grpc.NewServer(cfg, tokenMaker, grpcAuthHandler, grpcWorkspaceHandler, grpcProjectHandler, grpcInvoiceHandler, eventHandler, chatHandler, releaseGRPCHandler, feedbackGRPCHandler)
+	activityRepository := postgres2.NewActivityRepository(db)
+	activityService := service2.NewActivityService(activityRepository, projectRepository, workspaceRepository, userRepository)
+	grpcWorkspaceHandler := grpc2.NewWorkspaceHandler(workspaceService, userService, eventBus, activityService)
+	grpcProjectHandler := grpc2.NewProjectHandler(projectService, activityService, eventBus)
+	grpcInvoiceHandler := grpc.NewInvoiceHandler(invoiceService, paymentService, voucherService, userRepository)
+	eventHandler := grpc2.NewEventHandler(eventBus, workspaceService)
+	chatRepository := postgres2.NewChatRepository(db)
+	chatService := service2.NewChatService(chatRepository, projectRepository, workspaceRepository, userRepository, eventBus)
+	chatHandler := grpc2.NewChatHandler(chatService, eventBus)
+	grpcReleaseHandler := grpc.NewReleaseHandler(releaseService)
+	grpcFeedbackHandler := grpc.NewFeedbackHandler(feedbackService)
+	server, err := grpc3.NewServer(cfg, tokenMaker, grpcAuthHandler, grpcWorkspaceHandler, grpcProjectHandler, grpcInvoiceHandler, eventHandler, chatHandler, grpcReleaseHandler, grpcFeedbackHandler)
 	if err != nil {
 		return nil, err
 	}
+	projectReadCache := service2.NewProjectReadCache(client)
+	writeBehindBuffer := service2.NewWriteBehindBuffer(client, projectRepository, activityRepository, eventBus)
 	application := NewApplication(mux, server, cfg, workspaceService, projectService, activityService, projectReadCache, writeBehindBuffer)
 	return application, nil
 }

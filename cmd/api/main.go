@@ -11,10 +11,10 @@ import (
 
 	"github.com/kodahq-cloud/api-server/database/migration"
 	grpcadapter "github.com/kodahq-cloud/api-server/internal/adapters/grpc"
+	kodaapiports "github.com/kodahq-cloud/api-server/internal/apps/koda_api/ports"
+	kodaapiservice "github.com/kodahq-cloud/api-server/internal/apps/koda_api/service"
 	"github.com/kodahq-cloud/api-server/internal/infrastructure/config"
 	"github.com/kodahq-cloud/api-server/internal/infrastructure/logger"
-	"github.com/kodahq-cloud/api-server/internal/ports"
-	"github.com/kodahq-cloud/api-server/internal/service"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/getsentry/sentry-go"
@@ -25,29 +25,29 @@ type Application struct {
 	Router            *chi.Mux
 	GRPCServer        *grpcadapter.Server
 	Config            *config.Config
-	WorkspaceService  ports.WorkspaceService
-	ProjectService    ports.ProjectService
-	ActivityService   ports.ActivityService
-	WriteBehindBuffer *service.WriteBehindBuffer
+	WorkspaceService  kodaapiports.WorkspaceService
+	ProjectService    kodaapiports.ProjectService
+	ActivityService   kodaapiports.ActivityService
+	WriteBehindBuffer *kodaapiservice.WriteBehindBuffer
 }
 
 func NewApplication(
 	router *chi.Mux,
 	grpcServer *grpcadapter.Server,
 	cfg *config.Config,
-	workspaceService ports.WorkspaceService,
-	projectService ports.ProjectService,
-	activityService ports.ActivityService,
-	readCache service.ProjectReadCache,
-	writeBehindBuffer *service.WriteBehindBuffer,
+	workspaceService kodaapiports.WorkspaceService,
+	projectService kodaapiports.ProjectService,
+	activityService kodaapiports.ActivityService,
+	readCache kodaapiservice.ProjectReadCache,
+	writeBehindBuffer *kodaapiservice.WriteBehindBuffer,
 ) *Application {
-	if s, ok := projectService.(interface{ SetWriteBehind(service.WriteBehindQueue) }); ok && writeBehindBuffer != nil {
+	if s, ok := projectService.(interface{ SetWriteBehind(kodaapiservice.WriteBehindQueue) }); ok && writeBehindBuffer != nil {
 		s.SetWriteBehind(writeBehindBuffer)
 	}
-	if s, ok := projectService.(interface{ SetReadCache(service.ProjectReadCache) }); ok && readCache != nil {
+	if s, ok := projectService.(interface{ SetReadCache(kodaapiservice.ProjectReadCache) }); ok && readCache != nil {
 		s.SetReadCache(readCache)
 	}
-	if s, ok := activityService.(interface{ SetWriteBehind(service.WriteBehindQueue) }); ok && writeBehindBuffer != nil {
+	if s, ok := activityService.(interface{ SetWriteBehind(kodaapiservice.WriteBehindQueue) }); ok && writeBehindBuffer != nil {
 		s.SetWriteBehind(writeBehindBuffer)
 	}
 	if writeBehindBuffer != nil && readCache != nil {
@@ -103,9 +103,9 @@ func main() {
 	// Start Workspace background cleaner (Daily 01:00 AM hard delete)
 	cleanerCtx, cleanerCancel := context.WithCancel(context.Background())
 	defer cleanerCancel()
-	service.StartWorkspaceCleaner(cleanerCtx, app.WorkspaceService)
+	kodaapiservice.StartWorkspaceCleaner(cleanerCtx, app.WorkspaceService)
 	// Purge activity history beyond the retention window (7 days Free, 60 days Pro)
-	service.StartActivityCleaner(cleanerCtx, app.ActivityService)
+	kodaapiservice.StartActivityCleaner(cleanerCtx, app.ActivityService)
 	// Start Redis write-behind buffer worker (flushes every 4s or 500 items)
 	if app.WriteBehindBuffer != nil {
 		app.WriteBehindBuffer.Start(cleanerCtx)

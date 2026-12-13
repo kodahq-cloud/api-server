@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/kodahq-cloud/api-server/internal/ports"
+	"github.com/kodahq-cloud/api-server/internal/apps/koda_api/ports"
 
 	pb "github.com/kodahq-cloud/proto/gen/go/koda-api/v1"
 	"github.com/redis/go-redis/v9"
