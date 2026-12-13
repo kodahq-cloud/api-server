@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-playground/validator/v10"
@@ -43,6 +44,27 @@ func (h *AdminHandler) Login(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ResponseOK(w, r, "Admin login successful", res)
+}
+
+func (h *AdminHandler) RefreshToken(w http.ResponseWriter, r *http.Request) {
+	var req domain.AdminRefreshTokenRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, "invalid json request body", err))
+		return
+	}
+
+	if err := h.validate.StructCtx(r.Context(), &req); err != nil {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, err.Error(), err))
+		return
+	}
+
+	res, err := h.adminService.RefreshToken(r.Context(), req)
+	if err != nil {
+		ResponseError(w, r, err)
+		return
+	}
+
+	ResponseOK(w, r, "Admin token refreshed successfully", res)
 }
 
 func (h *AdminHandler) GetMe(w http.ResponseWriter, r *http.Request) {
@@ -132,6 +154,74 @@ func (h *AdminHandler) ListUsers(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ResponseOK(w, r, "Users retrieved successfully", res)
+}
+
+func (h *AdminHandler) ListInvoices(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	page, _ := strconv.Atoi(q.Get("page"))
+	limit, _ := strconv.Atoi(q.Get("limit"))
+
+	var userIDs []string
+	for _, raw := range q["user_id"] {
+		for _, part := range strings.Split(raw, ",") {
+			if trimmed := strings.TrimSpace(part); trimmed != "" {
+				userIDs = append(userIDs, trimmed)
+			}
+		}
+	}
+	for _, raw := range q["user_ids"] {
+		for _, part := range strings.Split(raw, ",") {
+			if trimmed := strings.TrimSpace(part); trimmed != "" {
+				userIDs = append(userIDs, trimmed)
+			}
+		}
+	}
+
+	res, err := h.adminService.ListInvoices(r.Context(), domain.AdminInvoiceListFilter{
+		Page:    page,
+		Limit:   limit,
+		Search:  q.Get("search"),
+		Status:  q.Get("status"),
+		Type:    q.Get("type"),
+		UserIDs: userIDs,
+	})
+	if err != nil {
+		ResponseError(w, r, err)
+		return
+	}
+
+	ResponseOK(w, r, "Invoices retrieved successfully", res)
+}
+
+func (h *AdminHandler) ConfirmInvoice(w http.ResponseWriter, r *http.Request) {
+	payload, ok := domain.GetAuthPayload(r.Context())
+	if !ok {
+		ResponseError(w, r, utils.NewAppError(http.StatusUnauthorized, "unauthorized", domain.ErrUnauthorized))
+		return
+	}
+	invoiceID := chi.URLParam(r, "id")
+	if invoiceID == "" {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, "invoice id is required", domain.ErrInvalidInput))
+		return
+	}
+
+	var req domain.AdminConfirmInvoiceRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, "invalid json request body", err))
+		return
+	}
+	if err := h.validate.StructCtx(r.Context(), &req); err != nil {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, err.Error(), err))
+		return
+	}
+
+	res, err := h.adminService.ConfirmInvoiceManually(r.Context(), payload.UserID, invoiceID, req)
+	if err != nil {
+		ResponseError(w, r, err)
+		return
+	}
+
+	ResponseOK(w, r, "Invoice manually confirmed", res)
 }
 
 func (h *AdminHandler) GetUserDetail(w http.ResponseWriter, r *http.Request) {

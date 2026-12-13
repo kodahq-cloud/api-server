@@ -642,3 +642,133 @@ func isUniqueViolation(err error) bool {
 	msg := err.Error()
 	return strings.Contains(msg, "23505") || strings.Contains(strings.ToLower(msg), "duplicate key")
 }
+
+func (r *adminRepository) ListInvoices(ctx context.Context, filter domain.AdminInvoiceListFilter) ([]domain.AdminInvoiceSummary, int64, error) {
+	where := sq.And{}
+	if len(filter.UserIDs) > 0 {
+		where = append(where, sq.Eq{"i.user_id": filter.UserIDs})
+	}
+	if s := strings.TrimSpace(filter.Status); s != "" {
+		where = append(where, sq.Eq{"i.status": s})
+	}
+	if t := strings.TrimSpace(filter.Type); t != "" {
+		where = append(where, sq.Eq{"i.type": t})
+	}
+	if search := strings.TrimSpace(filter.Search); search != "" {
+		pattern := "%" + search + "%"
+		where = append(where, sq.Or{
+			sq.ILike{"u.name": pattern},
+			sq.ILike{"u.email": pattern},
+			sq.ILike{"i.id::text": pattern},
+			sq.ILike{"i.payment_method": pattern},
+			sq.ILike{"i.voucher_code": pattern},
+			sq.ILike{"i.note": pattern},
+		})
+	}
+
+	countBuilder := r.builder.
+		Select("COUNT(*)").
+		From("invoices i").
+		LeftJoin("users u ON u.id = i.user_id").
+		Where(where)
+
+	countSQL, countArgs, err := countBuilder.ToSql()
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to build admin invoice count query: %w", err)
+	}
+	var total int64
+	if err := r.db.GetContext(ctx, &total, countSQL, countArgs...); err != nil {
+		return nil, 0, fmt.Errorf("failed to count admin invoices: %w", err)
+	}
+
+	offset := uint64((filter.Page - 1) * filter.Limit)
+	listBuilder := r.builder.
+		Select(
+			"i.id",
+			"COALESCE(i.user_id::text, '') AS user_id",
+			"COALESCE(u.name, '') AS user_name",
+			"COALESCE(u.email, '') AS user_email",
+			"COALESCE(i.workspace_id::text, '') AS workspace_id",
+			"COALESCE(w.name, '') AS workspace_name",
+			"COALESCE(i.plan_id, '') AS plan_id",
+			"i.type",
+			"i.seats",
+			"i.price",
+			"i.total_amount",
+			"COALESCE(i.voucher_code, '') AS voucher_code",
+			"COALESCE(i.discount_amount, 0) AS discount_amount",
+			"i.period_start",
+			"i.period_end",
+			"i.status",
+			"COALESCE(i.payment_method, '') AS payment_method",
+			"COALESCE(i.note, '') AS note",
+			"i.paid_at",
+			"i.created_at",
+			"i.updated_at",
+		).
+		From("invoices i").
+		LeftJoin("users u ON u.id = i.user_id").
+		LeftJoin("workspaces w ON w.id = i.workspace_id").
+		Where(where).
+		OrderBy("i.created_at DESC").
+		Limit(uint64(filter.Limit)).
+		Offset(offset)
+
+	listSQL, listArgs, err := listBuilder.ToSql()
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to build admin invoice list query: %w", err)
+	}
+	var invoices []domain.AdminInvoiceSummary
+	if err := r.db.SelectContext(ctx, &invoices, listSQL, listArgs...); err != nil {
+		return nil, 0, fmt.Errorf("failed to list admin invoices: %w", err)
+	}
+	return invoices, total, nil
+}
+
+func (r *adminRepository) GetInvoiceByIDForAdmin(ctx context.Context, invoiceID string) (*domain.AdminInvoiceSummary, error) {
+	query, args, err := r.builder.
+		Select(
+			"i.id",
+			"COALESCE(i.user_id::text, '') AS user_id",
+			"COALESCE(u.name, '') AS user_name",
+			"COALESCE(u.email, '') AS user_email",
+			"COALESCE(i.workspace_id::text, '') AS workspace_id",
+			"COALESCE(w.name, '') AS workspace_name",
+			"COALESCE(i.plan_id, '') AS plan_id",
+			"i.type",
+			"i.seats",
+			"i.price",
+			"i.total_amount",
+			"COALESCE(i.voucher_code, '') AS voucher_code",
+			"COALESCE(i.discount_amount, 0) AS discount_amount",
+			"i.period_start",
+			"i.period_end",
+			"i.status",
+			"COALESCE(i.payment_method, '') AS payment_method",
+			"COALESCE(i.note, '') AS note",
+			"i.paid_at",
+			"i.created_at",
+			"i.updated_at",
+		).
+		From("invoices i").
+		LeftJoin("users u ON u.id = i.user_id").
+		LeftJoin("workspaces w ON w.id = i.workspace_id").
+		Where(sq.Eq{"i.id": invoiceID}).
+		ToSql()
+	if err != nil {
+		return nil, err
+	}
+	var inv domain.AdminInvoiceSummary
+	if err := r.db.GetContext(ctx, &inv, query, args...); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, domain.ErrNotFound
+		}
+		return nil, err
+	}
+	return &inv, nil
+}
+
+func (r *adminRepository) UpdateInvoiceNote(ctx context.Context, invoiceID, note string) error {
+	_, err := r.db.ExecContext(ctx, `UPDATE invoices SET note = $2, updated_at = $3 WHERE id = $1`, invoiceID, note, time.Now().UTC())
+	return err
+}

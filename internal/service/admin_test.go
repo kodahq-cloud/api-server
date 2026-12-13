@@ -8,10 +8,12 @@ import (
 	"github.com/kodahq-cloud/api-server/internal/domain"
 	"github.com/kodahq-cloud/api-server/internal/infrastructure/config"
 	"github.com/kodahq-cloud/api-server/internal/infrastructure/security"
+	"github.com/kodahq-cloud/api-server/internal/ports"
 	"github.com/kodahq-cloud/api-server/internal/service"
 )
 
 type mockAdminRepo struct {
+	ports.AdminRepository
 	admins        map[string]*domain.Admin
 	summary       *domain.DashboardSummary
 	registrations []domain.DashboardDailyPoint

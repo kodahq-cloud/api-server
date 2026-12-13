@@ -22,6 +22,8 @@ type adminService struct {
 	tokenMaker  ports.TokenMaker
 	cfg         *config.Config
 	emailSender ports.EmailSender
+	cacheStore  ports.CacheStore
+	invoiceSvc  ports.InvoiceService
 }
 
 func NewAdminService(repo ports.AdminRepository, tokenMaker ports.TokenMaker, cfg *config.Config) ports.AdminService {
@@ -41,6 +43,58 @@ func NewAdminServiceWithEmail(repo ports.AdminRepository, tokenMaker ports.Token
 	}
 }
 
+func NewAdminServiceWithCache(repo ports.AdminRepository, tokenMaker ports.TokenMaker, cfg *config.Config, emailSender ports.EmailSender, cacheStore ports.CacheStore) ports.AdminService {
+	return &adminService{
+		repo:        repo,
+		tokenMaker:  tokenMaker,
+		cfg:         cfg,
+		emailSender: emailSender,
+		cacheStore:  cacheStore,
+	}
+}
+
+func NewAdminServiceFull(repo ports.AdminRepository, tokenMaker ports.TokenMaker, cfg *config.Config, emailSender ports.EmailSender, cacheStore ports.CacheStore, invoiceSvc ports.InvoiceService) ports.AdminService {
+	return &adminService{
+		repo:        repo,
+		tokenMaker:  tokenMaker,
+		cfg:         cfg,
+		emailSender: emailSender,
+		cacheStore:  cacheStore,
+		invoiceSvc:  invoiceSvc,
+	}
+}
+
+const (
+	adminAccessTokenDuration  = 1 * time.Hour
+	adminRefreshTokenDuration = 48 * time.Hour
+	adminRefreshTokenRole     = "admin_refresh"
+)
+
+func (s *adminService) issueAdminTokens(ctx context.Context, admin *domain.Admin) (*domain.AdminLoginResponse, error) {
+	accessToken, _, err := s.tokenMaker.CreateTokenWithRole(admin.ID, "admin", adminAccessTokenDuration)
+	if err != nil {
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to generate admin token", err)
+	}
+
+	refreshToken, refreshPayload, err := s.tokenMaker.CreateTokenWithRole(admin.ID, adminRefreshTokenRole, adminRefreshTokenDuration)
+	if err != nil {
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to generate admin refresh token", err)
+	}
+
+	if s.cacheStore != nil {
+		if err := s.cacheStore.SetRefreshToken(ctx, "admin:"+refreshPayload.ID, admin.ID, adminRefreshTokenDuration); err != nil {
+			log.Warn().Err(err).Str("admin_id", admin.ID).Msg("Failed to store admin refresh token in cache")
+		}
+	}
+
+	return &domain.AdminLoginResponse{
+		AccessToken:  accessToken,
+		RefreshToken: refreshToken,
+		ExpiresIn:    int64(adminAccessTokenDuration.Seconds()),
+		Admin:        *admin,
+	}, nil
+}
+
 func (s *adminService) Login(ctx context.Context, req domain.AdminLoginRequest) (*domain.AdminLoginResponse, error) {
 	admin, err := s.repo.GetAdminByEmail(ctx, req.Email)
 	if err != nil {
@@ -58,22 +112,39 @@ func (s *adminService) Login(ctx context.Context, req domain.AdminLoginRequest) 
 		return nil, utils.NewAppError(http.StatusUnauthorized, "invalid email or password", domain.ErrUnauthorized)
 	}
 
-	tokenDuration := 24 * time.Hour
-	if s.cfg != nil && s.cfg.TokenDuration > 0 {
-		tokenDuration = s.cfg.TokenDuration
-	}
-
-	accessToken, _, err := s.tokenMaker.CreateTokenWithRole(admin.ID, "admin", tokenDuration)
-	if err != nil {
-		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to generate admin token", err)
-	}
-
 	_ = s.repo.UpdateAdminLastLogin(ctx, admin.ID)
+	return s.issueAdminTokens(ctx, admin)
+}
 
-	return &domain.AdminLoginResponse{
-		AccessToken: accessToken,
-		Admin:       *admin,
-	}, nil
+func (s *adminService) RefreshToken(ctx context.Context, req domain.AdminRefreshTokenRequest) (*domain.AdminLoginResponse, error) {
+	payload, err := s.tokenMaker.VerifyToken(strings.TrimSpace(req.RefreshToken))
+	if err != nil {
+		return nil, utils.NewAppError(http.StatusUnauthorized, "invalid or expired refresh token", domain.ErrUnauthorized)
+	}
+	if payload.Role != adminRefreshTokenRole {
+		return nil, utils.NewAppError(http.StatusUnauthorized, "invalid refresh token role", domain.ErrUnauthorized)
+	}
+
+	if s.cacheStore != nil {
+		storedAdminID, err := s.cacheStore.GetRefreshToken(ctx, "admin:"+payload.ID)
+		if err != nil || storedAdminID != payload.UserID {
+			return nil, utils.NewAppError(http.StatusUnauthorized, "refresh token has been revoked or expired", domain.ErrUnauthorized)
+		}
+		_ = s.cacheStore.DeleteRefreshToken(ctx, "admin:"+payload.ID)
+	}
+
+	admin, err := s.repo.GetAdminByID(ctx, payload.UserID)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil, utils.NewAppError(http.StatusUnauthorized, "admin not found", domain.ErrUnauthorized)
+		}
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to look up admin", err)
+	}
+	if !admin.IsActive {
+		return nil, utils.NewAppError(http.StatusForbidden, "admin account is inactive", domain.ErrForbidden)
+	}
+
+	return s.issueAdminTokens(ctx, admin)
 }
 
 func (s *adminService) GetProfile(ctx context.Context, adminID string) (*domain.Admin, error) {
@@ -659,4 +730,77 @@ func generatePlanID(planType, billingPeriod string) string {
 		}
 	}
 	return "plan_" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
+}
+
+func (s *adminService) ListInvoices(ctx context.Context, filter domain.AdminInvoiceListFilter) (*domain.AdminInvoiceListResponse, error) {
+	if filter.Page < 1 {
+		filter.Page = 1
+	}
+	if filter.Limit < 1 || filter.Limit > 100 {
+		filter.Limit = 20
+	}
+	invoices, total, err := s.repo.ListInvoices(ctx, filter)
+	if err != nil {
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to list invoices", err)
+	}
+	if invoices == nil {
+		invoices = []domain.AdminInvoiceSummary{}
+	}
+	return &domain.AdminInvoiceListResponse{
+		Invoices: invoices,
+		Total:    total,
+		Page:     filter.Page,
+		Limit:    filter.Limit,
+	}, nil
+}
+
+func (s *adminService) ConfirmInvoiceManually(ctx context.Context, adminID, invoiceID string, req domain.AdminConfirmInvoiceRequest) (*domain.AdminInvoiceSummary, error) {
+	if s.invoiceSvc == nil {
+		return nil, utils.NewAppError(http.StatusInternalServerError, "invoice service is not configured", nil)
+	}
+	admin, err := s.repo.GetAdminByID(ctx, adminID)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil, utils.NewAppError(http.StatusUnauthorized, "admin not found", err)
+		}
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to verify admin", err)
+	}
+	if err := security.CheckPassword(req.Password, admin.Password); err != nil {
+		return nil, utils.NewAppError(http.StatusUnauthorized, "invalid admin password", domain.ErrUnauthorized)
+	}
+
+	inv, err := s.repo.GetInvoiceByIDForAdmin(ctx, invoiceID)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil, utils.NewAppError(http.StatusNotFound, "invoice not found", err)
+		}
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to load invoice", err)
+	}
+	if inv.Status != string(domain.InvoiceStatusPending) {
+		return nil, utils.NewAppError(http.StatusBadRequest, "only pending invoices can be manually confirmed", domain.ErrInvalidInput)
+	}
+
+	prevMethod := strings.TrimSpace(inv.PaymentMethod)
+	// Activate subscription & mark invoice paid with special tag "manual_confirmation"
+	if _, err := s.invoiceSvc.PayInvoiceByCallback(ctx, invoiceID, "manual_confirmation"); err != nil {
+		return nil, err
+	}
+
+	noteParts := []string{"[Manual Confirmation]"}
+	if prevMethod != "" && prevMethod != "manual_confirmation" {
+		noteParts = append(noteParts, "Duitku payment ("+prevMethod+") cancelled")
+	}
+	if custom := strings.TrimSpace(req.Note); custom != "" {
+		noteParts = append(noteParts, custom)
+	}
+	_ = s.repo.UpdateInvoiceNote(ctx, invoiceID, strings.Join(noteParts, " - "))
+
+	log.Info().
+		Str("admin_id", admin.ID).
+		Str("admin_email", admin.Email).
+		Str("invoice_id", invoiceID).
+		Str("cancelled_duitku_method", prevMethod).
+		Msg("Admin manually confirmed invoice and cancelled Duitku payment")
+
+	return s.repo.GetInvoiceByIDForAdmin(ctx, invoiceID)
 }

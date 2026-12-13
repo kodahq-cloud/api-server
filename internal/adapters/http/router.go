@@ -117,6 +117,7 @@ func NewRouter(
 	r.Route("/admin", func(r chi.Router) {
 		if adminHandler != nil {
 			r.Post("/login", adminHandler.Login)
+			r.Post("/refresh", adminHandler.RefreshToken)
 		}
 
 		r.Group(func(r chi.Router) {
@@ -129,6 +130,8 @@ func NewRouter(
 				r.Put("/me/password", adminHandler.ChangePassword)
 				r.Get("/dashboard", adminHandler.GetDashboard)
 				r.Get("/users", adminHandler.ListUsers)
+				r.Get("/invoices", adminHandler.ListInvoices)
+				r.Post("/invoices/{id}/confirm", adminHandler.ConfirmInvoice)
 				r.Get("/users/{id}", adminHandler.GetUserDetail)
 				r.Post("/users/{id}/pro", adminHandler.GrantUserPro)
 				r.Post("/users/{id}/ban", adminHandler.BanUser)

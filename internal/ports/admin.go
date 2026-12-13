@@ -30,10 +30,14 @@ type AdminRepository interface {
 	CreatePlan(ctx context.Context, plan domain.AdminPlan) (*domain.AdminPlan, error)
 	UpdatePlan(ctx context.Context, plan domain.AdminPlan) (*domain.AdminPlan, error)
 	UpdatePlanStatus(ctx context.Context, id string, isActive bool) (*domain.AdminPlan, error)
+	ListInvoices(ctx context.Context, filter domain.AdminInvoiceListFilter) ([]domain.AdminInvoiceSummary, int64, error)
+	GetInvoiceByIDForAdmin(ctx context.Context, invoiceID string) (*domain.AdminInvoiceSummary, error)
+	UpdateInvoiceNote(ctx context.Context, invoiceID, note string) error
 }
 
 type AdminService interface {
 	Login(ctx context.Context, req domain.AdminLoginRequest) (*domain.AdminLoginResponse, error)
+	RefreshToken(ctx context.Context, req domain.AdminRefreshTokenRequest) (*domain.AdminLoginResponse, error)
 	GetProfile(ctx context.Context, adminID string) (*domain.Admin, error)
 	UpdateProfile(ctx context.Context, adminID string, req domain.AdminUpdateProfileRequest) (*domain.Admin, error)
 	ChangePassword(ctx context.Context, adminID string, req domain.AdminChangePasswordRequest) error
@@ -48,4 +52,6 @@ type AdminService interface {
 	CreatePlan(ctx context.Context, req domain.AdminCreatePlanRequest) (*domain.AdminPlan, error)
 	UpdatePlan(ctx context.Context, id string, req domain.AdminUpdatePlanRequest) (*domain.AdminPlan, error)
 	UpdatePlanStatus(ctx context.Context, id string, isActive bool) (*domain.AdminPlan, error)
+	ListInvoices(ctx context.Context, filter domain.AdminInvoiceListFilter) (*domain.AdminInvoiceListResponse, error)
+	ConfirmInvoiceManually(ctx context.Context, adminID, invoiceID string, req domain.AdminConfirmInvoiceRequest) (*domain.AdminInvoiceSummary, error)
 }

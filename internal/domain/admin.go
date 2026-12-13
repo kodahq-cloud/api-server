@@ -20,8 +20,14 @@ type AdminLoginRequest struct {
 }
 
 type AdminLoginResponse struct {
-	AccessToken string `json:"access_token"`
-	Admin       Admin  `json:"admin"`
+	AccessToken  string `json:"access_token"`
+	RefreshToken string `json:"refresh_token"`
+	ExpiresIn    int64  `json:"expires_in"`
+	Admin        Admin  `json:"admin"`
+}
+
+type AdminRefreshTokenRequest struct {
+	RefreshToken string `json:"refresh_token" validate:"required"`
 }
 
 type AdminUpdateProfileRequest struct {
@@ -172,4 +178,49 @@ type AdminUpdatePlanRequest struct {
 
 type AdminUpdatePlanStatusRequest struct {
 	IsActive bool `json:"is_active"`
+}
+
+type AdminInvoiceSummary struct {
+	ID             string     `db:"id" json:"id"`
+	UserID         string     `db:"user_id" json:"user_id"`
+	UserName       string     `db:"user_name" json:"user_name"`
+	UserEmail      string     `db:"user_email" json:"user_email"`
+	WorkspaceID    string     `db:"workspace_id" json:"workspace_id"`
+	WorkspaceName  string     `db:"workspace_name" json:"workspace_name"`
+	PlanID         string     `db:"plan_id" json:"plan_id"`
+	Type           string     `db:"type" json:"type"`
+	Seats          int        `db:"seats" json:"seats"`
+	Price          float64    `db:"price" json:"price"`
+	TotalAmount    float64    `db:"total_amount" json:"total_amount"`
+	VoucherCode    string     `db:"voucher_code" json:"voucher_code"`
+	DiscountAmount float64    `db:"discount_amount" json:"discount_amount"`
+	PeriodStart    *time.Time `db:"period_start" json:"period_start,omitempty"`
+	PeriodEnd      *time.Time `db:"period_end" json:"period_end,omitempty"`
+	Status         string     `db:"status" json:"status"`
+	PaymentMethod  string     `db:"payment_method" json:"payment_method"`
+	Note           string     `db:"note" json:"note"`
+	PaidAt         *time.Time `db:"paid_at" json:"paid_at,omitempty"`
+	CreatedAt      time.Time  `db:"created_at" json:"created_at"`
+	UpdatedAt      time.Time  `db:"updated_at" json:"updated_at"`
+}
+
+type AdminInvoiceListFilter struct {
+	Page    int
+	Limit   int
+	Search  string
+	Status  string
+	Type    string
+	UserIDs []string
+}
+
+type AdminInvoiceListResponse struct {
+	Invoices []AdminInvoiceSummary `json:"invoices"`
+	Total    int64                 `json:"total"`
+	Page     int                   `json:"page"`
+	Limit    int                   `json:"limit"`
+}
+
+type AdminConfirmInvoiceRequest struct {
+	Password string `json:"password" validate:"required"`
+	Note     string `json:"note" validate:"omitempty,max=500"`
 }
