@@ -21,6 +21,8 @@ var publicMethods = map[string]bool{
 	"/koda_api.v1.AuthService/ForgotPassword":        true,
 	"/koda_api.v1.AuthService/ResetPassword":         true,
 	"/koda_api.v1.AuthService/RefreshToken":          true,
+	"/koda_api.v1.AuthService/GetOAuthConfig":        true,
+	"/koda_api.v1.AuthService/OAuthLogin":            true,
 	"/koda_api.v1.InvoiceService/GetPlans":           true,
 	"/koda_api.v1.InvoiceService/GetPaymentMethods":  true,
 	"/koda_api.v1.ReleaseService/CheckUpdate":            true,

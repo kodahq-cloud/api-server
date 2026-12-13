@@ -86,6 +86,7 @@ type UserResponse struct {
 	CurrentPeriodStart  *time.Time `json:"current_period_start,omitempty"`
 	SubscriptionEndAt   *time.Time `json:"subscription_end_at,omitempty"`
 	CreatedAt           time.Time  `json:"created_at"`
+	HasPassword         bool       `json:"has_password"`
 }
 
 func (u *User) ToResponse() *UserResponse {
@@ -122,5 +123,6 @@ func (u *User) ToResponse() *UserResponse {
 		CurrentPeriodStart:  u.CurrentPeriodStart,
 		SubscriptionEndAt:   u.SubscriptionEndAt,
 		CreatedAt:           u.CreatedAt,
+		HasPassword:         strings.TrimSpace(u.Password) != "",
 	}
 }

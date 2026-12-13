@@ -23,13 +23,15 @@ import (
 )
 
 type authService struct {
-	userRepo      ports.UserRepository
-	sessionRepo   ports.SessionRepository
-	workspaceRepo ports.WorkspaceRepository
-	tokenMaker    ports.TokenMaker
-	cacheStore    ports.CacheStore
-	emailSender   ports.EmailSender
-	config        *config.Config
+	userRepo           ports.UserRepository
+	sessionRepo        ports.SessionRepository
+	workspaceRepo      ports.WorkspaceRepository
+	identityRepo       ports.UserIdentityRepository
+	deviceApprovalRepo ports.DeviceApprovalRepository
+	tokenMaker         ports.TokenMaker
+	cacheStore         ports.CacheStore
+	emailSender        ports.EmailSender
+	config             *config.Config
 }
 
 func NewAuthService(
@@ -41,14 +43,30 @@ func NewAuthService(
 	emailSender ports.EmailSender,
 	cfg *config.Config,
 ) ports.AuthService {
+	return NewAuthServiceWithRepos(userRepo, sessionRepo, workspaceRepo, nil, nil, tokenMaker, cacheStore, emailSender, cfg)
+}
+
+func NewAuthServiceWithRepos(
+	userRepo ports.UserRepository,
+	sessionRepo ports.SessionRepository,
+	workspaceRepo ports.WorkspaceRepository,
+	identityRepo ports.UserIdentityRepository,
+	deviceApprovalRepo ports.DeviceApprovalRepository,
+	tokenMaker ports.TokenMaker,
+	cacheStore ports.CacheStore,
+	emailSender ports.EmailSender,
+	cfg *config.Config,
+) ports.AuthService {
 	return &authService{
-		userRepo:      userRepo,
-		sessionRepo:   sessionRepo,
-		workspaceRepo: workspaceRepo,
-		tokenMaker:    tokenMaker,
-		cacheStore:    cacheStore,
-		emailSender:   emailSender,
-		config:        cfg,
+		userRepo:           userRepo,
+		sessionRepo:        sessionRepo,
+		workspaceRepo:      workspaceRepo,
+		identityRepo:       identityRepo,
+		deviceApprovalRepo: deviceApprovalRepo,
+		tokenMaker:         tokenMaker,
+		cacheStore:         cacheStore,
+		emailSender:        emailSender,
+		config:             cfg,
 	}
 }
 
@@ -417,12 +435,6 @@ func (s *authService) ResetPassword(ctx context.Context, req domain.ResetPasswor
 	}
 
 	user.Password = hashedPassword
-	if req.EncryptedPrivateKey != "" {
-		user.EncryptedPrivateKey = req.EncryptedPrivateKey
-	}
-	if req.PublicKey != "" {
-		user.PublicKey = req.PublicKey
-	}
 	user.UpdatedAt = time.Now().UTC()
 
 	if err := s.userRepo.Update(ctx, user); err != nil {
@@ -480,15 +492,17 @@ func (s *authService) Login(ctx context.Context, req domain.LoginRequest) (*doma
 
 	// Verify hashed password match (with fallback to plain text for legacy backward compatibility)
 	isPasswordMatch := false
-	if err := security.CheckPassword(req.Password, user.Password); err == nil {
-		isPasswordMatch = true
-	} else if req.Password == user.Password {
-		// Legacy plain-text password match -> automatically upgrade to bcrypt hash
-		isPasswordMatch = true
-		if newHashed, hashErr := security.HashPassword(req.Password); hashErr == nil {
-			user.Password = newHashed
-			user.UpdatedAt = time.Now().UTC()
-			_ = s.userRepo.Update(ctx, user)
+	if strings.TrimSpace(user.Password) != "" {
+		if err := security.CheckPassword(req.Password, user.Password); err == nil {
+			isPasswordMatch = true
+		} else if req.Password == user.Password {
+			// Legacy plain-text password match -> automatically upgrade to bcrypt hash
+			isPasswordMatch = true
+			if newHashed, hashErr := security.HashPassword(req.Password); hashErr == nil {
+				user.Password = newHashed
+				user.UpdatedAt = time.Now().UTC()
+				_ = s.userRepo.Update(ctx, user)
+			}
 		}
 	}
 

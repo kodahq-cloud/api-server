@@ -3,7 +3,7 @@ CREATE TABLE IF NOT EXISTS users (
     name VARCHAR(255) NOT NULL,
     email VARCHAR(255) UNIQUE NOT NULL,
     email_verified BOOLEAN DEFAULT FALSE,
-    password VARCHAR(255) NOT NULL,
+    password VARCHAR(255) DEFAULT '',
     public_key TEXT,
     encrypted_private_key TEXT,
     plan VARCHAR(20) NOT NULL DEFAULT 'free',

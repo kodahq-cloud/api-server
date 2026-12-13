@@ -17,7 +17,9 @@ import (
 	"github.com/kodahq-cloud/api-server/internal/ports"
 )
 
-type dummyAuthService struct{}
+type dummyAuthService struct {
+	ports.AuthService
+}
 
 func (d *dummyAuthService) Register(ctx context.Context, req domain.RegisterRequest) (*domain.UserResponse, error) {
 	return &domain.UserResponse{ID: "1"}, nil

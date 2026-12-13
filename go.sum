@@ -83,12 +83,8 @@ github.com/jmoiron/sqlx v1.4.0/go.mod h1:ZrZ7UsYB/weZdl2Bxg6jCRO9c3YHl8r3ahlKmRT
 github.com/kisielk/sqlstruct v0.0.0-20201105191214-5f3e10d3ab46/go.mod h1:yyMNCyc/Ib3bDTKd379tNMpB/7/H5TjM2Y9QJ5THLbE=
 github.com/klauspost/cpuid/v2 v2.4.0 h1:S6Hrbc7+ywsr0r+RLapfGBHfyefhCTwEh3A0tV913Dw=
 github.com/klauspost/cpuid/v2 v2.4.0/go.mod h1:19jmZ9mjzoF//ddRSUsv0zfBTJWh3QJh9FNxZTMrGxU=
-github.com/kodahq-cloud/proto v0.0.0-20261211094229-782c75a869e4 h1:YYwGhtxyA+qoPw5PByzPhu7R+FNcEmoobA19NJHLNn0=
-github.com/kodahq-cloud/proto v0.0.0-20261211094229-782c75a869e4/go.mod h1:DruWbI0HYzzOI7O9Ga+RlQvc8CUB5OecDYSeJBuQ6VQ=
-github.com/kodahq-cloud/proto v0.0.0-20261212121139-372b0bc060d6 h1:UawvOgAG0NT4vC5FRc9+eywvTmIuxHxFSdFYKHiobV4=
-github.com/kodahq-cloud/proto v0.0.0-20261212121139-372b0bc060d6/go.mod h1:DruWbI0HYzzOI7O9Ga+RlQvc8CUB5OecDYSeJBuQ6VQ=
-github.com/kodahq-cloud/proto v0.0.0-20261212174727-687b9add1bc3 h1:FfBEMsoPJ/EnT+w/t/83cyV+a9w86bIeHu6S1VhGwnY=
-github.com/kodahq-cloud/proto v0.0.0-20261212174727-687b9add1bc3/go.mod h1:DruWbI0HYzzOI7O9Ga+RlQvc8CUB5OecDYSeJBuQ6VQ=
+github.com/kodahq-cloud/proto v0.0.0-20261213013101-86e44918cd8a h1:QF9XtpabnreqBxo2sznG1feyn93YDQ+GPV6rAHx2wB0=
+github.com/kodahq-cloud/proto v0.0.0-20261213013101-86e44918cd8a/go.mod h1:DruWbI0HYzzOI7O9Ga+RlQvc8CUB5OecDYSeJBuQ6VQ=
 github.com/kr/pretty v0.3.1 h1:flRD4NNwYAUpkphVc1HcthR4KEIFJ65n8Mw5qdRn3LE=
 github.com/kr/pretty v0.3.1/go.mod h1:hoEshYVHaxMs3cyo3Yncou5ZscifuDolrwPKZanG3xk=
 github.com/kr/text v0.2.0 h1:5Nx0Ya0ZqY2ygV366QzturHI13Jq95ApcVaJBhpS+AY=

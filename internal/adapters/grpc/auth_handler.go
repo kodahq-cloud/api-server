@@ -367,6 +367,213 @@ func domainUserToPB(user *domain.UserResponse) *pb.User {
 		Plan:                plan,
 		CurrentPeriodStart:  curStart,
 		SubscriptionEndAt:   subEnd,
+		HasPassword:         user.HasPassword,
 		CreatedAt:           user.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
 	}
+}
+
+func (h *AuthHandler) SetupEncryptionKeys(ctx context.Context, req *pb.SetupEncryptionKeysRequest) (*pb.SetupEncryptionKeysResponse, error) {
+	payload, ok := domain.GetAuthPayload(ctx)
+	if !ok {
+		return nil, status.Errorf(codes.Unauthenticated, "unauthorized")
+	}
+	user, err := h.authService.SetupEncryptionKeys(ctx, payload.UserID, req.GetPublicKey(), req.GetEncryptedPrivateKey())
+	if err != nil {
+		return nil, toStatusError(err)
+	}
+	return &pb.SetupEncryptionKeysResponse{User: domainUserToPB(user)}, nil
+}
+
+func (h *AuthHandler) VerifyPassword(ctx context.Context, req *pb.VerifyPasswordRequest) (*pb.VerifyPasswordResponse, error) {
+	payload, ok := domain.GetAuthPayload(ctx)
+	if !ok {
+		return nil, status.Errorf(codes.Unauthenticated, "unauthorized")
+	}
+	valid, err := h.authService.VerifyPassword(ctx, payload.UserID, req.GetPassword())
+	if err != nil {
+		return nil, toStatusError(err)
+	}
+	return &pb.VerifyPasswordResponse{Valid: valid}, nil
+}
+
+func (h *AuthHandler) SetPassword(ctx context.Context, req *pb.SetPasswordRequest) (*pb.SetPasswordResponse, error) {
+	payload, ok := domain.GetAuthPayload(ctx)
+	if !ok {
+		return nil, status.Errorf(codes.Unauthenticated, "unauthorized")
+	}
+	if err := h.authService.SetPassword(ctx, payload.UserID, req.GetNewPassword()); err != nil {
+		return nil, toStatusError(err)
+	}
+	return &pb.SetPasswordResponse{Message: "Password set successfully"}, nil
+}
+
+func (h *AuthHandler) GetOAuthConfig(ctx context.Context, req *pb.GetOAuthConfigRequest) (*pb.GetOAuthConfigResponse, error) {
+	cfg, err := h.authService.GetOAuthConfig(ctx, req.GetProvider())
+	if err != nil {
+		return nil, toStatusError(err)
+	}
+	return &pb.GetOAuthConfigResponse{
+		Provider: cfg.Provider,
+		ClientId: cfg.ClientID,
+		AuthUrl:  cfg.AuthURL,
+		Scopes:   cfg.Scopes,
+	}, nil
+}
+
+func (h *AuthHandler) OAuthLogin(ctx context.Context, req *pb.OAuthLoginRequest) (*pb.OAuthLoginResponse, error) {
+	res, err := h.authService.OAuthLogin(ctx, domain.OAuthLoginRequest{
+		Provider:     req.GetProvider(),
+		Code:         req.GetCode(),
+		CodeVerifier: req.GetCodeVerifier(),
+		RedirectURI:  req.GetRedirectUri(),
+		DeviceName:   req.GetDeviceName(),
+	})
+	if err != nil {
+		return nil, toStatusError(err)
+	}
+	return &pb.OAuthLoginResponse{
+		User: domainUserToPB(res.User),
+		Tokens: &pb.AuthTokens{
+			AccessToken:  res.AccessToken,
+			RefreshToken: res.RefreshToken,
+		},
+		IsNewUser: res.IsNewUser,
+	}, nil
+}
+
+func (h *AuthHandler) ListLinkedIdentities(ctx context.Context, req *pb.ListLinkedIdentitiesRequest) (*pb.ListLinkedIdentitiesResponse, error) {
+	payload, ok := domain.GetAuthPayload(ctx)
+	if !ok {
+		return nil, status.Errorf(codes.Unauthenticated, "unauthorized")
+	}
+	list, hasPassword, err := h.authService.ListLinkedIdentities(ctx, payload.UserID)
+	if err != nil {
+		return nil, toStatusError(err)
+	}
+	out := make([]*pb.OAuthIdentity, 0, len(list))
+	for _, id := range list {
+		out = append(out, &pb.OAuthIdentity{
+			Provider:         id.Provider,
+			ProviderEmail:    id.ProviderEmail,
+			ProviderUsername: id.ProviderUsername,
+			CreatedAt:        id.CreatedAt.UTC().Format("2006-01-02T15:04:05Z07:00"),
+		})
+	}
+	return &pb.ListLinkedIdentitiesResponse{
+		Identities:  out,
+		HasPassword: hasPassword,
+	}, nil
+}
+
+func (h *AuthHandler) LinkOAuthIdentity(ctx context.Context, req *pb.LinkOAuthIdentityRequest) (*pb.LinkOAuthIdentityResponse, error) {
+	payload, ok := domain.GetAuthPayload(ctx)
+	if !ok {
+		return nil, status.Errorf(codes.Unauthenticated, "unauthorized")
+	}
+	id, err := h.authService.LinkOAuthIdentity(ctx, payload.UserID, domain.OAuthLoginRequest{
+		Provider:     req.GetProvider(),
+		Code:         req.GetCode(),
+		CodeVerifier: req.GetCodeVerifier(),
+		RedirectURI:  req.GetRedirectUri(),
+	})
+	if err != nil {
+		return nil, toStatusError(err)
+	}
+	return &pb.LinkOAuthIdentityResponse{
+		Identity: &pb.OAuthIdentity{
+			Provider:         id.Provider,
+			ProviderEmail:    id.ProviderEmail,
+			ProviderUsername: id.ProviderUsername,
+			CreatedAt:        id.CreatedAt.UTC().Format("2006-01-02T15:04:05Z07:00"),
+		},
+	}, nil
+}
+
+func (h *AuthHandler) UnlinkOAuthIdentity(ctx context.Context, req *pb.UnlinkOAuthIdentityRequest) (*pb.UnlinkOAuthIdentityResponse, error) {
+	payload, ok := domain.GetAuthPayload(ctx)
+	if !ok {
+		return nil, status.Errorf(codes.Unauthenticated, "unauthorized")
+	}
+	if err := h.authService.UnlinkOAuthIdentity(ctx, payload.UserID, req.GetProvider()); err != nil {
+		return nil, toStatusError(err)
+	}
+	return &pb.UnlinkOAuthIdentityResponse{Message: "Provider unlinked successfully"}, nil
+}
+
+func deviceApprovalToPB(r *domain.DeviceApprovalRequest) *pb.DeviceApprovalRequestInfo {
+	if r == nil {
+		return nil
+	}
+	return &pb.DeviceApprovalRequestInfo{
+		Id:               r.ID,
+		DeviceName:       r.DeviceName,
+		TempPublicKey:    r.TempPublicKey,
+		VerificationCode: r.VerificationCode,
+		Status:           r.Status,
+		EncryptedPayload: r.EncryptedPayload,
+		CreatedAt:        r.CreatedAt.UTC().Format("2006-01-02T15:04:05Z07:00"),
+		ExpiresAt:        r.ExpiresAt.UTC().Format("2006-01-02T15:04:05Z07:00"),
+	}
+}
+
+func (h *AuthHandler) CreateDeviceApproval(ctx context.Context, req *pb.CreateDeviceApprovalRequest) (*pb.CreateDeviceApprovalResponse, error) {
+	payload, ok := domain.GetAuthPayload(ctx)
+	if !ok {
+		return nil, status.Errorf(codes.Unauthenticated, "unauthorized")
+	}
+	res, err := h.authService.CreateDeviceApproval(ctx, payload.UserID, req.GetTempPublicKey(), req.GetDeviceName())
+	if err != nil {
+		return nil, toStatusError(err)
+	}
+	return &pb.CreateDeviceApprovalResponse{Request: deviceApprovalToPB(res)}, nil
+}
+
+func (h *AuthHandler) ListPendingDeviceApprovals(ctx context.Context, req *pb.ListPendingDeviceApprovalsRequest) (*pb.ListPendingDeviceApprovalsResponse, error) {
+	payload, ok := domain.GetAuthPayload(ctx)
+	if !ok {
+		return nil, status.Errorf(codes.Unauthenticated, "unauthorized")
+	}
+	list, err := h.authService.ListPendingDeviceApprovals(ctx, payload.UserID)
+	if err != nil {
+		return nil, toStatusError(err)
+	}
+	out := make([]*pb.DeviceApprovalRequestInfo, 0, len(list))
+	for _, r := range list {
+		out = append(out, deviceApprovalToPB(r))
+	}
+	return &pb.ListPendingDeviceApprovalsResponse{Requests: out}, nil
+}
+
+func (h *AuthHandler) ApproveDevice(ctx context.Context, req *pb.ApproveDeviceRequest) (*pb.ApproveDeviceResponse, error) {
+	payload, ok := domain.GetAuthPayload(ctx)
+	if !ok {
+		return nil, status.Errorf(codes.Unauthenticated, "unauthorized")
+	}
+	if err := h.authService.ApproveDevice(ctx, payload.UserID, req.GetRequestId(), req.GetEncryptedPayload()); err != nil {
+		return nil, toStatusError(err)
+	}
+	return &pb.ApproveDeviceResponse{Message: "Device approved"}, nil
+}
+
+func (h *AuthHandler) RejectDeviceApproval(ctx context.Context, req *pb.RejectDeviceApprovalRequest) (*pb.RejectDeviceApprovalResponse, error) {
+	payload, ok := domain.GetAuthPayload(ctx)
+	if !ok {
+		return nil, status.Errorf(codes.Unauthenticated, "unauthorized")
+	}
+	if err := h.authService.RejectDeviceApproval(ctx, payload.UserID, req.GetRequestId()); err != nil {
+		return nil, toStatusError(err)
+	}
+	return &pb.RejectDeviceApprovalResponse{Message: "Device approval rejected"}, nil
+}
+
+func (h *AuthHandler) GetDeviceApprovalStatus(ctx context.Context, req *pb.GetDeviceApprovalStatusRequest) (*pb.GetDeviceApprovalStatusResponse, error) {
+	payload, ok := domain.GetAuthPayload(ctx)
+	if !ok {
+		return nil, status.Errorf(codes.Unauthenticated, "unauthorized")
+	}
+	res, err := h.authService.GetDeviceApprovalStatus(ctx, payload.UserID, req.GetRequestId())
+	if err != nil {
+		return nil, toStatusError(err)
+	}
+	return &pb.GetDeviceApprovalStatusResponse{Request: deviceApprovalToPB(res)}, nil
 }

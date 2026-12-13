@@ -97,3 +97,65 @@ func GetAuthPayload(ctx context.Context) (*TokenPayload, bool) {
 	payload, ok := ctx.Value(AuthorizationPayloadKey).(*TokenPayload)
 	return payload, ok && payload != nil
 }
+
+const (
+	OAuthProviderGoogle = "google"
+	OAuthProviderGitHub = "github"
+
+	DeviceApprovalStatusPending   = "pending"
+	DeviceApprovalStatusApproved  = "approved"
+	DeviceApprovalStatusRejected  = "rejected"
+	DeviceApprovalStatusCompleted = "completed"
+	DeviceApprovalStatusExpired   = "expired"
+)
+
+// OAuthIdentity represents a linked external OAuth identity for a user.
+type OAuthIdentity struct {
+	ID               string    `db:"id" json:"id"`
+	UserID           string    `db:"user_id" json:"user_id"`
+	Provider         string    `db:"provider" json:"provider"`
+	ProviderUserID   string    `db:"provider_user_id" json:"provider_user_id"`
+	ProviderEmail    string    `db:"provider_email" json:"provider_email"`
+	ProviderUsername string    `db:"provider_username" json:"provider_username"`
+	CreatedAt        time.Time `db:"created_at" json:"created_at"`
+}
+
+// OAuthConfigResponse describes provider parameters needed by clients to start PKCE OAuth.
+type OAuthConfigResponse struct {
+	Provider string `json:"provider"`
+	ClientID string `json:"client_id"`
+	AuthURL  string `json:"auth_url"`
+	Scopes   string `json:"scopes"`
+}
+
+// OAuthLoginRequest carries the OAuth authorization code + PKCE verifier from client.
+type OAuthLoginRequest struct {
+	Provider     string `json:"provider"`
+	Code         string `json:"code"`
+	CodeVerifier string `json:"code_verifier"`
+	RedirectURI  string `json:"redirect_uri"`
+	DeviceName   string `json:"device_name"`
+	IPAddress    string `json:"ip_address"`
+	UserAgent    string `json:"user_agent"`
+}
+
+// OAuthLoginResponse returns user, session tokens, and whether this is a newly created account.
+type OAuthLoginResponse struct {
+	AccessToken  string        `json:"access_token"`
+	RefreshToken string        `json:"refresh_token"`
+	User         *UserResponse `json:"user"`
+	IsNewUser    bool          `json:"is_new_user"`
+}
+
+// DeviceApprovalRequest represents an ephemeral E2EE key transfer request between devices.
+type DeviceApprovalRequest struct {
+	ID               string    `db:"id" json:"id"`
+	UserID           string    `db:"user_id" json:"user_id"`
+	DeviceName       string    `db:"device_name" json:"device_name"`
+	TempPublicKey    string    `db:"temp_public_key" json:"temp_public_key"`
+	VerificationCode string    `db:"verification_code" json:"verification_code"`
+	Status           string    `db:"status" json:"status"`
+	EncryptedPayload string    `db:"encrypted_payload" json:"encrypted_payload"`
+	CreatedAt        time.Time `db:"created_at" json:"created_at"`
+	ExpiresAt        time.Time `db:"expires_at" json:"expires_at"`
+}

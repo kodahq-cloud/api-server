@@ -13,12 +13,14 @@ import (
 	"github.com/kodahq-cloud/api-server/internal/adapters/http/handler"
 	"github.com/kodahq-cloud/api-server/internal/domain"
 	"github.com/kodahq-cloud/api-server/internal/infrastructure/validator"
+	"github.com/kodahq-cloud/api-server/internal/ports"
 	"github.com/kodahq-cloud/api-server/pkg/utils"
 
 	"github.com/go-chi/chi/v5"
 )
 
 type mockAuthService struct {
+	ports.AuthService
 	registerFunc       func(ctx context.Context, req domain.RegisterRequest) (*domain.UserResponse, error)
 	verifyOTPFunc      func(ctx context.Context, req domain.VerifyOTPRequest) error
 	resendOTPFunc      func(ctx context.Context, req domain.ResendOTPRequest) error
