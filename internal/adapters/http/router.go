@@ -22,8 +22,7 @@ import (
 //   - koda_api: Koda API product (workspaces, projects, ...)
 //   - koda_db:  Koda DB product (scaffold)
 //
-// Each module is mounted under /v1/<module>/ and, for backward compatibility
-// with already-released clients, platform and koda_api are also mounted at root.
+// Each module is mounted exclusively under /v1/<module>/.
 func NewRouter(
 	userHandler *platformhandler.UserHandler,
 	authHandler *platformhandler.AuthHandler,
@@ -82,10 +81,6 @@ func NewRouter(
 	r.Route("/v1/platform", func(r chi.Router) { platformhttp.RegisterRoutes(r, deps) })
 	r.Route("/v1/koda-api", func(r chi.Router) { kodaapihttp.RegisterRoutes(r, apiDeps) })
 	r.Route("/v1/koda-db", func(r chi.Router) { kodadbhttp.RegisterRoutes(r, dbDeps) })
-
-	// Legacy root aliases (kept until all clients migrate to /v1/*).
-	platformhttp.RegisterRoutes(r, deps)
-	kodaapihttp.RegisterRoutes(r, apiDeps)
 
 	return r
 }

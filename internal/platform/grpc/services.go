@@ -1,7 +1,7 @@
 package grpc
 
 import (
-	pb "github.com/kodahq-cloud/proto/gen/go/koda-api/v1"
+	pb "github.com/kodahq-cloud/proto/gen/go/platform/v1"
 	"google.golang.org/grpc"
 )
 

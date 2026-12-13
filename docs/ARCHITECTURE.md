@@ -27,9 +27,8 @@ become its own service without a big rewrite.
 | Migrations | `database/migration/platform/` | `database/migration/koda_api/` | `database/migration/koda_db/` |
 | URL prefix | `/v1/platform/*` | `/v1/koda-api/*` | `/v1/koda-db/*` |
 
-Legacy root paths (`/auth/login`, `/workspaces/...`) are still served as aliases
-of the same handlers so released clients keep working. Remove them once clients
-use the `/v1/*` prefixes.
+All module endpoints are served under `/v1/<module>/*` (`/v1/platform/*`, `/v1/koda-api/*`, `/v1/koda-db/*`).
+Only `/health` and `/assets/logo.png` remain at root.
 
 ## Migrations
 All modules share one version sequence and one `schema_migrations` table

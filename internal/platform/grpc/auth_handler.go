@@ -7,7 +7,7 @@ import (
 	"github.com/kodahq-cloud/api-server/internal/platform/ports"
 
 	"github.com/go-playground/validator/v10"
-	pb "github.com/kodahq-cloud/proto/gen/go/koda-api/v1"
+	pb "github.com/kodahq-cloud/proto/gen/go/platform/v1"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )

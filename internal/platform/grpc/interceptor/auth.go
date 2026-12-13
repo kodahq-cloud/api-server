@@ -14,21 +14,21 @@ import (
 )
 
 var publicMethods = map[string]bool{
-	"/koda_api.v1.AuthService/Login":                 true,
-	"/koda_api.v1.AuthService/Register":              true,
-	"/koda_api.v1.AuthService/VerifyOTP":             true,
-	"/koda_api.v1.AuthService/ResendOTP":             true,
-	"/koda_api.v1.AuthService/ForgotPassword":        true,
-	"/koda_api.v1.AuthService/ResetPassword":         true,
-	"/koda_api.v1.AuthService/RefreshToken":          true,
-	"/koda_api.v1.AuthService/GetOAuthConfig":        true,
-	"/koda_api.v1.AuthService/OAuthLogin":            true,
-	"/koda_api.v1.InvoiceService/GetPlans":           true,
-	"/koda_api.v1.InvoiceService/GetPaymentMethods":  true,
-	"/koda_api.v1.ReleaseService/CheckUpdate":            true,
-	"/koda_api.v1.ReleaseService/GetLatestRelease":       true,
-	"/koda_api.v1.ReleaseService/TrackReleaseDownload":   true,
-	"/koda_api.v1.ReleaseService/RecordDesktopHeartbeat": true,
+	"/platform.v1.AuthService/Login":                 true,
+	"/platform.v1.AuthService/Register":              true,
+	"/platform.v1.AuthService/VerifyOTP":             true,
+	"/platform.v1.AuthService/ResendOTP":             true,
+	"/platform.v1.AuthService/ForgotPassword":        true,
+	"/platform.v1.AuthService/ResetPassword":         true,
+	"/platform.v1.AuthService/RefreshToken":          true,
+	"/platform.v1.AuthService/GetOAuthConfig":        true,
+	"/platform.v1.AuthService/OAuthLogin":            true,
+	"/platform.v1.InvoiceService/GetPlans":           true,
+	"/platform.v1.InvoiceService/GetPaymentMethods":  true,
+	"/platform.v1.ReleaseService/CheckUpdate":            true,
+	"/platform.v1.ReleaseService/GetLatestRelease":       true,
+	"/platform.v1.ReleaseService/TrackReleaseDownload":   true,
+	"/platform.v1.ReleaseService/RecordDesktopHeartbeat": true,
 }
 
 // AuthInterceptor handles token verification for gRPC calls

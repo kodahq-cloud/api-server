@@ -373,7 +373,7 @@ func TestNewRouter(t *testing.T) {
 	}
 
 	// 2. Payment methods endpoint
-	req = httptest.NewRequest("GET", "/payment", nil)
+	req = httptest.NewRequest("GET", "/v1/platform/payment", nil)
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
@@ -382,7 +382,7 @@ func TestNewRouter(t *testing.T) {
 
 	// 3. Protected route with valid token
 	token, _, _ := tokenMaker.CreateToken("user-1", 1*time.Hour)
-	req = httptest.NewRequest("GET", "/me", nil)
+	req = httptest.NewRequest("GET", "/v1/platform/me", nil)
 	req.Header.Set("Authorization", "Bearer "+token)
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
@@ -391,7 +391,7 @@ func TestNewRouter(t *testing.T) {
 	}
 
 	// 4. Protected /workspaces/pull
-	req = httptest.NewRequest("GET", "/workspaces/pull", nil)
+	req = httptest.NewRequest("GET", "/v1/koda-api/workspaces/pull", nil)
 	req.Header.Set("Authorization", "Bearer "+token)
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
@@ -400,7 +400,7 @@ func TestNewRouter(t *testing.T) {
 	}
 
 	// 5. Protected PUT /workspaces/{id}
-	req = httptest.NewRequest("PUT", "/workspaces/ws-1", bytes.NewReader([]byte(`{"name":"Renamed Workspace"}`)))
+	req = httptest.NewRequest("PUT", "/v1/koda-api/workspaces/ws-1", bytes.NewReader([]byte(`{"name":"Renamed Workspace"}`)))
 	req.Header.Set("Authorization", "Bearer "+token)
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
@@ -409,7 +409,7 @@ func TestNewRouter(t *testing.T) {
 	}
 
 	// 6. Protected GET /workspaces/{id}/teams
-	req = httptest.NewRequest("GET", "/workspaces/ws-1/teams", nil)
+	req = httptest.NewRequest("GET", "/v1/koda-api/workspaces/ws-1/teams", nil)
 	req.Header.Set("Authorization", "Bearer "+token)
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
@@ -418,7 +418,7 @@ func TestNewRouter(t *testing.T) {
 	}
 
 	// 7. Protected GET /teams?workspace_id=ws-1
-	req = httptest.NewRequest("GET", "/teams?workspace_id=ws-1", nil)
+	req = httptest.NewRequest("GET", "/v1/koda-api/teams?workspace_id=ws-1", nil)
 	req.Header.Set("Authorization", "Bearer "+token)
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
@@ -427,7 +427,7 @@ func TestNewRouter(t *testing.T) {
 	}
 
 	// 8. Admin-only route with regular user token must return 403 Forbidden
-	req = httptest.NewRequest("GET", "/admin/payments", nil)
+	req = httptest.NewRequest("GET", "/v1/platform/admin/payments", nil)
 	req.Header.Set("Authorization", "Bearer "+token)
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
@@ -437,7 +437,7 @@ func TestNewRouter(t *testing.T) {
 
 	// 9. Admin-only route with admin token must return 200 OK
 	adminToken, _, _ := tokenMaker.CreateTokenWithRole("admin-1", "admin", time.Minute)
-	req = httptest.NewRequest("GET", "/admin/payments", nil)
+	req = httptest.NewRequest("GET", "/v1/platform/admin/payments", nil)
 	req.Header.Set("Authorization", "Bearer "+adminToken)
 	rec = httptest.NewRecorder()
 	r.ServeHTTP(rec, req)

@@ -8,7 +8,7 @@ import (
 	"github.com/kodahq-cloud/api-server/internal/platform/domain"
 	"github.com/kodahq-cloud/api-server/internal/platform/ports"
 
-	pb "github.com/kodahq-cloud/proto/gen/go/koda-api/v1"
+	pb "github.com/kodahq-cloud/proto/gen/go/platform/v1"
 )
 
 type mockReleaseServiceGRPC struct {

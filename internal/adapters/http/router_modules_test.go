@@ -13,8 +13,7 @@ import (
 	"github.com/kodahq-cloud/api-server/internal/infrastructure/validator"
 )
 
-// Platform and Koda API routes must be reachable under their /v1/<module>
-// prefix and via the legacy root alias.
+// Platform, Koda API, and Koda DB routes must be reachable only under their /v1/<module> prefix.
 func TestRouterModulePrefixes(t *testing.T) {
 	val := validator.NewValidator()
 	authH := platformhandler.NewAuthHandler(&dummyAuthService{}, val)
@@ -26,8 +25,8 @@ func TestRouterModulePrefixes(t *testing.T) {
 
 	// Protected routes: 401 (not 404) proves the route exists.
 	for _, p := range []string{
-		"/me", "/v1/platform/me",
-		"/workspaces/pull", "/v1/koda-api/workspaces/pull",
+		"/v1/platform/me",
+		"/v1/koda-api/workspaces/pull",
 	} {
 		rec := httptest.NewRecorder()
 		r.ServeHTTP(rec, httptest.NewRequest("GET", p, nil))
@@ -36,8 +35,13 @@ func TestRouterModulePrefixes(t *testing.T) {
 		}
 	}
 
-	// Koda API routes must not leak into the platform prefix and vice versa.
-	for _, p := range []string{"/v1/platform/workspaces/pull", "/v1/koda-api/me"} {
+	// Legacy root paths and cross-module paths must return 404.
+	for _, p := range []string{
+		"/me",
+		"/workspaces/pull",
+		"/v1/platform/workspaces/pull",
+		"/v1/koda-api/me",
+	} {
 		rec := httptest.NewRecorder()
 		r.ServeHTTP(rec, httptest.NewRequest("GET", p, nil))
 		if rec.Code != http.StatusNotFound {
