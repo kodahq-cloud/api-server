@@ -132,6 +132,10 @@ func LoadConfig(path string) (*Config, error) {
 	viper.SetDefault("S3_USE_PATH_STYLE", true)
 	viper.SetDefault("S3_PRESIGN_EXPIRY", "15m")
 	viper.SetDefault("RELEASE_PUBLISH_SECRET", "")
+	viper.SetDefault("GOOGLE_CLIENT_ID", "")
+	viper.SetDefault("GOOGLE_CLIENT_SECRET", "")
+	viper.SetDefault("GITHUB_CLIENT_ID", "")
+	viper.SetDefault("GITHUB_CLIENT_SECRET", "")
 
 	if err := viper.ReadInConfig(); err != nil {
 		if _, ok := err.(viper.ConfigFileNotFoundError); ok {
