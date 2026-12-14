@@ -201,6 +201,33 @@ func (r *invoiceRepository) UpdateInvoice(ctx context.Context, inv *domain.Invoi
 	return nil
 }
 
+// ClaimInvoicePaid atomically transitions an invoice to paid. Only one concurrent
+// caller can win; the rest get claimed=false.
+func (r *invoiceRepository) ClaimInvoicePaid(ctx context.Context, inv *domain.Invoice) (bool, error) {
+	query, args, err := r.builder.
+		Update("invoices").
+		Set("status", domain.InvoiceStatusPaid).
+		Set("payment_method", inv.PaymentMethod).
+		Set("paid_at", inv.PaidAt).
+		Set("updated_at", inv.UpdatedAt).
+		Where(sq.Eq{"id": inv.ID}).
+		Where(sq.NotEq{"status": domain.InvoiceStatusPaid}).
+		ToSql()
+	if err != nil {
+		return false, fmt.Errorf("failed to build claim invoice query: %w", err)
+	}
+
+	res, err := r.db.ExecContext(ctx, query, args...)
+	if err != nil {
+		return false, fmt.Errorf("failed to claim invoice: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("failed to read claim result: %w", err)
+	}
+	return n > 0, nil
+}
+
 type planDB struct {
 	ID                     string  `db:"id"`
 	Name                   string  `db:"name"`

@@ -64,6 +64,14 @@ func (m *mockInvoiceRepository) UpdateInvoice(ctx context.Context, inv *domain.I
 	return nil
 }
 
+func (m *mockInvoiceRepository) ClaimInvoicePaid(ctx context.Context, inv *domain.Invoice) (bool, error) {
+	if cur, ok := m.invoices[inv.ID]; ok && cur.Status == domain.InvoiceStatusPaid && cur != inv {
+		return false, nil
+	}
+	m.invoices[inv.ID] = inv
+	return true, nil
+}
+
 func (m *mockInvoiceRepository) GetPlans(ctx context.Context) ([]*domain.PlanPricing, error) {
 	return []*domain.PlanPricing{
 		{

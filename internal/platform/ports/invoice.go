@@ -29,6 +29,9 @@ type InvoiceRepository interface {
 	GetInvoiceByID(ctx context.Context, id string) (*domain.Invoice, error)
 	ListWorkspaceInvoices(ctx context.Context, filter ListInvoicesFilter) (*ListInvoicesResult, error)
 	UpdateInvoice(ctx context.Context, invoice *domain.Invoice) error
+	// ClaimInvoicePaid atomically marks the invoice as paid only if it is not already paid.
+	// It returns false (without error) when another caller already claimed it.
+	ClaimInvoicePaid(ctx context.Context, invoice *domain.Invoice) (bool, error)
 	GetPlans(ctx context.Context) ([]*domain.PlanPricing, error)
 	GetPlanByType(ctx context.Context, planType string) (*domain.PlanPricing, error)
 }

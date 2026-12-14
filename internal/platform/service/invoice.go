@@ -277,6 +277,35 @@ func (s *invoiceService) applyPaidSubscription(ctx context.Context, inv *domain.
 	}
 
 	now := time.Now().UTC()
+
+	// Atomically claim the invoice first so concurrent callbacks/requests cannot
+	// both apply the subscription. Only the winner proceeds.
+	prevStatus, prevMethod, prevPaidAt, prevUpdatedAt := inv.Status, inv.PaymentMethod, inv.PaidAt, inv.UpdatedAt
+	inv.Status = domain.InvoiceStatusPaid
+	if paymentMethod != "" {
+		inv.PaymentMethod = paymentMethod
+	}
+	inv.PaidAt = &now
+	inv.UpdatedAt = now
+
+	revertClaim := func() {
+		inv.Status, inv.PaymentMethod, inv.PaidAt, inv.UpdatedAt = prevStatus, prevMethod, prevPaidAt, prevUpdatedAt
+		if rbErr := s.invoiceRepo.UpdateInvoice(ctx, inv); rbErr != nil {
+			log.Error().Err(rbErr).Str("invoice_id", inv.ID).Msg("Failed to revert invoice claim after subscription update failure")
+		}
+	}
+
+	claimed, err := s.invoiceRepo.ClaimInvoicePaid(ctx, inv)
+	if err != nil {
+		inv.Status, inv.PaymentMethod, inv.PaidAt, inv.UpdatedAt = prevStatus, prevMethod, prevPaidAt, prevUpdatedAt
+		log.Error().Err(err).Str("invoice_id", inv.ID).Msg("Failed to claim invoice as paid")
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to update invoice status", err)
+	}
+	if !claimed {
+		inv.Status, inv.PaymentMethod, inv.PaidAt, inv.UpdatedAt = prevStatus, prevMethod, prevPaidAt, prevUpdatedAt
+		return nil, domain.ErrInvoiceAlreadyPaid
+	}
+
 	user.Plan = domain.SubscriptionPlanPro
 	if user.CurrentPeriodStart == nil || user.SubscriptionEndAt == nil || !user.SubscriptionEndAt.After(now) {
 		user.CurrentPeriodStart = inv.PeriodStart
@@ -292,19 +321,9 @@ func (s *invoiceService) applyPaidSubscription(ctx context.Context, inv *domain.
 
 	if err := s.userRepo.Update(ctx, user); err != nil {
 		log.Error().Err(err).Str("user_id", user.ID).Msg("Failed to update user subscription on invoice payment")
+		// Release the claim so a retry (e.g. Duitku re-sending the callback) can succeed.
+		revertClaim()
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to update user subscription on payment", err)
-	}
-
-	inv.Status = domain.InvoiceStatusPaid
-	if paymentMethod != "" {
-		inv.PaymentMethod = paymentMethod
-	}
-	inv.PaidAt = &now
-	inv.UpdatedAt = now
-
-	if err := s.invoiceRepo.UpdateInvoice(ctx, inv); err != nil {
-		log.Error().Err(err).Str("invoice_id", inv.ID).Msg("Failed to update invoice status to paid")
-		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to update invoice status", err)
 	}
 
 	// Notify product modules so connected clients refresh subscription state
@@ -360,7 +379,12 @@ func (s *invoiceService) PayInvoiceByCallback(ctx context.Context, invoiceID, pa
 		return inv, nil
 	}
 
-	return s.applyPaidSubscription(ctx, inv, "", paymentMethod)
+	paid, err := s.applyPaidSubscription(ctx, inv, "", paymentMethod)
+	if errors.Is(err, domain.ErrInvoiceAlreadyPaid) {
+		// A concurrent callback won the race; treat as idempotent success.
+		return s.invoiceRepo.GetInvoiceByID(ctx, invoiceID)
+	}
+	return paid, err
 }
 
 func (s *invoiceService) GetPlans(ctx context.Context) ([]*domain.PlanPricing, error) {
