@@ -101,7 +101,7 @@ func (h *AuthHandler) ForgotPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ResponseOK(w, r, "Password reset OTP code has been sent to your email", nil)
+	ResponseOK(w, r, "If an account with that email exists, a password reset OTP code has been sent.", nil)
 }
 
 func (h *AuthHandler) ResetPassword(w http.ResponseWriter, r *http.Request) {

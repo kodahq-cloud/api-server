@@ -39,6 +39,7 @@ type InvoiceRepository interface {
 type CreateInvoiceRequest struct {
 	Type          domain.InvoiceType `json:"type" validate:"required"`
 	PlanID        string             `json:"plan_id"`
+	Product       string             `json:"product"`
 	Seats         int                `json:"seats"`
 	Price         float64            `json:"price"`
 	PaymentMethod string             `json:"payment_method"`

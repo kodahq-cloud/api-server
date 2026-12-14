@@ -43,11 +43,14 @@ func (r *invoiceRepository) CreateInvoice(ctx context.Context, inv *domain.Invoi
 	if inv.Type == "" {
 		inv.Type = domain.InvoiceTypeSubscription
 	}
+	if strings.TrimSpace(inv.Product) == "" {
+		inv.Product = "koda-api"
+	}
 
 	query, args, err := r.builder.
 		Insert("invoices").
-		Columns("id", "user_id", "workspace_id", "plan_id", "type", "seats", "price", "total_amount", "period_start", "period_end", "status", "payment_method", "voucher_id", "voucher_code", "discount_amount", "paid_at", "created_at", "updated_at").
-		Values(inv.ID, inv.UserID, inv.WorkspaceID, inv.PlanID, inv.Type, inv.Seats, inv.Price, inv.TotalAmount, inv.PeriodStart, inv.PeriodEnd, inv.Status, inv.PaymentMethod, inv.VoucherID, inv.VoucherCode, inv.DiscountAmount, inv.PaidAt, inv.CreatedAt, inv.UpdatedAt).
+		Columns("id", "user_id", "workspace_id", "plan_id", "product", "type", "seats", "price", "total_amount", "period_start", "period_end", "status", "payment_method", "voucher_id", "voucher_code", "discount_amount", "paid_at", "created_at", "updated_at").
+		Values(inv.ID, inv.UserID, inv.WorkspaceID, inv.PlanID, inv.Product, inv.Type, inv.Seats, inv.Price, inv.TotalAmount, inv.PeriodStart, inv.PeriodEnd, inv.Status, inv.PaymentMethod, inv.VoucherID, inv.VoucherCode, inv.DiscountAmount, inv.PaidAt, inv.CreatedAt, inv.UpdatedAt).
 		ToSql()
 
 	if err != nil {
@@ -64,7 +67,7 @@ func (r *invoiceRepository) CreateInvoice(ctx context.Context, inv *domain.Invoi
 
 func (r *invoiceRepository) GetInvoiceByID(ctx context.Context, id string) (*domain.Invoice, error) {
 	query, args, err := r.builder.
-		Select("id", "COALESCE(user_id::text, '') as user_id", "workspace_id", "COALESCE(plan_id, '') as plan_id", "type", "seats", "price", "total_amount", "period_start", "period_end", "status", "payment_method", "voucher_id", "COALESCE(voucher_code, '') as voucher_code", "COALESCE(discount_amount, 0) as discount_amount", "paid_at", "created_at", "updated_at").
+		Select("id", "COALESCE(user_id::text, '') as user_id", "workspace_id", "COALESCE(plan_id, '') as plan_id", "COALESCE(product, 'koda-api') as product", "type", "seats", "price", "total_amount", "period_start", "period_end", "status", "payment_method", "voucher_id", "COALESCE(voucher_code, '') as voucher_code", "COALESCE(discount_amount, 0) as discount_amount", "paid_at", "created_at", "updated_at").
 		From("invoices").
 		Where(sq.Eq{"id": id}).
 		ToSql()
@@ -99,7 +102,7 @@ func (r *invoiceRepository) ListWorkspaceInvoices(ctx context.Context, filter po
 
 	countBuilder := r.builder.Select("COUNT(*)").From("invoices")
 	selectBuilder := r.builder.
-		Select("id", "COALESCE(user_id::text, '') as user_id", "workspace_id", "COALESCE(plan_id, '') as plan_id", "type", "seats", "price", "total_amount", "period_start", "period_end", "status", "payment_method", "voucher_id", "COALESCE(voucher_code, '') as voucher_code", "COALESCE(discount_amount, 0) as discount_amount", "paid_at", "created_at", "updated_at").
+		Select("id", "COALESCE(user_id::text, '') as user_id", "workspace_id", "COALESCE(plan_id, '') as plan_id", "COALESCE(product, 'koda-api') as product", "type", "seats", "price", "total_amount", "period_start", "period_end", "status", "payment_method", "voucher_id", "COALESCE(voucher_code, '') as voucher_code", "COALESCE(discount_amount, 0) as discount_amount", "paid_at", "created_at", "updated_at").
 		From("invoices")
 
 	if filter.UserID != "" {

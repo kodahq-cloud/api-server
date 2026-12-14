@@ -286,7 +286,8 @@ func (s *authService) ForgotPassword(ctx context.Context, req domain.ForgotPassw
 	user, err := s.userRepo.FindByEmail(ctx, req.Email)
 	if err != nil {
 		if errors.Is(err, domain.ErrUserNotFound) {
-			return domain.ErrUserNotFound
+			// Return nil to prevent user/email enumeration attacks.
+			return nil
 		}
 		return utils.NewAppError(http.StatusInternalServerError, "failed to retrieve user", err)
 	}

@@ -141,11 +141,17 @@ func (s *invoiceService) CreateInvoice(ctx context.Context, workspaceID, userID 
 		wsIDPtr = &workspaceID
 	}
 
+	product := strings.TrimSpace(req.Product)
+	if product == "" {
+		product = "koda-api"
+	}
+
 	inv := &domain.Invoice{
 		ID:             invID.String(),
 		UserID:         userID,
 		WorkspaceID:    wsIDPtr,
 		PlanID:         resolvedPlanID,
+		Product:        product,
 		Type:           req.Type,
 		Seats:          1,
 		Price:          req.Price,

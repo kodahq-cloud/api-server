@@ -188,6 +188,7 @@ type AdminInvoiceSummary struct {
 	WorkspaceID    string     `db:"workspace_id" json:"workspace_id"`
 	WorkspaceName  string     `db:"workspace_name" json:"workspace_name"`
 	PlanID         string     `db:"plan_id" json:"plan_id"`
+	Product        string     `db:"product" json:"product"`
 	Type           string     `db:"type" json:"type"`
 	Seats          int        `db:"seats" json:"seats"`
 	Price          float64    `db:"price" json:"price"`
@@ -210,6 +211,7 @@ type AdminInvoiceListFilter struct {
 	Search  string
 	Status  string
 	Type    string
+	Product string
 	UserIDs []string
 }
 

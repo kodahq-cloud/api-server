@@ -127,7 +127,7 @@ func (h *AuthHandler) ForgotPassword(ctx context.Context, req *pb.ForgotPassword
 	}
 
 	return &pb.ForgotPasswordResponse{
-		Message: "Password reset OTP code has been sent to your email",
+		Message: "If an account with that email exists, a password reset OTP code has been sent.",
 	}, nil
 }
 

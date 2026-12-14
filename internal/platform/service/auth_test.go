@@ -379,8 +379,11 @@ func TestAuthService_ForgotPassword_UserNotFound(t *testing.T) {
 	err := authSvc.ForgotPassword(context.Background(), domain.ForgotPasswordRequest{
 		Email: "notfound@example.com",
 	})
-	if !errors.Is(err, domain.ErrUserNotFound) {
-		t.Errorf("expected ErrUserNotFound, got %v", err)
+	if err != nil {
+		t.Errorf("expected nil error to prevent user enumeration, got %v", err)
+	}
+	if _, ok := emailSender.sentOTPs["notfound@example.com"]; ok {
+		t.Error("expected no OTP email to be sent for non-existent user")
 	}
 }
 

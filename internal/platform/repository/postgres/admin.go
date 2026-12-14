@@ -172,7 +172,7 @@ func (r *adminRepository) GetUserDetail(ctx context.Context, userID string) (*do
 
 	var invoices []domain.Invoice
 	invQuery := `
-		SELECT id, COALESCE(user_id::text, '') AS user_id, COALESCE(workspace_id::text, '') AS workspace_id, COALESCE(plan_id, '') AS plan_id, type, seats, price, total_amount, period_start, period_end, status, COALESCE(payment_method, '') AS payment_method, COALESCE(note, '') AS note, paid_at, created_at, updated_at
+		SELECT id, COALESCE(user_id::text, '') AS user_id, COALESCE(workspace_id::text, '') AS workspace_id, COALESCE(plan_id, '') AS plan_id, COALESCE(product, 'koda-api') AS product, type, seats, price, total_amount, period_start, period_end, status, COALESCE(payment_method, '') AS payment_method, COALESCE(note, '') AS note, paid_at, created_at, updated_at
 		FROM invoices
 		WHERE user_id = $1
 		   OR workspace_id IN (SELECT workspace_id FROM workspace_users WHERE user_id = $1)
@@ -654,12 +654,16 @@ func (r *adminRepository) ListInvoices(ctx context.Context, filter domain.AdminI
 	if t := strings.TrimSpace(filter.Type); t != "" {
 		where = append(where, sq.Eq{"i.type": t})
 	}
+	if p := strings.TrimSpace(filter.Product); p != "" {
+		where = append(where, sq.Eq{"i.product": p})
+	}
 	if search := strings.TrimSpace(filter.Search); search != "" {
 		pattern := "%" + search + "%"
 		where = append(where, sq.Or{
 			sq.ILike{"u.name": pattern},
 			sq.ILike{"u.email": pattern},
 			sq.ILike{"i.id::text": pattern},
+			sq.ILike{"i.product": pattern},
 			sq.ILike{"i.payment_method": pattern},
 			sq.ILike{"i.voucher_code": pattern},
 			sq.ILike{"i.note": pattern},
@@ -691,6 +695,7 @@ func (r *adminRepository) ListInvoices(ctx context.Context, filter domain.AdminI
 			"COALESCE(i.workspace_id::text, '') AS workspace_id",
 			"COALESCE(w.name, '') AS workspace_name",
 			"COALESCE(i.plan_id, '') AS plan_id",
+			"COALESCE(i.product, 'koda-api') AS product",
 			"i.type",
 			"i.seats",
 			"i.price",
@@ -735,6 +740,7 @@ func (r *adminRepository) GetInvoiceByIDForAdmin(ctx context.Context, invoiceID 
 			"COALESCE(i.workspace_id::text, '') AS workspace_id",
 			"COALESCE(w.name, '') AS workspace_name",
 			"COALESCE(i.plan_id, '') AS plan_id",
+			"COALESCE(i.product, 'koda-api') AS product",
 			"i.type",
 			"i.seats",
 			"i.price",

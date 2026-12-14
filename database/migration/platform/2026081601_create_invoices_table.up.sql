@@ -3,6 +3,7 @@ CREATE TABLE IF NOT EXISTS invoices (
     user_id UUID REFERENCES users(id) ON DELETE CASCADE,
     workspace_id UUID REFERENCES workspaces(id) ON DELETE CASCADE,
     plan_id VARCHAR(50),
+    product VARCHAR(64) NOT NULL DEFAULT 'koda-api',
     type VARCHAR(20) NOT NULL DEFAULT 'subscription',
     seats INT NOT NULL,
     price NUMERIC(15,2) NOT NULL,
@@ -24,3 +25,4 @@ CREATE INDEX IF NOT EXISTS idx_invoices_user_id ON invoices(user_id);
 CREATE INDEX IF NOT EXISTS idx_invoices_workspace_id ON invoices(workspace_id);
 CREATE INDEX IF NOT EXISTS idx_invoices_status ON invoices(status);
 CREATE INDEX IF NOT EXISTS idx_invoices_type ON invoices(type);
+CREATE INDEX IF NOT EXISTS idx_invoices_product ON invoices(product);

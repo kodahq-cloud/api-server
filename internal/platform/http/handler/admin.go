@@ -183,6 +183,7 @@ func (h *AdminHandler) ListInvoices(w http.ResponseWriter, r *http.Request) {
 		Search:  q.Get("search"),
 		Status:  q.Get("status"),
 		Type:    q.Get("type"),
+		Product: q.Get("product"),
 		UserIDs: userIDs,
 	})
 	if err != nil {

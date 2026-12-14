@@ -29,6 +29,7 @@ func NewInvoiceHandler(invoiceService ports.InvoiceService, validate *validator.
 
 type CreateInvoiceHTTPRequest struct {
 	Type          domain.InvoiceType `json:"type" validate:"required"`
+	Product       string             `json:"product"`
 	Seats         int                `json:"seats" validate:"required,min=1"`
 	Price         float64            `json:"price" validate:"required,gt=0"`
 	PaymentMethod string             `json:"payment_method"`
@@ -63,6 +64,7 @@ func (h *InvoiceHandler) CreateInvoice(w http.ResponseWriter, r *http.Request) {
 
 	invoiceReq := ports.CreateInvoiceRequest{
 		Type:          req.Type,
+		Product:       req.Product,
 		Seats:         req.Seats,
 		Price:         req.Price,
 		PaymentMethod: req.PaymentMethod,

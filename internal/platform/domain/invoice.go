@@ -24,6 +24,7 @@ type Invoice struct {
 	UserID        string        `db:"user_id" json:"user_id"`
 	WorkspaceID   *string       `db:"workspace_id" json:"workspace_id,omitempty"`
 	PlanID        string        `db:"plan_id" json:"plan_id,omitempty"`
+	Product       string        `db:"product" json:"product,omitempty"`
 	Type          InvoiceType   `db:"type" json:"type"`
 	Seats         int           `db:"seats" json:"seats"`
 	Price         float64       `db:"price" json:"price"`
