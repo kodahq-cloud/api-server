@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/hmac"
+	"crypto/md5"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -162,6 +163,7 @@ type duitkuInquiryPayload struct {
 	Signature       string                    `json:"signature"`
 	ExpiryPeriod    int                       `json:"expiryPeriod,omitempty"`
 	ItemDetails     []domain.DuitkuItemDetail `json:"itemDetails,omitempty"`
+	CustomerDetail  domain.DuitkuCustomerDetail `json:"customerDetail"`
 }
 
 func (s *paymentService) RequestTransaction(ctx context.Context, req domain.DuitkuInquiryRequest) (*domain.DuitkuInquiryResponse, error) {
@@ -192,6 +194,20 @@ func (s *paymentService) RequestTransaction(ctx context.Context, req domain.Duit
 		customerVaName = "Koda API User"
 	}
 
+	firstName, lastName := req.FirstName, req.LastName
+	if firstName == "" {
+		parts := strings.Fields(customerVaName)
+		if len(parts) > 0 {
+			firstName = parts[0]
+			if lastName == "" && len(parts) > 1 {
+				lastName = strings.Join(parts[1:], " ")
+			}
+		}
+	}
+	if lastName == "" {
+		lastName = firstName
+	}
+
 	payload := duitkuInquiryPayload{
 		MerchantCode:    s.cfg.DuitkuMerchantCode,
 		PaymentAmount:   req.PaymentAmount,
@@ -206,6 +222,12 @@ func (s *paymentService) RequestTransaction(ctx context.Context, req domain.Duit
 		Signature:       signature,
 		ExpiryPeriod:    1440, // 24 hours expiry in minutes
 		ItemDetails:     req.ItemDetails,
+		CustomerDetail: domain.DuitkuCustomerDetail{
+			FirstName:   firstName,
+			LastName:    lastName,
+			Email:       req.Email,
+			PhoneNumber: req.PhoneNumber,
+		},
 	}
 
 	jsonData, err := json.Marshal(payload)
@@ -316,9 +338,21 @@ func (s *paymentService) CheckTransactionStatus(ctx context.Context, merchantOrd
 }
 
 func (s *paymentService) VerifyCallbackSignature(merchantCode, amountStr, merchantOrderID, receivedSignature string) bool {
+	received := strings.ToLower(strings.TrimSpace(receivedSignature))
+	if received == "" {
+		return false
+	}
+
+	// Duitku's documented callback signature: MD5(merchantCode + amount + merchantOrderId + apiKey)
+	sum := md5.Sum([]byte(merchantCode + amountStr + merchantOrderID + s.cfg.DuitkuAPIKey))
+	if hmac.Equal([]byte(hex.EncodeToString(sum[:])), []byte(received)) {
+		return true
+	}
+
+	// Fallback: HMAC-SHA256 variant
 	stringToSign := fmt.Sprintf("%s%s%s", merchantCode, amountStr, merchantOrderID)
 	expectedSignature := generateHmacSha256(stringToSign, s.cfg.DuitkuAPIKey)
-	return hmac.Equal([]byte(expectedSignature), []byte(receivedSignature))
+	return hmac.Equal([]byte(expectedSignature), []byte(received))
 }
 
 func (s *paymentService) ListPaymentMethodConfigs(ctx context.Context) ([]domain.PaymentMethodConfig, error) {

@@ -58,7 +58,17 @@ type DuitkuInquiryRequest struct {
 	Email           string             `json:"email"`
 	PhoneNumber     string             `json:"phoneNumber,omitempty"`
 	CustomerVaName  string             `json:"customerVaName"`
+	FirstName       string             `json:"firstName,omitempty"`
+	LastName        string             `json:"lastName,omitempty"`
 	ItemDetails     []DuitkuItemDetail `json:"itemDetails,omitempty"`
+}
+
+// DuitkuCustomerDetail is the customer block sent in Duitku v2 inquiry.
+type DuitkuCustomerDetail struct {
+	FirstName   string `json:"firstName"`
+	LastName    string `json:"lastName"`
+	Email       string `json:"email"`
+	PhoneNumber string `json:"phoneNumber,omitempty"`
 }
 
 // DuitkuInquiryResponse represents the response from Duitku v2 inquiry

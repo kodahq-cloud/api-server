@@ -3,6 +3,7 @@ package grpc
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/kodahq-cloud/api-server/internal/platform/domain"
 	"github.com/kodahq-cloud/api-server/internal/platform/ports"
@@ -228,7 +229,14 @@ func (h *InvoiceHandler) CreatePaymentTransaction(ctx context.Context, req *pb.C
 		paymentAmount = 10000
 	}
 
+	firstName, lastName := customerName, ""
+	if parts := strings.Fields(customerName); len(parts) > 1 {
+		firstName, lastName = parts[0], strings.Join(parts[1:], " ")
+	}
+
 	inquiryReq := domain.DuitkuInquiryRequest{
+		FirstName:       firstName,
+		LastName:        lastName,
 		PaymentAmount:   paymentAmount,
 		PaymentMethod:   req.GetPaymentMethod(),
 		MerchantOrderID: inv.ID,

@@ -86,6 +86,9 @@ func (h *PaymentHandler) HandleDuitkuCallback(w http.ResponseWriter, r *http.Req
 			_, err := h.invoiceService.PayInvoiceByCallback(r.Context(), orderID, paymentCode)
 			if err != nil {
 				log.Error().Err(err).Str("merchant_order_id", orderID).Msg("Failed to apply callback invoice payment")
+				// Non-200 so Duitku retries the callback
+				http.Error(w, "Failed to process payment", http.StatusInternalServerError)
+				return
 			} else {
 				log.Info().Str("merchant_order_id", orderID).Msg("Invoice successfully paid via Duitku callback")
 			}
