@@ -9,7 +9,7 @@ import (
 func parseAllowedOrigins() map[string]struct{} {
 	raw := strings.TrimSpace(os.Getenv("CORS_ALLOWED_ORIGINS"))
 	if raw == "" {
-		raw = "https://kodahq.cloud,https://www.kodahq.cloud,https://admin.kodahq.cloud,http://localhost:3000,http://localhost:5173"
+		raw = "https://kodahq.cloud,https://www.kodahq.cloud,https://admin.kodahq.cloud,https://super.kodahq.cloud,http://localhost:3000,http://localhost:5173"
 	}
 	allowed := make(map[string]struct{})
 	for _, item := range strings.Split(raw, ",") {
