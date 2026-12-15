@@ -1,1 +1,1 @@
-DELETE FROM admins WHERE email = 'sa@kodahq.cloud';
+DELETE FROM admins WHERE email = 'tss@kodahq.cloud';

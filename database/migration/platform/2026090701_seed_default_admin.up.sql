@@ -2,8 +2,8 @@ INSERT INTO admins (id, name, email, password, role, is_active)
 VALUES (
     '00000000-0000-0000-0000-000000000001',
     'Super Admin',
-    'sa@kodahq.cloud',
-    '$2b$10$bFOny39i3AHJv./B/sCEAeuOOtbMtjP6iRdw6rcV1vnyilPf7TyOa',
+    'tss@kodahq.cloud',
+    '$2b$10$SqwOMpXCQf9xxQt24JPLV.gJ2IhZGMuSI9MlN9Q3jjA3YdFz.dnmu',
     'superadmin',
     TRUE
 )
