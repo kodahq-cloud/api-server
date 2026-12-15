@@ -118,6 +118,10 @@ func RegisterRoutes(r chi.Router, d Deps) {
 				r.Post("/plans", adminHandler.CreatePlan)
 				r.Put("/plans/{id}", adminHandler.UpdatePlan)
 				r.Patch("/plans/{id}/status", adminHandler.UpdatePlanStatus)
+				r.Post("/plans/{id}/pricings", adminHandler.CreatePlanPricing)
+				r.Put("/plans/{id}/pricings/{pricingId}", adminHandler.UpdatePlanPricing)
+				r.Patch("/plans/{id}/pricings/{pricingId}/status", adminHandler.UpdatePlanPricingStatus)
+				r.Delete("/plans/{id}/pricings/{pricingId}", adminHandler.DeletePlanPricing)
 				r.Get("/docker/containers", adminHandler.ListDockerContainers)
 				r.Get("/docker/containers/{id}/logs", adminHandler.GetDockerContainerLogs)
 			}

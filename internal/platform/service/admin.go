@@ -528,28 +528,17 @@ func (s *adminService) ListPlans(ctx context.Context) ([]domain.AdminPlan, error
 func (s *adminService) CreatePlan(ctx context.Context, req domain.AdminCreatePlanRequest) (*domain.AdminPlan, error) {
 	name := strings.TrimSpace(req.Name)
 	planType := strings.ToLower(strings.TrimSpace(req.Type))
-	billingPeriod := strings.ToLower(strings.TrimSpace(req.BillingPeriod))
-	if name == "" || planType == "" || billingPeriod == "" {
-		return nil, utils.NewAppError(http.StatusBadRequest, "name, type, and billing_period are required", domain.ErrInvalidInput)
+	if name == "" || planType == "" {
+		return nil, utils.NewAppError(http.StatusBadRequest, "name and type are required", domain.ErrInvalidInput)
 	}
 
 	if req.MaxSeats > 0 && req.MinSeats > req.MaxSeats {
 		return nil, utils.NewAppError(http.StatusBadRequest, "min_seats cannot exceed max_seats", domain.ErrInvalidInput)
 	}
 
-	discounted, discountPct, err := resolvePlanPricing(req.OriginalPricePerSeat, req.DiscountedPricePerSeat, req.DiscountPercentage, nil, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	currency := strings.ToUpper(strings.TrimSpace(req.Currency))
-	if currency == "" {
-		currency = "IDR"
-	}
-
 	id := strings.TrimSpace(req.ID)
 	if id == "" {
-		id = generatePlanID(planType, billingPeriod)
+		id = generatePlanID(planType, "")
 	}
 
 	isActive := true
@@ -558,26 +547,21 @@ func (s *adminService) CreatePlan(ctx context.Context, req domain.AdminCreatePla
 	}
 
 	plan := domain.AdminPlan{
-		ID:                     id,
-		Name:                   name,
-		Type:                   planType,
-		OriginalPricePerSeat:   req.OriginalPricePerSeat,
-		DiscountedPricePerSeat: discounted,
-		DiscountPercentage:     discountPct,
-		MinSeats:               req.MinSeats,
-		MaxSeats:               req.MaxSeats,
-		IncludedSeats:          req.IncludedSeats,
-		Currency:               currency,
-		BillingPeriod:          billingPeriod,
-		Features:               sanitizeFeatures(req.Features),
-		IsActive:               isActive,
-		SortOrder:              req.SortOrder,
+		ID:            id,
+		Name:          name,
+		Type:          planType,
+		MinSeats:      req.MinSeats,
+		MaxSeats:      req.MaxSeats,
+		IncludedSeats: req.IncludedSeats,
+		Features:      sanitizeFeatures(req.Features),
+		IsActive:      isActive,
+		SortOrder:     req.SortOrder,
 	}
 
 	created, err := s.repo.CreatePlan(ctx, plan)
 	if err != nil {
 		if errors.Is(err, domain.ErrConflict) {
-			return nil, utils.NewAppError(http.StatusConflict, "plan with this id or type and billing period already exists", err)
+			return nil, utils.NewAppError(http.StatusConflict, "plan with this id or type already exists", err)
 		}
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to create plan", err)
 	}
@@ -613,20 +597,6 @@ func (s *adminService) UpdatePlan(ctx context.Context, id string, req domain.Adm
 		}
 		updated.Type = trimmed
 	}
-	if req.BillingPeriod != nil {
-		trimmed := strings.ToLower(strings.TrimSpace(*req.BillingPeriod))
-		if trimmed == "" {
-			return nil, utils.NewAppError(http.StatusBadRequest, "billing_period cannot be empty", domain.ErrInvalidInput)
-		}
-		updated.BillingPeriod = trimmed
-	}
-	if req.Currency != nil {
-		trimmed := strings.ToUpper(strings.TrimSpace(*req.Currency))
-		if trimmed == "" {
-			return nil, utils.NewAppError(http.StatusBadRequest, "currency cannot be empty", domain.ErrInvalidInput)
-		}
-		updated.Currency = trimmed
-	}
 	if req.MinSeats != nil {
 		updated.MinSeats = *req.MinSeats
 	}
@@ -649,30 +619,13 @@ func (s *adminService) UpdatePlan(ctx context.Context, id string, req domain.Adm
 		updated.SortOrder = *req.SortOrder
 	}
 
-	if req.OriginalPricePerSeat != nil {
-		updated.OriginalPricePerSeat = *req.OriginalPricePerSeat
-	}
-
-	discounted, discountPct, err := resolvePlanPricing(
-		updated.OriginalPricePerSeat,
-		req.DiscountedPricePerSeat,
-		req.DiscountPercentage,
-		&existing.DiscountedPricePerSeat,
-		&existing.DiscountPercentage,
-	)
-	if err != nil {
-		return nil, err
-	}
-	updated.DiscountedPricePerSeat = discounted
-	updated.DiscountPercentage = discountPct
-
 	saved, err := s.repo.UpdatePlan(ctx, updated)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
 			return nil, utils.NewAppError(http.StatusNotFound, "plan not found", err)
 		}
 		if errors.Is(err, domain.ErrConflict) {
-			return nil, utils.NewAppError(http.StatusConflict, "another plan with this type and billing period already exists", err)
+			return nil, utils.NewAppError(http.StatusConflict, "another plan with this type already exists", err)
 		}
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to update plan", err)
 	}
@@ -693,6 +646,189 @@ func (s *adminService) UpdatePlanStatus(ctx context.Context, id string, isActive
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to update plan status", err)
 	}
 	return updated, nil
+}
+
+func (s *adminService) CreatePlanPricing(ctx context.Context, planID string, req domain.AdminCreatePlanPricingRequest) (*domain.AdminPlanPricing, error) {
+	planID = strings.TrimSpace(planID)
+	if planID == "" {
+		return nil, utils.NewAppError(http.StatusBadRequest, "plan id is required", domain.ErrInvalidInput)
+	}
+	if _, err := s.repo.GetPlanByID(ctx, planID); err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil, utils.NewAppError(http.StatusNotFound, "plan not found", err)
+		}
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to load plan", err)
+	}
+
+	billingPeriod := strings.ToLower(strings.TrimSpace(req.BillingPeriod))
+	if billingPeriod == "" {
+		return nil, utils.NewAppError(http.StatusBadRequest, "billing_period is required", domain.ErrInvalidInput)
+	}
+
+	durationDays := req.DurationDays
+	if durationDays <= 0 {
+		durationDays = defaultDurationDays(billingPeriod)
+	}
+
+	discounted, discountPct, err := resolvePlanPricing(req.OriginalPricePerSeat, req.DiscountedPricePerSeat, req.DiscountPercentage, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	currency := strings.ToUpper(strings.TrimSpace(req.Currency))
+	if currency == "" {
+		currency = "IDR"
+	}
+
+	id := strings.TrimSpace(req.ID)
+	if id == "" {
+		id = generatePlanID(strings.TrimPrefix(planID, "plan_"), billingPeriod)
+	}
+
+	isActive := true
+	if req.IsActive != nil {
+		isActive = *req.IsActive
+	}
+
+	pricing := domain.AdminPlanPricing{
+		ID:                     id,
+		PlanID:                 planID,
+		BillingPeriod:          billingPeriod,
+		DurationDays:           durationDays,
+		OriginalPricePerSeat:   req.OriginalPricePerSeat,
+		DiscountedPricePerSeat: discounted,
+		DiscountPercentage:     discountPct,
+		Currency:               currency,
+		IsActive:               isActive,
+		SortOrder:              req.SortOrder,
+	}
+
+	created, err := s.repo.CreatePlanPricing(ctx, pricing)
+	if err != nil {
+		if errors.Is(err, domain.ErrConflict) {
+			return nil, utils.NewAppError(http.StatusConflict, "pricing for this plan and billing period already exists", err)
+		}
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to create plan pricing", err)
+	}
+	return created, nil
+}
+
+func (s *adminService) UpdatePlanPricing(ctx context.Context, planID, pricingID string, req domain.AdminUpdatePlanPricingRequest) (*domain.AdminPlanPricing, error) {
+	planID = strings.TrimSpace(planID)
+	pricingID = strings.TrimSpace(pricingID)
+	if planID == "" || pricingID == "" {
+		return nil, utils.NewAppError(http.StatusBadRequest, "plan id and pricing id are required", domain.ErrInvalidInput)
+	}
+
+	existing, err := s.repo.GetPlanPricingByID(ctx, pricingID)
+	if err != nil || existing.PlanID != planID {
+		if err == nil || errors.Is(err, domain.ErrNotFound) {
+			return nil, utils.NewAppError(http.StatusNotFound, "plan pricing not found", domain.ErrNotFound)
+		}
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to load plan pricing", err)
+	}
+
+	updated := *existing
+	if req.BillingPeriod != nil {
+		trimmed := strings.ToLower(strings.TrimSpace(*req.BillingPeriod))
+		if trimmed == "" {
+			return nil, utils.NewAppError(http.StatusBadRequest, "billing_period cannot be empty", domain.ErrInvalidInput)
+		}
+		updated.BillingPeriod = trimmed
+	}
+	if req.DurationDays != nil {
+		if *req.DurationDays <= 0 {
+			return nil, utils.NewAppError(http.StatusBadRequest, "duration_days must be greater than 0", domain.ErrInvalidInput)
+		}
+		updated.DurationDays = *req.DurationDays
+	}
+	if req.Currency != nil {
+		trimmed := strings.ToUpper(strings.TrimSpace(*req.Currency))
+		if trimmed == "" {
+			return nil, utils.NewAppError(http.StatusBadRequest, "currency cannot be empty", domain.ErrInvalidInput)
+		}
+		updated.Currency = trimmed
+	}
+	if req.IsActive != nil {
+		updated.IsActive = *req.IsActive
+	}
+	if req.SortOrder != nil {
+		updated.SortOrder = *req.SortOrder
+	}
+	if req.OriginalPricePerSeat != nil {
+		updated.OriginalPricePerSeat = *req.OriginalPricePerSeat
+	}
+
+	discounted, discountPct, err := resolvePlanPricing(
+		updated.OriginalPricePerSeat,
+		req.DiscountedPricePerSeat,
+		req.DiscountPercentage,
+		&existing.DiscountedPricePerSeat,
+		&existing.DiscountPercentage,
+	)
+	if err != nil {
+		return nil, err
+	}
+	updated.DiscountedPricePerSeat = discounted
+	updated.DiscountPercentage = discountPct
+
+	saved, err := s.repo.UpdatePlanPricing(ctx, updated)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil, utils.NewAppError(http.StatusNotFound, "plan pricing not found", err)
+		}
+		if errors.Is(err, domain.ErrConflict) {
+			return nil, utils.NewAppError(http.StatusConflict, "another pricing with this billing period already exists for this plan", err)
+		}
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to update plan pricing", err)
+	}
+	return saved, nil
+}
+
+func (s *adminService) UpdatePlanPricingStatus(ctx context.Context, planID, pricingID string, isActive bool) (*domain.AdminPlanPricing, error) {
+	planID = strings.TrimSpace(planID)
+	pricingID = strings.TrimSpace(pricingID)
+	if planID == "" || pricingID == "" {
+		return nil, utils.NewAppError(http.StatusBadRequest, "plan id and pricing id are required", domain.ErrInvalidInput)
+	}
+
+	updated, err := s.repo.UpdatePlanPricingStatus(ctx, planID, pricingID, isActive)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil, utils.NewAppError(http.StatusNotFound, "plan pricing not found", err)
+		}
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to update plan pricing status", err)
+	}
+	return updated, nil
+}
+
+func (s *adminService) DeletePlanPricing(ctx context.Context, planID, pricingID string) error {
+	planID = strings.TrimSpace(planID)
+	pricingID = strings.TrimSpace(pricingID)
+	if planID == "" || pricingID == "" {
+		return utils.NewAppError(http.StatusBadRequest, "plan id and pricing id are required", domain.ErrInvalidInput)
+	}
+
+	if err := s.repo.DeletePlanPricing(ctx, planID, pricingID); err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return utils.NewAppError(http.StatusNotFound, "plan pricing not found", err)
+		}
+		return utils.NewAppError(http.StatusInternalServerError, "failed to delete plan pricing", err)
+	}
+	return nil
+}
+
+func defaultDurationDays(billingPeriod string) int {
+	switch strings.ToLower(strings.TrimSpace(billingPeriod)) {
+	case "yearly":
+		return 365
+	case "quarterly":
+		return 90
+	case "weekly":
+		return 7
+	default:
+		return 30
+	}
 }
 
 func resolvePlanPricing(
@@ -774,6 +910,11 @@ func generatePlanID(planType, billingPeriod string) string {
 	p := clean(billingPeriod)
 	if t != "" && p != "" {
 		candidate := "plan_" + t + "_" + p
+		if len(candidate) <= 50 {
+			return candidate
+		}
+	} else if t != "" {
+		candidate := "plan_" + t
 		if len(candidate) <= 50 {
 			return candidate
 		}

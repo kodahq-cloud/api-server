@@ -97,7 +97,7 @@ func (d *dummyInvoiceServiceForPayment) PayInvoiceByCallback(ctx context.Context
 	d.payCallbackCalled = true
 	return &domain.Invoice{ID: invoiceID, Status: domain.InvoiceStatusPaid}, nil
 }
-func (d *dummyInvoiceServiceForPayment) GetPlans(ctx context.Context) ([]*domain.PlanPricing, error) {
+func (d *dummyInvoiceServiceForPayment) GetPlans(ctx context.Context) ([]*domain.Plan, error) {
 	return nil, nil
 }
 

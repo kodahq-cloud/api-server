@@ -530,3 +530,93 @@ func (h *AdminHandler) UpdatePlanStatus(w http.ResponseWriter, r *http.Request) 
 	}
 	ResponseOK(w, r, "Plan status updated successfully", plan)
 }
+
+func (h *AdminHandler) CreatePlanPricing(w http.ResponseWriter, r *http.Request) {
+	planID := chi.URLParam(r, "id")
+	if planID == "" {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, "plan id is required", domain.ErrInvalidInput))
+		return
+	}
+
+	var req domain.AdminCreatePlanPricingRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, "invalid json request body", err))
+		return
+	}
+
+	if err := h.validate.StructCtx(r.Context(), &req); err != nil {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, err.Error(), err))
+		return
+	}
+
+	pricing, err := h.adminService.CreatePlanPricing(r.Context(), planID, req)
+	if err != nil {
+		ResponseError(w, r, err)
+		return
+	}
+	ResponseCreated(w, r, "Plan pricing created successfully", pricing)
+}
+
+func (h *AdminHandler) UpdatePlanPricing(w http.ResponseWriter, r *http.Request) {
+	planID := chi.URLParam(r, "id")
+	pricingID := chi.URLParam(r, "pricingId")
+	if planID == "" || pricingID == "" {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, "plan id and pricing id are required", domain.ErrInvalidInput))
+		return
+	}
+
+	var req domain.AdminUpdatePlanPricingRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, "invalid json request body", err))
+		return
+	}
+
+	if err := h.validate.StructCtx(r.Context(), &req); err != nil {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, err.Error(), err))
+		return
+	}
+
+	pricing, err := h.adminService.UpdatePlanPricing(r.Context(), planID, pricingID, req)
+	if err != nil {
+		ResponseError(w, r, err)
+		return
+	}
+	ResponseOK(w, r, "Plan pricing updated successfully", pricing)
+}
+
+func (h *AdminHandler) UpdatePlanPricingStatus(w http.ResponseWriter, r *http.Request) {
+	planID := chi.URLParam(r, "id")
+	pricingID := chi.URLParam(r, "pricingId")
+	if planID == "" || pricingID == "" {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, "plan id and pricing id are required", domain.ErrInvalidInput))
+		return
+	}
+
+	var req domain.AdminUpdatePlanStatusRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, "invalid json request body", err))
+		return
+	}
+
+	pricing, err := h.adminService.UpdatePlanPricingStatus(r.Context(), planID, pricingID, req.IsActive)
+	if err != nil {
+		ResponseError(w, r, err)
+		return
+	}
+	ResponseOK(w, r, "Plan pricing status updated successfully", pricing)
+}
+
+func (h *AdminHandler) DeletePlanPricing(w http.ResponseWriter, r *http.Request) {
+	planID := chi.URLParam(r, "id")
+	pricingID := chi.URLParam(r, "pricingId")
+	if planID == "" || pricingID == "" {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, "plan id and pricing id are required", domain.ErrInvalidInput))
+		return
+	}
+
+	if err := h.adminService.DeletePlanPricing(r.Context(), planID, pricingID); err != nil {
+		ResponseError(w, r, err)
+		return
+	}
+	ResponseOK(w, r, "Plan pricing deleted successfully", nil)
+}

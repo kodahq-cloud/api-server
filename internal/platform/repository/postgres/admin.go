@@ -172,7 +172,7 @@ func (r *adminRepository) GetUserDetail(ctx context.Context, userID string) (*do
 
 	var invoices []domain.Invoice
 	invQuery := `
-		SELECT id, COALESCE(user_id::text, '') AS user_id, COALESCE(workspace_id::text, '') AS workspace_id, COALESCE(plan_id, '') AS plan_id, COALESCE(product, 'koda-api') AS product, type, seats, price, total_amount, period_start, period_end, status, COALESCE(payment_method, '') AS payment_method, COALESCE(note, '') AS note, paid_at, created_at, updated_at
+		SELECT id, COALESCE(user_id::text, '') AS user_id, COALESCE(workspace_id::text, '') AS workspace_id, COALESCE(plan_id, '') AS plan_id, COALESCE(plan_pricing_id, '') AS plan_pricing_id, COALESCE(billing_period, '') AS billing_period, COALESCE(product, 'koda-api') AS product, type, seats, price, total_amount, period_start, period_end, status, COALESCE(payment_method, '') AS payment_method, COALESCE(note, '') AS note, paid_at, created_at, updated_at
 		FROM invoices
 		WHERE user_id = $1
 		   OR workspace_id IN (SELECT workspace_id FROM workspace_users WHERE user_id = $1)
@@ -409,25 +409,35 @@ func (r *adminRepository) GetDailyDownloads(ctx context.Context, start, end time
 }
 
 type adminPlanRow struct {
+	ID            string    `db:"id"`
+	Name          string    `db:"name"`
+	Type          string    `db:"type"`
+	MinSeats      int       `db:"min_seats"`
+	MaxSeats      int       `db:"max_seats"`
+	IncludedSeats int       `db:"included_seats"`
+	Features      string    `db:"features"`
+	IsActive      bool      `db:"is_active"`
+	SortOrder     int       `db:"sort_order"`
+	CreatedAt     time.Time `db:"created_at"`
+	UpdatedAt     time.Time `db:"updated_at"`
+}
+
+type adminPlanPricingRow struct {
 	ID                     string    `db:"id"`
-	Name                   string    `db:"name"`
-	Type                   string    `db:"type"`
+	PlanID                 string    `db:"plan_id"`
+	BillingPeriod          string    `db:"billing_period"`
+	DurationDays           int       `db:"duration_days"`
 	OriginalPricePerSeat   float64   `db:"original_price_per_seat"`
 	DiscountedPricePerSeat float64   `db:"discounted_price_per_seat"`
 	DiscountPercentage     float64   `db:"discount_percentage"`
-	MinSeats               int       `db:"min_seats"`
-	MaxSeats               int       `db:"max_seats"`
-	IncludedSeats          int       `db:"included_seats"`
 	Currency               string    `db:"currency"`
-	BillingPeriod          string    `db:"billing_period"`
-	Features               string    `db:"features"`
 	IsActive               bool      `db:"is_active"`
 	SortOrder              int       `db:"sort_order"`
 	CreatedAt              time.Time `db:"created_at"`
 	UpdatedAt              time.Time `db:"updated_at"`
 }
 
-func (p *adminPlanRow) toDomain() domain.AdminPlan {
+func (p *adminPlanRow) toDomain(pricings []domain.AdminPlanPricing) domain.AdminPlan {
 	var features []string
 	if len(p.Features) > 0 {
 		_ = json.Unmarshal([]byte(p.Features), &features)
@@ -435,32 +445,46 @@ func (p *adminPlanRow) toDomain() domain.AdminPlan {
 	if features == nil {
 		features = []string{}
 	}
+	if pricings == nil {
+		pricings = []domain.AdminPlanPricing{}
+	}
 	return domain.AdminPlan{
-		ID:                     p.ID,
-		Name:                   p.Name,
-		Type:                   p.Type,
-		OriginalPricePerSeat:   p.OriginalPricePerSeat,
-		DiscountedPricePerSeat: p.DiscountedPricePerSeat,
-		DiscountPercentage:     p.DiscountPercentage,
-		MinSeats:               p.MinSeats,
-		MaxSeats:               p.MaxSeats,
-		IncludedSeats:          p.IncludedSeats,
-		Currency:               p.Currency,
-		BillingPeriod:          p.BillingPeriod,
-		Features:               features,
-		IsActive:               p.IsActive,
-		SortOrder:              p.SortOrder,
-		CreatedAt:              p.CreatedAt,
-		UpdatedAt:              p.UpdatedAt,
+		ID:            p.ID,
+		Name:          p.Name,
+		Type:          p.Type,
+		MinSeats:      p.MinSeats,
+		MaxSeats:      p.MaxSeats,
+		IncludedSeats: p.IncludedSeats,
+		Features:      features,
+		IsActive:      p.IsActive,
+		SortOrder:     p.SortOrder,
+		CreatedAt:     p.CreatedAt,
+		UpdatedAt:     p.UpdatedAt,
+		Pricings:      pricings,
+	}
+}
+
+func (pp *adminPlanPricingRow) toDomain() domain.AdminPlanPricing {
+	return domain.AdminPlanPricing{
+		ID:                     pp.ID,
+		PlanID:                 pp.PlanID,
+		BillingPeriod:          pp.BillingPeriod,
+		DurationDays:           pp.DurationDays,
+		OriginalPricePerSeat:   pp.OriginalPricePerSeat,
+		DiscountedPricePerSeat: pp.DiscountedPricePerSeat,
+		DiscountPercentage:     pp.DiscountPercentage,
+		Currency:               pp.Currency,
+		IsActive:               pp.IsActive,
+		SortOrder:              pp.SortOrder,
+		CreatedAt:              pp.CreatedAt,
+		UpdatedAt:              pp.UpdatedAt,
 	}
 }
 
 func (r *adminRepository) ListPlans(ctx context.Context) ([]domain.AdminPlan, error) {
 	query := `
-		SELECT id, name, type, original_price_per_seat, discounted_price_per_seat,
-		       discount_percentage, min_seats, max_seats, included_seats,
-		       currency, billing_period, features, is_active, sort_order,
-		       created_at, updated_at
+		SELECT id, name, type, min_seats, max_seats, included_seats,
+		       features, is_active, sort_order, created_at, updated_at
 		FROM plans
 		ORDER BY sort_order ASC, created_at ASC
 	`
@@ -468,19 +492,37 @@ func (r *adminRepository) ListPlans(ctx context.Context) ([]domain.AdminPlan, er
 	if err := r.db.SelectContext(ctx, &rows, query); err != nil {
 		return nil, err
 	}
+
+	pricingQuery := `
+		SELECT id, plan_id, billing_period, duration_days,
+		       original_price_per_seat, discounted_price_per_seat,
+		       discount_percentage, currency, is_active, sort_order,
+		       created_at, updated_at
+		FROM plan_pricings
+		ORDER BY sort_order ASC, created_at ASC
+	`
+	var pricingRows []adminPlanPricingRow
+	if err := r.db.SelectContext(ctx, &pricingRows, pricingQuery); err != nil {
+		return nil, err
+	}
+
+	pricingsByPlan := make(map[string][]domain.AdminPlanPricing)
+	for i := range pricingRows {
+		pr := pricingRows[i].toDomain()
+		pricingsByPlan[pr.PlanID] = append(pricingsByPlan[pr.PlanID], pr)
+	}
+
 	plans := make([]domain.AdminPlan, 0, len(rows))
 	for i := range rows {
-		plans = append(plans, rows[i].toDomain())
+		plans = append(plans, rows[i].toDomain(pricingsByPlan[rows[i].ID]))
 	}
 	return plans, nil
 }
 
 func (r *adminRepository) GetPlanByID(ctx context.Context, id string) (*domain.AdminPlan, error) {
 	query := `
-		SELECT id, name, type, original_price_per_seat, discounted_price_per_seat,
-		       discount_percentage, min_seats, max_seats, included_seats,
-		       currency, billing_period, features, is_active, sort_order,
-		       created_at, updated_at
+		SELECT id, name, type, min_seats, max_seats, included_seats,
+		       features, is_active, sort_order, created_at, updated_at
 		FROM plans
 		WHERE id = $1
 	`
@@ -491,7 +533,27 @@ func (r *adminRepository) GetPlanByID(ctx context.Context, id string) (*domain.A
 		}
 		return nil, err
 	}
-	plan := row.toDomain()
+
+	pricingQuery := `
+		SELECT id, plan_id, billing_period, duration_days,
+		       original_price_per_seat, discounted_price_per_seat,
+		       discount_percentage, currency, is_active, sort_order,
+		       created_at, updated_at
+		FROM plan_pricings
+		WHERE plan_id = $1
+		ORDER BY sort_order ASC, created_at ASC
+	`
+	var pricingRows []adminPlanPricingRow
+	if err := r.db.SelectContext(ctx, &pricingRows, pricingQuery, id); err != nil {
+		return nil, err
+	}
+
+	pricings := make([]domain.AdminPlanPricing, 0, len(pricingRows))
+	for i := range pricingRows {
+		pricings = append(pricings, pricingRows[i].toDomain())
+	}
+
+	plan := row.toDomain(pricings)
 	return &plan, nil
 }
 
@@ -507,16 +569,13 @@ func (r *adminRepository) CreatePlan(ctx context.Context, plan domain.AdminPlan)
 
 	query := `
 		INSERT INTO plans (
-			id, name, type, original_price_per_seat, discounted_price_per_seat,
-			discount_percentage, min_seats, max_seats, included_seats,
-			currency, billing_period, features, is_active, sort_order
+			id, name, type, min_seats, max_seats, included_seats,
+			features, is_active, sort_order
 		) VALUES (
-			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, $14
+			$1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9
 		)
-		RETURNING id, name, type, original_price_per_seat, discounted_price_per_seat,
-		          discount_percentage, min_seats, max_seats, included_seats,
-		          currency, billing_period, features, is_active, sort_order,
-		          created_at, updated_at
+		RETURNING id, name, type, min_seats, max_seats, included_seats,
+		          features, is_active, sort_order, created_at, updated_at
 	`
 	var row adminPlanRow
 	err = r.db.GetContext(
@@ -526,14 +585,9 @@ func (r *adminRepository) CreatePlan(ctx context.Context, plan domain.AdminPlan)
 		plan.ID,
 		plan.Name,
 		plan.Type,
-		plan.OriginalPricePerSeat,
-		plan.DiscountedPricePerSeat,
-		plan.DiscountPercentage,
 		plan.MinSeats,
 		plan.MaxSeats,
 		plan.IncludedSeats,
-		plan.Currency,
-		plan.BillingPeriod,
 		string(featuresJSON),
 		plan.IsActive,
 		plan.SortOrder,
@@ -544,7 +598,7 @@ func (r *adminRepository) CreatePlan(ctx context.Context, plan domain.AdminPlan)
 		}
 		return nil, err
 	}
-	created := row.toDomain()
+	created := row.toDomain(nil)
 	return &created, nil
 }
 
@@ -562,23 +616,16 @@ func (r *adminRepository) UpdatePlan(ctx context.Context, plan domain.AdminPlan)
 		UPDATE plans
 		SET name = $2,
 		    type = $3,
-		    original_price_per_seat = $4,
-		    discounted_price_per_seat = $5,
-		    discount_percentage = $6,
-		    min_seats = $7,
-		    max_seats = $8,
-		    included_seats = $9,
-		    currency = $10,
-		    billing_period = $11,
-		    features = $12::jsonb,
-		    is_active = $13,
-		    sort_order = $14,
+		    min_seats = $4,
+		    max_seats = $5,
+		    included_seats = $6,
+		    features = $7::jsonb,
+		    is_active = $8,
+		    sort_order = $9,
 		    updated_at = CURRENT_TIMESTAMP
 		WHERE id = $1
-		RETURNING id, name, type, original_price_per_seat, discounted_price_per_seat,
-		          discount_percentage, min_seats, max_seats, included_seats,
-		          currency, billing_period, features, is_active, sort_order,
-		          created_at, updated_at
+		RETURNING id, name, type, min_seats, max_seats, included_seats,
+		          features, is_active, sort_order, created_at, updated_at
 	`
 	var row adminPlanRow
 	err = r.db.GetContext(
@@ -588,17 +635,136 @@ func (r *adminRepository) UpdatePlan(ctx context.Context, plan domain.AdminPlan)
 		plan.ID,
 		plan.Name,
 		plan.Type,
-		plan.OriginalPricePerSeat,
-		plan.DiscountedPricePerSeat,
-		plan.DiscountPercentage,
 		plan.MinSeats,
 		plan.MaxSeats,
 		plan.IncludedSeats,
-		plan.Currency,
-		plan.BillingPeriod,
 		string(featuresJSON),
 		plan.IsActive,
 		plan.SortOrder,
+	)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, domain.ErrNotFound
+		}
+		if isUniqueViolation(err) {
+			return nil, domain.ErrConflict
+		}
+		return nil, err
+	}
+	return r.GetPlanByID(ctx, row.ID)
+}
+
+func (r *adminRepository) UpdatePlanStatus(ctx context.Context, id string, isActive bool) (*domain.AdminPlan, error) {
+	query := `
+		UPDATE plans
+		SET is_active = $2,
+		    updated_at = CURRENT_TIMESTAMP
+		WHERE id = $1
+		RETURNING id
+	`
+	var updatedID string
+	if err := r.db.GetContext(ctx, &updatedID, query, id, isActive); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, domain.ErrNotFound
+		}
+		return nil, err
+	}
+	return r.GetPlanByID(ctx, updatedID)
+}
+
+func (r *adminRepository) GetPlanPricingByID(ctx context.Context, id string) (*domain.AdminPlanPricing, error) {
+	query := `
+		SELECT id, plan_id, billing_period, duration_days,
+		       original_price_per_seat, discounted_price_per_seat,
+		       discount_percentage, currency, is_active, sort_order,
+		       created_at, updated_at
+		FROM plan_pricings
+		WHERE id = $1
+	`
+	var row adminPlanPricingRow
+	if err := r.db.GetContext(ctx, &row, query, id); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, domain.ErrNotFound
+		}
+		return nil, err
+	}
+	pr := row.toDomain()
+	return &pr, nil
+}
+
+func (r *adminRepository) CreatePlanPricing(ctx context.Context, pricing domain.AdminPlanPricing) (*domain.AdminPlanPricing, error) {
+	query := `
+		INSERT INTO plan_pricings (
+			id, plan_id, billing_period, duration_days,
+			original_price_per_seat, discounted_price_per_seat,
+			discount_percentage, currency, is_active, sort_order
+		) VALUES (
+			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10
+		)
+		RETURNING id, plan_id, billing_period, duration_days,
+		          original_price_per_seat, discounted_price_per_seat,
+		          discount_percentage, currency, is_active, sort_order,
+		          created_at, updated_at
+	`
+	var row adminPlanPricingRow
+	err := r.db.GetContext(
+		ctx,
+		&row,
+		query,
+		pricing.ID,
+		pricing.PlanID,
+		pricing.BillingPeriod,
+		pricing.DurationDays,
+		pricing.OriginalPricePerSeat,
+		pricing.DiscountedPricePerSeat,
+		pricing.DiscountPercentage,
+		pricing.Currency,
+		pricing.IsActive,
+		pricing.SortOrder,
+	)
+	if err != nil {
+		if isUniqueViolation(err) {
+			return nil, domain.ErrConflict
+		}
+		return nil, err
+	}
+	created := row.toDomain()
+	return &created, nil
+}
+
+func (r *adminRepository) UpdatePlanPricing(ctx context.Context, pricing domain.AdminPlanPricing) (*domain.AdminPlanPricing, error) {
+	query := `
+		UPDATE plan_pricings
+		SET billing_period = $3,
+		    duration_days = $4,
+		    original_price_per_seat = $5,
+		    discounted_price_per_seat = $6,
+		    discount_percentage = $7,
+		    currency = $8,
+		    is_active = $9,
+		    sort_order = $10,
+		    updated_at = CURRENT_TIMESTAMP
+		WHERE id = $1 AND plan_id = $2
+		RETURNING id, plan_id, billing_period, duration_days,
+		          original_price_per_seat, discounted_price_per_seat,
+		          discount_percentage, currency, is_active, sort_order,
+		          created_at, updated_at
+	`
+	var row adminPlanPricingRow
+	err := r.db.GetContext(
+		ctx,
+		&row,
+		query,
+		pricing.ID,
+		pricing.PlanID,
+		pricing.BillingPeriod,
+		pricing.DurationDays,
+		pricing.OriginalPricePerSeat,
+		pricing.DiscountedPricePerSeat,
+		pricing.DiscountPercentage,
+		pricing.Currency,
+		pricing.IsActive,
+		pricing.SortOrder,
 	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -613,19 +779,19 @@ func (r *adminRepository) UpdatePlan(ctx context.Context, plan domain.AdminPlan)
 	return &updated, nil
 }
 
-func (r *adminRepository) UpdatePlanStatus(ctx context.Context, id string, isActive bool) (*domain.AdminPlan, error) {
+func (r *adminRepository) UpdatePlanPricingStatus(ctx context.Context, planID, pricingID string, isActive bool) (*domain.AdminPlanPricing, error) {
 	query := `
-		UPDATE plans
-		SET is_active = $2,
+		UPDATE plan_pricings
+		SET is_active = $3,
 		    updated_at = CURRENT_TIMESTAMP
-		WHERE id = $1
-		RETURNING id, name, type, original_price_per_seat, discounted_price_per_seat,
-		          discount_percentage, min_seats, max_seats, included_seats,
-		          currency, billing_period, features, is_active, sort_order,
+		WHERE id = $1 AND plan_id = $2
+		RETURNING id, plan_id, billing_period, duration_days,
+		          original_price_per_seat, discounted_price_per_seat,
+		          discount_percentage, currency, is_active, sort_order,
 		          created_at, updated_at
 	`
-	var row adminPlanRow
-	if err := r.db.GetContext(ctx, &row, query, id, isActive); err != nil {
+	var row adminPlanPricingRow
+	if err := r.db.GetContext(ctx, &row, query, pricingID, planID, isActive); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, domain.ErrNotFound
 		}
@@ -633,6 +799,18 @@ func (r *adminRepository) UpdatePlanStatus(ctx context.Context, id string, isAct
 	}
 	updated := row.toDomain()
 	return &updated, nil
+}
+
+func (r *adminRepository) DeletePlanPricing(ctx context.Context, planID, pricingID string) error {
+	res, err := r.db.ExecContext(ctx, `DELETE FROM plan_pricings WHERE id = $1 AND plan_id = $2`, pricingID, planID)
+	if err != nil {
+		return err
+	}
+	affected, err := res.RowsAffected()
+	if err == nil && affected == 0 {
+		return domain.ErrNotFound
+	}
+	return err
 }
 
 func isUniqueViolation(err error) bool {
@@ -695,6 +873,8 @@ func (r *adminRepository) ListInvoices(ctx context.Context, filter domain.AdminI
 			"COALESCE(i.workspace_id::text, '') AS workspace_id",
 			"COALESCE(w.name, '') AS workspace_name",
 			"COALESCE(i.plan_id, '') AS plan_id",
+			"COALESCE(i.plan_pricing_id, '') AS plan_pricing_id",
+			"COALESCE(i.billing_period, '') AS billing_period",
 			"COALESCE(i.product, 'koda-api') AS product",
 			"i.type",
 			"i.seats",
@@ -740,6 +920,8 @@ func (r *adminRepository) GetInvoiceByIDForAdmin(ctx context.Context, invoiceID 
 			"COALESCE(i.workspace_id::text, '') AS workspace_id",
 			"COALESCE(w.name, '') AS workspace_name",
 			"COALESCE(i.plan_id, '') AS plan_id",
+			"COALESCE(i.plan_pricing_id, '') AS plan_pricing_id",
+			"COALESCE(i.billing_period, '') AS billing_period",
 			"COALESCE(i.product, 'koda-api') AS product",
 			"i.type",
 			"i.seats",

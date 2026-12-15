@@ -56,6 +56,7 @@ func (h *InvoiceHandler) CreateInvoice(ctx context.Context, req *pb.CreateInvoic
 	inv, err := h.invoiceService.CreateInvoice(ctx, req.GetWorkspaceId(), payload.UserID, ports.CreateInvoiceRequest{
 		Type:          invType,
 		PlanID:        req.GetPlanId(),
+		PlanPricingID: req.GetPlanPricingId(),
 		Seats:         int(req.GetSeats()),
 		Price:         req.GetPrice(),
 		PaymentMethod: req.GetPaymentMethod(),
@@ -142,21 +143,33 @@ func (h *InvoiceHandler) GetPlans(ctx context.Context, req *pb.GetPlansRequest) 
 		return nil, status.Errorf(codes.Internal, "%v", err)
 	}
 
-	var pbPlans []*pb.PlanPricing
+	var pbPlans []*pb.Plan
 	for _, p := range plans {
-		pbPlans = append(pbPlans, &pb.PlanPricing{
-			Id:                     p.ID,
-			Name:                   p.Name,
-			Type:                   p.Type,
-			OriginalPricePerSeat:   p.OriginalPricePerSeat,
-			DiscountedPricePerSeat: p.DiscountedPricePerSeat,
-			DiscountPercentage:     p.DiscountPercentage,
-			MinSeats:               int32(p.MinSeats),
-			MaxSeats:               int32(p.MaxSeats),
-			IncludedSeats:          int32(p.IncludedSeats),
-			Currency:               p.Currency,
-			BillingPeriod:          p.BillingPeriod,
-			Features:               p.Features,
+		if p == nil {
+			continue
+		}
+		pbPricings := make([]*pb.PlanPricing, 0, len(p.Pricings))
+		for _, pr := range p.Pricings {
+			pbPricings = append(pbPricings, &pb.PlanPricing{
+				Id:                     pr.ID,
+				PlanId:                 pr.PlanID,
+				BillingPeriod:          pr.BillingPeriod,
+				DurationDays:           int32(pr.DurationDays),
+				OriginalPricePerSeat:   pr.OriginalPricePerSeat,
+				DiscountedPricePerSeat: pr.DiscountedPricePerSeat,
+				DiscountPercentage:     pr.DiscountPercentage,
+				Currency:               pr.Currency,
+			})
+		}
+		pbPlans = append(pbPlans, &pb.Plan{
+			Id:            p.ID,
+			Name:          p.Name,
+			Type:          p.Type,
+			MinSeats:      int32(p.MinSeats),
+			MaxSeats:      int32(p.MaxSeats),
+			IncludedSeats: int32(p.IncludedSeats),
+			Features:      p.Features,
+			Pricings:      pbPricings,
 		})
 	}
 
@@ -369,6 +382,8 @@ func domainInvoiceToPB(inv *domain.Invoice) *pb.Invoice {
 		UserId:         inv.UserID,
 		WorkspaceId:    wsID,
 		PlanId:         inv.PlanID,
+		PlanPricingId:  inv.PlanPricingID,
+		BillingPeriod:  inv.BillingPeriod,
 		Type:           invType,
 		Amount:         int64(inv.TotalAmount),
 		Price:          inv.Price,
@@ -398,7 +413,7 @@ func (h *InvoiceHandler) ValidateVoucher(ctx context.Context, req *pb.ValidateVo
 		}, nil
 	}
 
-	res, err := h.voucherService.ValidateVoucher(ctx, req.GetCode(), req.GetPlanId(), payload.UserID)
+	res, err := h.voucherService.ValidateVoucher(ctx, req.GetCode(), req.GetPlanId(), req.GetPlanPricingId(), payload.UserID)
 	if err != nil {
 		return nil, toStatusError(err)
 	}

@@ -32,13 +32,14 @@ type InvoiceRepository interface {
 	// ClaimInvoicePaid atomically marks the invoice as paid only if it is not already paid.
 	// It returns false (without error) when another caller already claimed it.
 	ClaimInvoicePaid(ctx context.Context, invoice *domain.Invoice) (bool, error)
-	GetPlans(ctx context.Context) ([]*domain.PlanPricing, error)
-	GetPlanByType(ctx context.Context, planType string) (*domain.PlanPricing, error)
+	GetPlans(ctx context.Context) ([]*domain.Plan, error)
+	GetPlanByType(ctx context.Context, planType string) (*domain.Plan, error)
 }
 
 type CreateInvoiceRequest struct {
 	Type          domain.InvoiceType `json:"type" validate:"required"`
 	PlanID        string             `json:"plan_id"`
+	PlanPricingID string             `json:"plan_pricing_id"`
 	Product       string             `json:"product"`
 	Seats         int                `json:"seats"`
 	Price         float64            `json:"price"`
@@ -53,6 +54,6 @@ type InvoiceService interface {
 	CancelInvoice(ctx context.Context, invoiceID, userID string) (*domain.Invoice, error)
 	PayInvoice(ctx context.Context, invoiceID, userID, paymentMethod string) (*domain.Invoice, error)
 	PayInvoiceByCallback(ctx context.Context, invoiceID, paymentMethod string) (*domain.Invoice, error)
-	GetPlans(ctx context.Context) ([]*domain.PlanPricing, error)
+	GetPlans(ctx context.Context) ([]*domain.Plan, error)
 }
 

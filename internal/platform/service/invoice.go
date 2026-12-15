@@ -65,7 +65,7 @@ func (s *invoiceService) CreateInvoice(ctx context.Context, workspaceID, userID 
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to verify user", err)
 	}
 
-	resolvedPlanID, resolvedPrice, billingPeriod := s.resolveUserProPlanPricing(ctx, req.PlanID, req.Price, req.Type, user)
+	resolvedPlanID, resolvedPricingID, resolvedPrice, billingPeriod, durationDays := s.resolveUserProPlanPricing(ctx, req.PlanID, req.PlanPricingID, req.Price, req.Type, user)
 	req.Price = resolvedPrice
 
 	now := time.Now().UTC()
@@ -85,7 +85,7 @@ func (s *invoiceService) CreateInvoice(ctx context.Context, workspaceID, userID 
 		if s.voucherSvc == nil {
 			return nil, utils.NewAppError(http.StatusBadRequest, "voucher service unavailable", nil)
 		}
-		vres, verr := s.voucherSvc.ReserveVoucher(ctx, code, resolvedPlanID, userID, invID.String())
+		vres, verr := s.voucherSvc.ReserveVoucher(ctx, code, resolvedPlanID, resolvedPricingID, userID, invID.String())
 		if verr != nil {
 			return nil, verr
 		}
@@ -108,7 +108,7 @@ func (s *invoiceService) CreateInvoice(ctx context.Context, workspaceID, userID 
 		if trialDays > 0 {
 			pEnd = pStart.AddDate(0, 0, trialDays)
 		} else {
-			pEnd = addBillingPeriod(pStart, billingPeriod)
+			pEnd = addBillingDuration(pStart, billingPeriod, durationDays)
 		}
 		periodStart = &pStart
 		periodEnd = &pEnd
@@ -124,7 +124,7 @@ func (s *invoiceService) CreateInvoice(ctx context.Context, workspaceID, userID 
 		if trialDays > 0 {
 			pEnd = pStart.AddDate(0, 0, trialDays)
 		} else {
-			pEnd = addBillingPeriod(pStart, billingPeriod)
+			pEnd = addBillingDuration(pStart, billingPeriod, durationDays)
 		}
 		periodStart = &pStart
 		periodEnd = &pEnd
@@ -151,6 +151,8 @@ func (s *invoiceService) CreateInvoice(ctx context.Context, workspaceID, userID 
 		UserID:         userID,
 		WorkspaceID:    wsIDPtr,
 		PlanID:         resolvedPlanID,
+		PlanPricingID:  resolvedPricingID,
+		BillingPeriod:  billingPeriod,
 		Product:        product,
 		Type:           req.Type,
 		Seats:          1,
@@ -405,7 +407,7 @@ func (s *invoiceService) payInvoiceByCallback(ctx context.Context, invoiceID, pa
 	return paid, err
 }
 
-func (s *invoiceService) GetPlans(ctx context.Context) ([]*domain.PlanPricing, error) {
+func (s *invoiceService) GetPlans(ctx context.Context) ([]*domain.Plan, error) {
 	if s.invoiceRepo != nil {
 		dbPlans, err := s.invoiceRepo.GetPlans(ctx)
 		if err == nil && len(dbPlans) > 0 {
@@ -420,38 +422,40 @@ func (s *invoiceService) GetPlans(ctx context.Context) ([]*domain.PlanPricing, e
 	return defaultProPlans(), nil
 }
 
-func defaultProPlans() []*domain.PlanPricing {
-	return []*domain.PlanPricing{
+func defaultProPlans() []*domain.Plan {
+	return []*domain.Plan{
 		{
-			ID:                     "plan_free",
-			Name:                   "Free",
-			Type:                   "free",
-			OriginalPricePerSeat:   0.0,
-			DiscountedPricePerSeat: 0.0,
-			DiscountPercentage:     0.0,
-			MinSeats:               0,
-			MaxSeats:               0,
-			IncludedSeats:          0,
-			Currency:               "IDR",
-			BillingPeriod:          "monthly",
+			ID:            "plan_free",
+			Name:          "Free",
+			Type:          "free",
+			MinSeats:      0,
+			MaxSeats:      0,
+			IncludedSeats: 0,
 			Features: []string{
 				"Local Offline Storage",
 				"Client-side Zero-Knowledge Encryption",
 				"Community Support",
 			},
+			Pricings: []domain.PlanPricing{
+				{
+					ID:                     "plan_free_monthly",
+					PlanID:                 "plan_free",
+					BillingPeriod:          "monthly",
+					DurationDays:           30,
+					OriginalPricePerSeat:   0.0,
+					DiscountedPricePerSeat: 0.0,
+					DiscountPercentage:     0.0,
+					Currency:               "IDR",
+				},
+			},
 		},
 		{
-			ID:                     "plan_pro",
-			Name:                   "Pro (Bulanan)",
-			Type:                   "pro",
-			OriginalPricePerSeat:   60000.0,
-			DiscountedPricePerSeat: 30000.0,
-			DiscountPercentage:     50.0,
-			MinSeats:               0,
-			MaxSeats:               0,
-			IncludedSeats:          0,
-			Currency:               "IDR",
-			BillingPeriod:          "monthly",
+			ID:            "plan_pro",
+			Name:          "Pro",
+			Type:          "pro",
+			MinSeats:      0,
+			MaxSeats:      0,
+			IncludedSeats: 0,
 			Features: []string{
 				"Unlimited Team Members",
 				"High-speed Cloud Sync",
@@ -459,40 +463,44 @@ func defaultProPlans() []*domain.PlanPricing {
 				"Client-side End-to-End Encryption",
 				"Priority Email & Community Support",
 			},
-		},
-		{
-			ID:                     "plan_pro_yearly",
-			Name:                   "Pro (Tahunan)",
-			Type:                   "pro",
-			OriginalPricePerSeat:   720000.0,
-			DiscountedPricePerSeat: 300000.0,
-			DiscountPercentage:     58.33,
-			MinSeats:               0,
-			MaxSeats:               0,
-			IncludedSeats:          0,
-			Currency:               "IDR",
-			BillingPeriod:          "yearly",
-			Features: []string{
-				"Unlimited Team Members",
-				"High-speed Cloud Sync",
-				"Granular Role-based Access Controls",
-				"Client-side End-to-End Encryption",
-				"Priority Email & Community Support",
-				"Hemat 2 Bulan (Bayar 10 Bulan)",
+			Pricings: []domain.PlanPricing{
+				{
+					ID:                     "plan_pro_monthly",
+					PlanID:                 "plan_pro",
+					BillingPeriod:          "monthly",
+					DurationDays:           30,
+					OriginalPricePerSeat:   60000.0,
+					DiscountedPricePerSeat: 30000.0,
+					DiscountPercentage:     50.0,
+					Currency:               "IDR",
+				},
+				{
+					ID:                     "plan_pro_yearly",
+					PlanID:                 "plan_pro",
+					BillingPeriod:          "yearly",
+					DurationDays:           365,
+					OriginalPricePerSeat:   720000.0,
+					DiscountedPricePerSeat: 300000.0,
+					DiscountPercentage:     58.33,
+					Currency:               "IDR",
+				},
 			},
 		},
 	}
 }
 
-func addBillingPeriod(start time.Time, billingPeriod string) time.Time {
+func addBillingDuration(start time.Time, billingPeriod string, durationDays int) time.Time {
+	if durationDays > 0 {
+		return start.AddDate(0, 0, durationDays)
+	}
 	if strings.EqualFold(billingPeriod, "yearly") {
 		return start.AddDate(1, 0, 0)
 	}
 	return start.AddDate(0, 1, 0)
 }
 
-func (s *invoiceService) resolveUserProPlanPricing(ctx context.Context, planID string, reqPrice float64, invType domain.InvoiceType, user *domain.User) (string, float64, string) {
-	var plans []*domain.PlanPricing
+func (s *invoiceService) resolveUserProPlanPricing(ctx context.Context, planID, planPricingID string, reqPrice float64, invType domain.InvoiceType, user *domain.User) (string, string, float64, string, int) {
+	var plans []*domain.Plan
 	if s.invoiceRepo != nil {
 		if dbPlans, err := s.invoiceRepo.GetPlans(ctx); err == nil && len(dbPlans) > 0 {
 			plans = dbPlans
@@ -507,34 +515,46 @@ func (s *invoiceService) resolveUserProPlanPricing(ctx context.Context, planID s
 		if p == nil || p.Type != "pro" {
 			continue
 		}
-		if planID != "" && p.ID == planID {
-			period := p.BillingPeriod
-			if period == "" {
-				period = "monthly"
+		for i := range p.Pricings {
+			pr := p.Pricings[i]
+			if planPricingID != "" && pr.ID == planPricingID {
+				period := pr.BillingPeriod
+				if period == "" {
+					period = "monthly"
+				}
+				return p.ID, pr.ID, pr.DiscountedPricePerSeat, period, pr.DurationDays
 			}
-			return p.ID, p.DiscountedPricePerSeat, period
-		}
-		if strings.EqualFold(p.BillingPeriod, "yearly") {
-			proYearly = p
-		} else if proMonthly == nil {
-			proMonthly = p
+			if planID != "" && pr.ID == planID {
+				period := pr.BillingPeriod
+				if period == "" {
+					period = "monthly"
+				}
+				return p.ID, pr.ID, pr.DiscountedPricePerSeat, period, pr.DurationDays
+			}
+			if strings.EqualFold(pr.BillingPeriod, "yearly") {
+				cp := pr
+				proYearly = &cp
+			} else if proMonthly == nil {
+				cp := pr
+				proMonthly = &cp
+			}
 		}
 	}
 
 	if reqPrice > 0 {
 		if proYearly != nil && math.Abs(reqPrice-proYearly.DiscountedPricePerSeat) < 0.01 {
-			return proYearly.ID, proYearly.DiscountedPricePerSeat, "yearly"
+			return proYearly.PlanID, proYearly.ID, proYearly.DiscountedPricePerSeat, "yearly", proYearly.DurationDays
 		}
 		if proMonthly != nil && math.Abs(reqPrice-proMonthly.DiscountedPricePerSeat) < 0.01 {
-			return proMonthly.ID, proMonthly.DiscountedPricePerSeat, "monthly"
+			return proMonthly.PlanID, proMonthly.ID, proMonthly.DiscountedPricePerSeat, "monthly", proMonthly.DurationDays
 		}
 	}
 
 	if user != nil && user.SubscriptionEndAt != nil && user.CurrentPeriodStart != nil && user.SubscriptionEndAt.Sub(*user.CurrentPeriodStart) > 60*24*time.Hour && proYearly != nil && proYearly.DiscountedPricePerSeat > 0 {
-		return proYearly.ID, proYearly.DiscountedPricePerSeat, "yearly"
+		return proYearly.PlanID, proYearly.ID, proYearly.DiscountedPricePerSeat, "yearly", proYearly.DurationDays
 	}
 	if proMonthly != nil && proMonthly.DiscountedPricePerSeat > 0 {
-		return proMonthly.ID, proMonthly.DiscountedPricePerSeat, "monthly"
+		return proMonthly.PlanID, proMonthly.ID, proMonthly.DiscountedPricePerSeat, "monthly", proMonthly.DurationDays
 	}
-	return "plan_pro", 30000.0, "monthly"
+	return "plan_pro", "plan_pro_monthly", 30000.0, "monthly", 30
 }

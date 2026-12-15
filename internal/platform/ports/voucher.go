@@ -24,7 +24,7 @@ type VoucherService interface {
 	DeleteVoucher(ctx context.Context, id string) error
 	GetVoucher(ctx context.Context, id string) (*domain.Voucher, error)
 	ListVouchers(ctx context.Context, filter domain.VoucherListFilter) (*domain.VoucherListResponse, error)
-	ValidateVoucher(ctx context.Context, code, planID, userID string) (*domain.ValidateVoucherResult, error)
-	ReserveVoucher(ctx context.Context, code, planID, userID, invoiceID string) (*domain.ValidateVoucherResult, error)
+	ValidateVoucher(ctx context.Context, code, planID, planPricingID, userID string) (*domain.ValidateVoucherResult, error)
+	ReserveVoucher(ctx context.Context, code, planID, planPricingID, userID, invoiceID string) (*domain.ValidateVoucherResult, error)
 	ReleaseVoucherReservation(ctx context.Context, invoiceID string) error
 }

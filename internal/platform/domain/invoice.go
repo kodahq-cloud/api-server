@@ -24,6 +24,8 @@ type Invoice struct {
 	UserID        string        `db:"user_id" json:"user_id"`
 	WorkspaceID   *string       `db:"workspace_id" json:"workspace_id,omitempty"`
 	PlanID        string        `db:"plan_id" json:"plan_id,omitempty"`
+	PlanPricingID string        `db:"plan_pricing_id" json:"plan_pricing_id,omitempty"`
+	BillingPeriod string        `db:"billing_period" json:"billing_period,omitempty"`
 	Product       string        `db:"product" json:"product,omitempty"`
 	Type          InvoiceType   `db:"type" json:"type"`
 	Seats         int           `db:"seats" json:"seats"`
@@ -43,16 +45,23 @@ type Invoice struct {
 }
 
 type PlanPricing struct {
-	ID                     string   `json:"id"`
-	Name                   string   `json:"name"`
-	Type                   string   `json:"type"`
-	OriginalPricePerSeat   float64  `json:"original_price_per_seat"`
-	DiscountedPricePerSeat float64  `json:"discounted_price_per_seat"`
-	DiscountPercentage     float64  `json:"discount_percentage"`
-	MinSeats               int      `json:"min_seats"`
-	MaxSeats               int      `json:"max_seats"`
-	IncludedSeats          int      `json:"included_seats"`
-	Currency               string   `json:"currency"`
-	BillingPeriod          string   `json:"billing_period"`
-	Features               []string `json:"features"`
+	ID                     string  `json:"id"`
+	PlanID                 string  `json:"plan_id"`
+	BillingPeriod          string  `json:"billing_period"`
+	DurationDays           int     `json:"duration_days"`
+	OriginalPricePerSeat   float64 `json:"original_price_per_seat"`
+	DiscountedPricePerSeat float64 `json:"discounted_price_per_seat"`
+	DiscountPercentage     float64 `json:"discount_percentage"`
+	Currency               string  `json:"currency"`
+}
+
+type Plan struct {
+	ID            string        `json:"id"`
+	Name          string        `json:"name"`
+	Type          string        `json:"type"`
+	MinSeats      int           `json:"min_seats"`
+	MaxSeats      int           `json:"max_seats"`
+	IncludedSeats int           `json:"included_seats"`
+	Features      []string      `json:"features"`
+	Pricings      []PlanPricing `json:"pricings"`
 }

@@ -30,6 +30,11 @@ type AdminRepository interface {
 	CreatePlan(ctx context.Context, plan domain.AdminPlan) (*domain.AdminPlan, error)
 	UpdatePlan(ctx context.Context, plan domain.AdminPlan) (*domain.AdminPlan, error)
 	UpdatePlanStatus(ctx context.Context, id string, isActive bool) (*domain.AdminPlan, error)
+	GetPlanPricingByID(ctx context.Context, id string) (*domain.AdminPlanPricing, error)
+	CreatePlanPricing(ctx context.Context, pricing domain.AdminPlanPricing) (*domain.AdminPlanPricing, error)
+	UpdatePlanPricing(ctx context.Context, pricing domain.AdminPlanPricing) (*domain.AdminPlanPricing, error)
+	UpdatePlanPricingStatus(ctx context.Context, planID, pricingID string, isActive bool) (*domain.AdminPlanPricing, error)
+	DeletePlanPricing(ctx context.Context, planID, pricingID string) error
 	ListInvoices(ctx context.Context, filter domain.AdminInvoiceListFilter) ([]domain.AdminInvoiceSummary, int64, error)
 	GetInvoiceByIDForAdmin(ctx context.Context, invoiceID string) (*domain.AdminInvoiceSummary, error)
 	UpdateInvoiceNote(ctx context.Context, invoiceID, note string) error
@@ -53,6 +58,10 @@ type AdminService interface {
 	CreatePlan(ctx context.Context, req domain.AdminCreatePlanRequest) (*domain.AdminPlan, error)
 	UpdatePlan(ctx context.Context, id string, req domain.AdminUpdatePlanRequest) (*domain.AdminPlan, error)
 	UpdatePlanStatus(ctx context.Context, id string, isActive bool) (*domain.AdminPlan, error)
+	CreatePlanPricing(ctx context.Context, planID string, req domain.AdminCreatePlanPricingRequest) (*domain.AdminPlanPricing, error)
+	UpdatePlanPricing(ctx context.Context, planID, pricingID string, req domain.AdminUpdatePlanPricingRequest) (*domain.AdminPlanPricing, error)
+	UpdatePlanPricingStatus(ctx context.Context, planID, pricingID string, isActive bool) (*domain.AdminPlanPricing, error)
+	DeletePlanPricing(ctx context.Context, planID, pricingID string) error
 	ListInvoices(ctx context.Context, filter domain.AdminInvoiceListFilter) (*domain.AdminInvoiceListResponse, error)
 	ConfirmInvoiceManually(ctx context.Context, adminID, invoiceID string, req domain.AdminConfirmInvoiceRequest) (*domain.AdminInvoiceSummary, error)
 }

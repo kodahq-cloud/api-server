@@ -49,8 +49,8 @@ func (r *invoiceRepository) CreateInvoice(ctx context.Context, inv *domain.Invoi
 
 	query, args, err := r.builder.
 		Insert("invoices").
-		Columns("id", "user_id", "workspace_id", "plan_id", "product", "type", "seats", "price", "total_amount", "period_start", "period_end", "status", "payment_method", "voucher_id", "voucher_code", "discount_amount", "paid_at", "created_at", "updated_at").
-		Values(inv.ID, inv.UserID, inv.WorkspaceID, inv.PlanID, inv.Product, inv.Type, inv.Seats, inv.Price, inv.TotalAmount, inv.PeriodStart, inv.PeriodEnd, inv.Status, inv.PaymentMethod, inv.VoucherID, inv.VoucherCode, inv.DiscountAmount, inv.PaidAt, inv.CreatedAt, inv.UpdatedAt).
+		Columns("id", "user_id", "workspace_id", "plan_id", "plan_pricing_id", "billing_period", "product", "type", "seats", "price", "total_amount", "period_start", "period_end", "status", "payment_method", "voucher_id", "voucher_code", "discount_amount", "paid_at", "created_at", "updated_at").
+		Values(inv.ID, inv.UserID, inv.WorkspaceID, inv.PlanID, inv.PlanPricingID, inv.BillingPeriod, inv.Product, inv.Type, inv.Seats, inv.Price, inv.TotalAmount, inv.PeriodStart, inv.PeriodEnd, inv.Status, inv.PaymentMethod, inv.VoucherID, inv.VoucherCode, inv.DiscountAmount, inv.PaidAt, inv.CreatedAt, inv.UpdatedAt).
 		ToSql()
 
 	if err != nil {
@@ -67,7 +67,7 @@ func (r *invoiceRepository) CreateInvoice(ctx context.Context, inv *domain.Invoi
 
 func (r *invoiceRepository) GetInvoiceByID(ctx context.Context, id string) (*domain.Invoice, error) {
 	query, args, err := r.builder.
-		Select("id", "COALESCE(user_id::text, '') as user_id", "workspace_id", "COALESCE(plan_id, '') as plan_id", "COALESCE(product, 'koda-api') as product", "type", "seats", "price", "total_amount", "period_start", "period_end", "status", "payment_method", "voucher_id", "COALESCE(voucher_code, '') as voucher_code", "COALESCE(discount_amount, 0) as discount_amount", "paid_at", "created_at", "updated_at").
+		Select("id", "COALESCE(user_id::text, '') as user_id", "workspace_id", "COALESCE(plan_id, '') as plan_id", "COALESCE(plan_pricing_id, '') as plan_pricing_id", "COALESCE(billing_period, '') as billing_period", "COALESCE(product, 'koda-api') as product", "type", "seats", "price", "total_amount", "period_start", "period_end", "status", "payment_method", "voucher_id", "COALESCE(voucher_code, '') as voucher_code", "COALESCE(discount_amount, 0) as discount_amount", "paid_at", "created_at", "updated_at").
 		From("invoices").
 		Where(sq.Eq{"id": id}).
 		ToSql()
@@ -102,7 +102,7 @@ func (r *invoiceRepository) ListWorkspaceInvoices(ctx context.Context, filter po
 
 	countBuilder := r.builder.Select("COUNT(*)").From("invoices")
 	selectBuilder := r.builder.
-		Select("id", "COALESCE(user_id::text, '') as user_id", "workspace_id", "COALESCE(plan_id, '') as plan_id", "COALESCE(product, 'koda-api') as product", "type", "seats", "price", "total_amount", "period_start", "period_end", "status", "payment_method", "voucher_id", "COALESCE(voucher_code, '') as voucher_code", "COALESCE(discount_amount, 0) as discount_amount", "paid_at", "created_at", "updated_at").
+		Select("id", "COALESCE(user_id::text, '') as user_id", "workspace_id", "COALESCE(plan_id, '') as plan_id", "COALESCE(plan_pricing_id, '') as plan_pricing_id", "COALESCE(billing_period, '') as billing_period", "COALESCE(product, 'koda-api') as product", "type", "seats", "price", "total_amount", "period_start", "period_end", "status", "payment_method", "voucher_id", "COALESCE(voucher_code, '') as voucher_code", "COALESCE(discount_amount, 0) as discount_amount", "paid_at", "created_at", "updated_at").
 		From("invoices")
 
 	if filter.UserID != "" {
@@ -232,23 +232,31 @@ func (r *invoiceRepository) ClaimInvoicePaid(ctx context.Context, inv *domain.In
 }
 
 type planDB struct {
+	ID            string `db:"id"`
+	Name          string `db:"name"`
+	Type          string `db:"type"`
+	MinSeats      int    `db:"min_seats"`
+	MaxSeats      int    `db:"max_seats"`
+	IncludedSeats int    `db:"included_seats"`
+	Features      string `db:"features"`
+	IsActive      bool   `db:"is_active"`
+	SortOrder     int    `db:"sort_order"`
+}
+
+type planPricingDB struct {
 	ID                     string  `db:"id"`
-	Name                   string  `db:"name"`
-	Type                   string  `db:"type"`
+	PlanID                 string  `db:"plan_id"`
+	BillingPeriod          string  `db:"billing_period"`
+	DurationDays           int     `db:"duration_days"`
 	OriginalPricePerSeat   float64 `db:"original_price_per_seat"`
 	DiscountedPricePerSeat float64 `db:"discounted_price_per_seat"`
 	DiscountPercentage     float64 `db:"discount_percentage"`
-	MinSeats               int     `db:"min_seats"`
-	MaxSeats               int     `db:"max_seats"`
-	IncludedSeats          int     `db:"included_seats"`
 	Currency               string  `db:"currency"`
-	BillingPeriod          string  `db:"billing_period"`
-	Features               string  `db:"features"`
 	IsActive               bool    `db:"is_active"`
 	SortOrder              int     `db:"sort_order"`
 }
 
-func (p *planDB) toDomain() *domain.PlanPricing {
+func (p *planDB) toDomain(pricings []domain.PlanPricing) *domain.Plan {
 	var features []string
 	if len(p.Features) > 0 {
 		_ = json.Unmarshal([]byte(p.Features), &features)
@@ -256,25 +264,37 @@ func (p *planDB) toDomain() *domain.PlanPricing {
 	if features == nil {
 		features = []string{}
 	}
-	return &domain.PlanPricing{
-		ID:                     p.ID,
-		Name:                   p.Name,
-		Type:                   p.Type,
-		OriginalPricePerSeat:   p.OriginalPricePerSeat,
-		DiscountedPricePerSeat: p.DiscountedPricePerSeat,
-		DiscountPercentage:     p.DiscountPercentage,
-		MinSeats:               p.MinSeats,
-		MaxSeats:               p.MaxSeats,
-		IncludedSeats:          p.IncludedSeats,
-		Currency:               p.Currency,
-		BillingPeriod:          p.BillingPeriod,
-		Features:               features,
+	if pricings == nil {
+		pricings = []domain.PlanPricing{}
+	}
+	return &domain.Plan{
+		ID:            p.ID,
+		Name:          p.Name,
+		Type:          p.Type,
+		MinSeats:      p.MinSeats,
+		MaxSeats:      p.MaxSeats,
+		IncludedSeats: p.IncludedSeats,
+		Features:      features,
+		Pricings:      pricings,
 	}
 }
 
-func (r *invoiceRepository) GetPlans(ctx context.Context) ([]*domain.PlanPricing, error) {
+func (pp *planPricingDB) toDomain() domain.PlanPricing {
+	return domain.PlanPricing{
+		ID:                     pp.ID,
+		PlanID:                 pp.PlanID,
+		BillingPeriod:          pp.BillingPeriod,
+		DurationDays:           pp.DurationDays,
+		OriginalPricePerSeat:   pp.OriginalPricePerSeat,
+		DiscountedPricePerSeat: pp.DiscountedPricePerSeat,
+		DiscountPercentage:     pp.DiscountPercentage,
+		Currency:               pp.Currency,
+	}
+}
+
+func (r *invoiceRepository) GetPlans(ctx context.Context) ([]*domain.Plan, error) {
 	query, args, err := r.builder.
-		Select("id", "name", "type", "original_price_per_seat", "discounted_price_per_seat", "discount_percentage", "min_seats", "max_seats", "included_seats", "currency", "billing_period", "features", "is_active", "sort_order").
+		Select("id", "name", "type", "min_seats", "max_seats", "included_seats", "features", "is_active", "sort_order").
 		From("plans").
 		Where(sq.Eq{"is_active": true}).
 		OrderBy("sort_order ASC").
@@ -289,16 +309,37 @@ func (r *invoiceRepository) GetPlans(ctx context.Context) ([]*domain.PlanPricing
 		return nil, fmt.Errorf("failed to query plans from database: %w", err)
 	}
 
-	var plans []*domain.PlanPricing
+	pricingQuery, pricingArgs, err := r.builder.
+		Select("id", "plan_id", "billing_period", "duration_days", "original_price_per_seat", "discounted_price_per_seat", "discount_percentage", "currency", "is_active", "sort_order").
+		From("plan_pricings").
+		Where(sq.Eq{"is_active": true}).
+		OrderBy("sort_order ASC").
+		ToSql()
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to build get plan pricings query: %w", err)
+	}
+
+	var pricingRows []planPricingDB
+	if err := r.db.SelectContext(ctx, &pricingRows, pricingQuery, pricingArgs...); err != nil {
+		return nil, fmt.Errorf("failed to query plan pricings from database: %w", err)
+	}
+
+	pricingsByPlan := make(map[string][]domain.PlanPricing)
+	for _, pr := range pricingRows {
+		pricingsByPlan[pr.PlanID] = append(pricingsByPlan[pr.PlanID], pr.toDomain())
+	}
+
+	var plans []*domain.Plan
 	for _, row := range rows {
-		plans = append(plans, row.toDomain())
+		plans = append(plans, row.toDomain(pricingsByPlan[row.ID]))
 	}
 	return plans, nil
 }
 
-func (r *invoiceRepository) GetPlanByType(ctx context.Context, planType string) (*domain.PlanPricing, error) {
+func (r *invoiceRepository) GetPlanByType(ctx context.Context, planType string) (*domain.Plan, error) {
 	query, args, err := r.builder.
-		Select("id", "name", "type", "original_price_per_seat", "discounted_price_per_seat", "discount_percentage", "min_seats", "max_seats", "included_seats", "currency", "billing_period", "features", "is_active", "sort_order").
+		Select("id", "name", "type", "min_seats", "max_seats", "included_seats", "features", "is_active", "sort_order").
 		From("plans").
 		Where(sq.Eq{"type": planType, "is_active": true}).
 		OrderBy("sort_order ASC").
@@ -317,5 +358,26 @@ func (r *invoiceRepository) GetPlanByType(ctx context.Context, planType string) 
 		return nil, fmt.Errorf("failed to get plan by type from database: %w", err)
 	}
 
-	return row.toDomain(), nil
+	pricingQuery, pricingArgs, err := r.builder.
+		Select("id", "plan_id", "billing_period", "duration_days", "original_price_per_seat", "discounted_price_per_seat", "discount_percentage", "currency", "is_active", "sort_order").
+		From("plan_pricings").
+		Where(sq.Eq{"plan_id": row.ID, "is_active": true}).
+		OrderBy("sort_order ASC").
+		ToSql()
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to build get plan pricings query: %w", err)
+	}
+
+	var pricingRows []planPricingDB
+	if err := r.db.SelectContext(ctx, &pricingRows, pricingQuery, pricingArgs...); err != nil {
+		return nil, fmt.Errorf("failed to query plan pricings from database: %w", err)
+	}
+
+	pricings := make([]domain.PlanPricing, 0, len(pricingRows))
+	for _, pr := range pricingRows {
+		pricings = append(pricings, pr.toDomain())
+	}
+
+	return row.toDomain(pricings), nil
 }

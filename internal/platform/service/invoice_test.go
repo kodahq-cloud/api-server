@@ -72,51 +72,62 @@ func (m *mockInvoiceRepository) ClaimInvoicePaid(ctx context.Context, inv *domai
 	return true, nil
 }
 
-func (m *mockInvoiceRepository) GetPlans(ctx context.Context) ([]*domain.PlanPricing, error) {
-	return []*domain.PlanPricing{
+func (m *mockInvoiceRepository) GetPlans(ctx context.Context) ([]*domain.Plan, error) {
+	return []*domain.Plan{
 		{
-			ID:                     "plan_pro",
-			Name:                   "Pro (Bulanan)",
-			Type:                   "pro",
-			OriginalPricePerSeat:   60000.0,
-			DiscountedPricePerSeat: 30000.0,
-			DiscountPercentage:     50.0,
-			MinSeats:               1,
-			MaxSeats:               100,
-			IncludedSeats:          1,
-			Currency:               "IDR",
-			BillingPeriod:          "monthly",
-		},
-		{
-			ID:                     "plan_pro_yearly",
-			Name:                   "Pro (Tahunan)",
-			Type:                   "pro",
-			OriginalPricePerSeat:   720000.0,
-			DiscountedPricePerSeat: 300000.0,
-			DiscountPercentage:     58.33,
-			MinSeats:               1,
-			MaxSeats:               100,
-			IncludedSeats:          1,
-			Currency:               "IDR",
-			BillingPeriod:          "yearly",
+			ID:            "plan_pro",
+			Name:          "Pro",
+			Type:          "pro",
+			MinSeats:      1,
+			MaxSeats:      100,
+			IncludedSeats: 1,
+			Pricings: []domain.PlanPricing{
+				{
+					ID:                     "plan_pro_monthly",
+					PlanID:                 "plan_pro",
+					BillingPeriod:          "monthly",
+					DurationDays:           30,
+					OriginalPricePerSeat:   60000.0,
+					DiscountedPricePerSeat: 30000.0,
+					DiscountPercentage:     50.0,
+					Currency:               "IDR",
+				},
+				{
+					ID:                     "plan_pro_yearly",
+					PlanID:                 "plan_pro",
+					BillingPeriod:          "yearly",
+					DurationDays:           365,
+					OriginalPricePerSeat:   720000.0,
+					DiscountedPricePerSeat: 300000.0,
+					DiscountPercentage:     58.33,
+					Currency:               "IDR",
+				},
+			},
 		},
 	}, nil
 }
 
-func (m *mockInvoiceRepository) GetPlanByType(ctx context.Context, planType string) (*domain.PlanPricing, error) {
+func (m *mockInvoiceRepository) GetPlanByType(ctx context.Context, planType string) (*domain.Plan, error) {
 	if planType == "pro" {
-		return &domain.PlanPricing{
-			ID:                     "plan_pro",
-			Name:                   "Pro",
-			Type:                   "pro",
-			OriginalPricePerSeat:   50000.0,
-			DiscountedPricePerSeat: 25000.0,
-			DiscountPercentage:     50.0,
-			MinSeats:               1,
-			MaxSeats:               100,
-			IncludedSeats:          1,
-			Currency:               "IDR",
-			BillingPeriod:          "monthly",
+		return &domain.Plan{
+			ID:            "plan_pro",
+			Name:          "Pro",
+			Type:          "pro",
+			MinSeats:      1,
+			MaxSeats:      100,
+			IncludedSeats: 1,
+			Pricings: []domain.PlanPricing{
+				{
+					ID:                     "plan_pro_monthly",
+					PlanID:                 "plan_pro",
+					BillingPeriod:          "monthly",
+					DurationDays:           30,
+					OriginalPricePerSeat:   50000.0,
+					DiscountedPricePerSeat: 25000.0,
+					DiscountPercentage:     50.0,
+					Currency:               "IDR",
+				},
+			},
 		}, nil
 	}
 	return nil, domain.ErrNotFound
@@ -249,7 +260,7 @@ func TestInvoiceService_GetPlans(t *testing.T) {
 		t.Fatalf("expected at least 1 plan, got 0")
 	}
 
-	var proPlan *domain.PlanPricing
+	var proPlan *domain.Plan
 	for _, p := range plans {
 		if p.Type == "pro" {
 			proPlan = p
@@ -261,14 +272,18 @@ func TestInvoiceService_GetPlans(t *testing.T) {
 		t.Fatalf("expected Pro plan in plans list")
 	}
 
-	if proPlan.OriginalPricePerSeat <= 0 {
-		t.Errorf("expected positive OriginalPricePerSeat, got %f", proPlan.OriginalPricePerSeat)
+	if len(proPlan.Pricings) == 0 {
+		t.Fatalf("expected at least 1 pricing option in Pro plan")
 	}
-	if proPlan.DiscountedPricePerSeat <= 0 {
-		t.Errorf("expected positive DiscountedPricePerSeat, got %f", proPlan.DiscountedPricePerSeat)
+	pr := proPlan.Pricings[0]
+	if pr.OriginalPricePerSeat <= 0 {
+		t.Errorf("expected positive OriginalPricePerSeat, got %f", pr.OriginalPricePerSeat)
 	}
-	if proPlan.DiscountedPricePerSeat >= proPlan.OriginalPricePerSeat {
-		t.Errorf("expected DiscountedPricePerSeat (%f) < OriginalPricePerSeat (%f)", proPlan.DiscountedPricePerSeat, proPlan.OriginalPricePerSeat)
+	if pr.DiscountedPricePerSeat <= 0 {
+		t.Errorf("expected positive DiscountedPricePerSeat, got %f", pr.DiscountedPricePerSeat)
+	}
+	if pr.DiscountedPricePerSeat >= pr.OriginalPricePerSeat {
+		t.Errorf("expected DiscountedPricePerSeat (%f) < OriginalPricePerSeat (%f)", pr.DiscountedPricePerSeat, pr.OriginalPricePerSeat)
 	}
 }
 

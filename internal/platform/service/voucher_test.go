@@ -188,8 +188,8 @@ func TestVoucherService_ValidateVoucher(t *testing.T) {
 		t.Fatalf("expected normalized code HEMAT20, got %s", vPercent.Code)
 	}
 
-	// Valid for user-1 & plan_pro
-	res, err := svc.ValidateVoucher(ctx, "HEMAT20", "plan_pro", "user-1")
+	// Valid for user-1 & plan_pro (monthly)
+	res, err := svc.ValidateVoucher(ctx, "HEMAT20", "plan_pro", "plan_pro_monthly", "user-1")
 	if err != nil {
 		t.Fatalf("ValidateVoucher error: %v", err)
 	}
@@ -201,7 +201,7 @@ func TestVoucherService_ValidateVoucher(t *testing.T) {
 	}
 
 	// Wrong user
-	res, err = svc.ValidateVoucher(ctx, "HEMAT20", "plan_pro", "user-2")
+	res, err = svc.ValidateVoucher(ctx, "HEMAT20", "plan_pro", "plan_pro_monthly", "user-2")
 	if err != nil {
 		t.Fatalf("ValidateVoucher error: %v", err)
 	}
@@ -210,7 +210,7 @@ func TestVoucherService_ValidateVoucher(t *testing.T) {
 	}
 
 	// Wrong plan
-	res, err = svc.ValidateVoucher(ctx, "HEMAT20", "plan_pro_yearly", "user-1")
+	res, err = svc.ValidateVoucher(ctx, "HEMAT20", "plan_enterprise", "", "user-1")
 	if err != nil {
 		t.Fatalf("ValidateVoucher error: %v", err)
 	}
@@ -226,14 +226,14 @@ func TestVoucherService_ValidateVoucher(t *testing.T) {
 		DiscountValue: 50000,
 		StartDate:     now.Add(-time.Hour),
 		EndDate:       now.Add(24 * time.Hour),
-		PlanIDs:       []string{"plan_pro", "plan_pro_yearly"},
+		PlanIDs:       []string{"plan_pro"},
 	})
 	if err != nil {
 		t.Fatalf("CreateVoucher fixed failed: %v", err)
 	}
 
 	// Fixed discount capped at plan price (30000) -> final 0
-	res, err = svc.ValidateVoucher(ctx, "potong50k", "plan_pro", "any-user")
+	res, err = svc.ValidateVoucher(ctx, "potong50k", "plan_pro", "plan_pro_monthly", "any-user")
 	if err != nil {
 		t.Fatalf("ValidateVoucher error: %v", err)
 	}
@@ -241,8 +241,8 @@ func TestVoucherService_ValidateVoucher(t *testing.T) {
 		t.Fatalf("expected valid with capped discount 30000 and final 0, got %+v", res)
 	}
 
-	// Yearly plan (300000) -> 250000
-	res, err = svc.ValidateVoucher(ctx, "POTONG50K", "plan_pro_yearly", "any-user")
+	// Yearly pricing (300000) -> 250000
+	res, err = svc.ValidateVoucher(ctx, "POTONG50K", "plan_pro", "plan_pro_yearly", "any-user")
 	if err != nil {
 		t.Fatalf("ValidateVoucher error: %v", err)
 	}
@@ -261,7 +261,7 @@ func TestVoucherService_ValidateVoucher(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateVoucher expired failed: %v", err)
 	}
-	res, err = svc.ValidateVoucher(ctx, "EXPIRED", "plan_pro", "user-1")
+	res, err = svc.ValidateVoucher(ctx, "EXPIRED", "plan_pro", "plan_pro_monthly", "user-1")
 	if err != nil {
 		t.Fatalf("ValidateVoucher error: %v", err)
 	}
@@ -433,7 +433,7 @@ func TestVoucherService_QuotaConcurrency(t *testing.T) {
 		go func(idx int) {
 			defer wg.Done()
 			invID := fmt.Sprintf("inv-%d", idx)
-			res, rErr := vSvc.ReserveVoucher(ctx, "LIMITED3", "plan_pro", fmt.Sprintf("u-%d", idx), invID)
+			res, rErr := vSvc.ReserveVoucher(ctx, "LIMITED3", "plan_pro", "plan_pro_monthly", fmt.Sprintf("u-%d", idx), invID)
 			if rErr == nil && res != nil && res.Valid {
 				mu.Lock()
 				succeededInvoices = append(succeededInvoices, invID)
@@ -451,7 +451,7 @@ func TestVoucherService_QuotaConcurrency(t *testing.T) {
 	if err := vSvc.ReleaseVoucherReservation(ctx, succeededInvoices[0]); err != nil {
 		t.Fatalf("ReleaseVoucherReservation failed: %v", err)
 	}
-	res, err := vSvc.ReserveVoucher(ctx, "LIMITED3", "plan_pro", "u-after", "inv-after")
+	res, err := vSvc.ReserveVoucher(ctx, "LIMITED3", "plan_pro", "plan_pro_monthly", "u-after", "inv-after")
 	if err != nil || !res.Valid {
 		t.Fatalf("expected reservation to succeed after release, got res=%+v err=%v", res, err)
 	}
