@@ -308,8 +308,8 @@ func (d *dummyInvoiceService) PayInvoiceByCallback(ctx context.Context, invoiceI
 	return &platformdomain.Invoice{ID: invoiceID, Status: platformdomain.InvoiceStatusPaid}, nil
 }
 
-func (d *dummyInvoiceService) GetPlans(ctx context.Context) ([]*platformdomain.PlanPricing, error) {
-	return []*platformdomain.PlanPricing{}, nil
+func (d *dummyInvoiceService) GetPlans(ctx context.Context) ([]*platformdomain.Plan, error) {
+	return []*platformdomain.Plan{}, nil
 }
 
 type dummyPaymentService struct{}
