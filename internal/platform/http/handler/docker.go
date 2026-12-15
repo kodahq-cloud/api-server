@@ -19,7 +19,7 @@ import (
 	"github.com/kodahq-cloud/api-server/pkg/utils"
 )
 
-var validContainerIDPattern = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,128}$`)
+var validContainerIDPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}$`)
 
 type DockerContainerInfo struct {
 	ID      string `json:"id"`
@@ -127,7 +127,7 @@ func (h *AdminHandler) ListDockerContainers(w http.ResponseWriter, r *http.Reque
 
 func (h *AdminHandler) GetDockerContainerLogs(w http.ResponseWriter, r *http.Request) {
 	id := strings.TrimSpace(chi.URLParam(r, "id"))
-	if !validContainerIDPattern.MatchString(id) {
+	if !validContainerIDPattern.MatchString(id) || strings.Contains(id, "..") {
 		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, "invalid container id", domain.ErrInvalidInput))
 		return
 	}

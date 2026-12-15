@@ -1,9 +1,11 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/kodahq-cloud/api-server/internal/platform/domain"
@@ -83,15 +85,30 @@ func (h *PaymentHandler) HandleDuitkuCallback(w http.ResponseWriter, r *http.Req
 	// 2. Process Successful Payment
 	if resultCode == "00" {
 		if h.invoiceService != nil {
-			_, err := h.invoiceService.PayInvoiceByCallback(r.Context(), orderID, paymentCode)
+			type callbackAmountVerifier interface {
+				PayInvoiceByCallbackWithAmount(ctx context.Context, invoiceID, paymentMethod string, paidAmount float64) (*domain.Invoice, error)
+			}
+
+			var err error
+			if verifier, ok := h.invoiceService.(callbackAmountVerifier); ok {
+				parsedAmount, parseErr := strconv.ParseFloat(strings.TrimSpace(amount), 64)
+				if parseErr != nil || parsedAmount < 0 {
+					log.Warn().Str("merchant_order_id", orderID).Str("amount", amount).Msg("Invalid Duitku callback amount")
+					http.Error(w, "Bad Amount", http.StatusBadRequest)
+					return
+				}
+				_, err = verifier.PayInvoiceByCallbackWithAmount(r.Context(), orderID, paymentCode, parsedAmount)
+			} else {
+				_, err = h.invoiceService.PayInvoiceByCallback(r.Context(), orderID, paymentCode)
+			}
+
 			if err != nil {
 				log.Error().Err(err).Str("merchant_order_id", orderID).Msg("Failed to apply callback invoice payment")
 				// Non-200 so Duitku retries the callback
 				http.Error(w, "Failed to process payment", http.StatusInternalServerError)
 				return
-			} else {
-				log.Info().Str("merchant_order_id", orderID).Msg("Invoice successfully paid via Duitku callback")
 			}
+			log.Info().Str("merchant_order_id", orderID).Msg("Invoice successfully paid via Duitku callback")
 		}
 	} else {
 		log.Warn().Str("merchant_order_id", orderID).Str("result_code", resultCode).Msg("Duitku transaction failed or cancelled")

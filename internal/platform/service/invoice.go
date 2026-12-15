@@ -368,6 +368,14 @@ func (s *invoiceService) PayInvoice(ctx context.Context, invoiceID, userID, paym
 }
 
 func (s *invoiceService) PayInvoiceByCallback(ctx context.Context, invoiceID, paymentMethod string) (*domain.Invoice, error) {
+	return s.payInvoiceByCallback(ctx, invoiceID, paymentMethod, nil)
+}
+
+func (s *invoiceService) PayInvoiceByCallbackWithAmount(ctx context.Context, invoiceID, paymentMethod string, paidAmount float64) (*domain.Invoice, error) {
+	return s.payInvoiceByCallback(ctx, invoiceID, paymentMethod, &paidAmount)
+}
+
+func (s *invoiceService) payInvoiceByCallback(ctx context.Context, invoiceID, paymentMethod string, paidAmount *float64) (*domain.Invoice, error) {
 	invoiceID = strings.TrimSpace(invoiceID)
 	if invoiceID == "" {
 		return nil, domain.ErrInvalidInput
@@ -379,6 +387,10 @@ func (s *invoiceService) PayInvoiceByCallback(ctx context.Context, invoiceID, pa
 			return nil, domain.ErrInvoiceNotFound
 		}
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to get invoice", err)
+	}
+
+	if paidAmount != nil && math.Abs(*paidAmount-inv.TotalAmount) >= 1.0 {
+		return nil, utils.NewAppError(http.StatusBadRequest, "callback amount does not match invoice total", domain.ErrInvalidInput)
 	}
 
 	if inv.Status == domain.InvoiceStatusPaid {
@@ -516,7 +528,6 @@ func (s *invoiceService) resolveUserProPlanPricing(ctx context.Context, planID s
 		if proMonthly != nil && math.Abs(reqPrice-proMonthly.DiscountedPricePerSeat) < 0.01 {
 			return proMonthly.ID, proMonthly.DiscountedPricePerSeat, "monthly"
 		}
-		return "plan_pro", reqPrice, "monthly"
 	}
 
 	if user != nil && user.SubscriptionEndAt != nil && user.CurrentPeriodStart != nil && user.SubscriptionEndAt.Sub(*user.CurrentPeriodStart) > 60*24*time.Hour && proYearly != nil && proYearly.DiscountedPricePerSeat > 0 {

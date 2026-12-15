@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"math/big"
@@ -191,6 +192,31 @@ func (s *authService) Register(ctx context.Context, req domain.RegisterRequest) 
 	return user.ToResponse(), nil
 }
 
+const maxOTPAttempts = 5
+
+func (s *authService) verifyAndConsumeOTP(ctx context.Context, key, candidateOTP string) error {
+	encryptedOTP, err := s.cacheStore.GetOTP(ctx, key)
+	if err != nil || encryptedOTP == "" {
+		return domain.ErrOTPExpired
+	}
+
+	attemptKey := "otp_attempts:" + key
+	decryptedOTP, err := security.DecryptAES(encryptedOTP, s.config.OTPEncryptionKey)
+	if err != nil || subtle.ConstantTimeCompare([]byte(decryptedOTP), []byte(candidateOTP)) != 1 {
+		attempts, incErr := s.cacheStore.IncrementFailedLoginAttempts(ctx, attemptKey, s.config.OTPExpiration)
+		if incErr == nil && attempts >= maxOTPAttempts {
+			_ = s.cacheStore.DeleteOTP(ctx, key)
+			_ = s.cacheStore.ResetFailedLoginAttempts(ctx, attemptKey)
+			return domain.ErrOTPExpired
+		}
+		return domain.ErrOTPInvalid
+	}
+
+	_ = s.cacheStore.DeleteOTP(ctx, key)
+	_ = s.cacheStore.ResetFailedLoginAttempts(ctx, attemptKey)
+	return nil
+}
+
 func (s *authService) VerifyOTP(ctx context.Context, req domain.VerifyOTPRequest) error {
 	req.Email = strings.TrimSpace(strings.ToLower(req.Email))
 	req.OTP = strings.TrimSpace(req.OTP)
@@ -207,17 +233,9 @@ func (s *authService) VerifyOTP(ctx context.Context, req domain.VerifyOTPRequest
 		return utils.NewAppError(http.StatusInternalServerError, "failed to retrieve user", err)
 	}
 
-	encryptedOTP, err := s.cacheStore.GetOTP(ctx, req.Email)
-	if err != nil || encryptedOTP == "" {
-		return domain.ErrOTPExpired
+	if err := s.verifyAndConsumeOTP(ctx, req.Email, req.OTP); err != nil {
+		return err
 	}
-
-	decryptedOTP, err := security.DecryptAES(encryptedOTP, s.config.OTPEncryptionKey)
-	if err != nil || decryptedOTP != req.OTP {
-		return domain.ErrOTPInvalid
-	}
-
-	_ = s.cacheStore.DeleteOTP(ctx, req.Email)
 
 	user.EmailVerified = true
 	user.UpdatedAt = time.Now().UTC()
@@ -342,17 +360,9 @@ func (s *authService) ResetPassword(ctx context.Context, req domain.ResetPasswor
 		return utils.NewAppError(http.StatusInternalServerError, "failed to retrieve user", err)
 	}
 
-	encryptedOTP, err := s.cacheStore.GetOTP(ctx, req.Email)
-	if err != nil || encryptedOTP == "" {
-		return domain.ErrOTPExpired
+	if err := s.verifyAndConsumeOTP(ctx, req.Email, req.OTP); err != nil {
+		return err
 	}
-
-	decryptedOTP, err := security.DecryptAES(encryptedOTP, s.config.OTPEncryptionKey)
-	if err != nil || decryptedOTP != req.OTP {
-		return domain.ErrOTPInvalid
-	}
-
-	_ = s.cacheStore.DeleteOTP(ctx, req.Email)
 
 	hashedPassword, err := security.HashPassword(req.NewPassword)
 	if err != nil {
@@ -367,6 +377,9 @@ func (s *authService) ResetPassword(ctx context.Context, req domain.ResetPasswor
 	}
 
 	_ = s.cacheStore.ResetFailedLoginAttempts(ctx, user.Email)
+	if s.sessionRepo != nil {
+		_ = s.RevokeAllOtherSessions(ctx, user.ID, "")
+	}
 
 	log.Info().Str("user_id", user.ID).Str("email", user.Email).Msg("User password reset successfully")
 	return nil
@@ -415,13 +428,12 @@ func (s *authService) Login(ctx context.Context, req domain.LoginRequest) (*doma
 		return nil, utils.NewAppError(http.StatusForbidden, fmt.Sprintf("Your account is temporarily locked due to 3 failed password attempts. You can try logging in again at %s", unlockTime), domain.ErrAccountLocked)
 	}
 
-	// Verify hashed password match (with fallback to plain text for legacy backward compatibility)
+	// Verify hashed password match (with constant-time legacy plain-text upgrade path)
 	isPasswordMatch := false
 	if strings.TrimSpace(user.Password) != "" {
 		if err := security.CheckPassword(req.Password, user.Password); err == nil {
 			isPasswordMatch = true
-		} else if req.Password == user.Password {
-			// Legacy plain-text password match -> automatically upgrade to bcrypt hash
+		} else if !strings.HasPrefix(user.Password, "$2") && subtle.ConstantTimeCompare([]byte(req.Password), []byte(user.Password)) == 1 {
 			isPasswordMatch = true
 			if newHashed, hashErr := security.HashPassword(req.Password); hashErr == nil {
 				user.Password = newHashed
@@ -848,17 +860,9 @@ func (s *authService) VerifyChangeEmail(ctx context.Context, userID, newEmail, o
 	}
 
 	cacheKey := fmt.Sprintf("change_email:%s:%s", userID, newEmail)
-	cachedEncryptedOTP, err := s.cacheStore.GetOTP(ctx, cacheKey)
-	if err != nil || cachedEncryptedOTP == "" {
-		return nil, domain.ErrOTPExpired
+	if err := s.verifyAndConsumeOTP(ctx, cacheKey, otp); err != nil {
+		return nil, err
 	}
-
-	decryptedOTP, err := security.DecryptAES(cachedEncryptedOTP, s.config.OTPEncryptionKey)
-	if err != nil || decryptedOTP != otp {
-		return nil, domain.ErrOTPInvalid
-	}
-
-	_ = s.cacheStore.DeleteOTP(ctx, cacheKey)
 
 	user, err := s.userRepo.FindByID(ctx, userID)
 	if err != nil {

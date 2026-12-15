@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -172,6 +173,17 @@ func LoadConfig(path string) (*Config, error) {
 	// Resolve alias for DUITKU_SANDBOX / DUTIKU_SANDBOX
 	if viper.IsSet("DUTIKU_SANDBOX") && !viper.IsSet("DUITKU_SANDBOX") {
 		cfg.DuitkuSandbox = cfg.DutikuSandbox
+	}
+
+	const defaultInsecureKey = "12345678901234567890123456789012"
+	env := strings.ToLower(strings.TrimSpace(cfg.AppEnv))
+	if env != "" && env != "development" && env != "dev" && env != "test" {
+		if cfg.TokenSymmetricKey == defaultInsecureKey || len(cfg.TokenSymmetricKey) != 32 {
+			return nil, fmt.Errorf("TOKEN_SYMMETRIC_KEY must be set to a unique 32-character secret in %s", cfg.AppEnv)
+		}
+		if cfg.OTPEncryptionKey == defaultInsecureKey || len(cfg.OTPEncryptionKey) != 32 {
+			return nil, fmt.Errorf("OTP_ENCRYPTION_KEY must be set to a unique 32-character secret in %s", cfg.AppEnv)
+		}
 	}
 
 	return &cfg, nil

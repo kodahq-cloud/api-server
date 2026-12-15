@@ -2,6 +2,7 @@ package http
 
 import (
 	"net/http"
+	"time"
 
 	emailassets "github.com/kodahq-cloud/api-server/email"
 	kodaapihttp "github.com/kodahq-cloud/api-server/internal/apps/koda_api/http"
@@ -43,6 +44,12 @@ func NewRouter(
 	r.Use(middleware.RealIP)
 	r.Use(middleware.Recoverer)
 	r.Use(customMiddleware.ZerologMiddleware)
+	r.Use(customMiddleware.RateLimitByPath(
+		20,
+		time.Minute,
+		"/v1/platform/auth/",
+		"/v1/platform/admin/login",
+	))
 
 	r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

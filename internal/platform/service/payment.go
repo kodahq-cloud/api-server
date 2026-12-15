@@ -338,20 +338,28 @@ func (s *paymentService) CheckTransactionStatus(ctx context.Context, merchantOrd
 }
 
 func (s *paymentService) VerifyCallbackSignature(merchantCode, amountStr, merchantOrderID, receivedSignature string) bool {
+	apiKey := strings.TrimSpace(s.cfg.DuitkuAPIKey)
+	if apiKey == "" {
+		return false
+	}
+	if expectedMC := strings.TrimSpace(s.cfg.DuitkuMerchantCode); expectedMC != "" && strings.TrimSpace(merchantCode) != expectedMC {
+		return false
+	}
+
 	received := strings.ToLower(strings.TrimSpace(receivedSignature))
 	if received == "" {
 		return false
 	}
 
 	// Duitku's documented callback signature: MD5(merchantCode + amount + merchantOrderId + apiKey)
-	sum := md5.Sum([]byte(merchantCode + amountStr + merchantOrderID + s.cfg.DuitkuAPIKey))
+	sum := md5.Sum([]byte(merchantCode + amountStr + merchantOrderID + apiKey))
 	if hmac.Equal([]byte(hex.EncodeToString(sum[:])), []byte(received)) {
 		return true
 	}
 
 	// Fallback: HMAC-SHA256 variant
 	stringToSign := fmt.Sprintf("%s%s%s", merchantCode, amountStr, merchantOrderID)
-	expectedSignature := generateHmacSha256(stringToSign, s.cfg.DuitkuAPIKey)
+	expectedSignature := generateHmacSha256(stringToSign, apiKey)
 	return hmac.Equal([]byte(expectedSignature), []byte(received))
 }
 

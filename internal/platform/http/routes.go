@@ -78,7 +78,6 @@ func RegisterRoutes(r chi.Router, d Deps) {
 			r.Post("/workspaces/{id}/invoices", invoiceHandler.CreateInvoice)
 			r.Get("/workspaces/{id}/invoices", invoiceHandler.ListWorkspaceInvoices)
 			r.Get("/invoices/{id}", invoiceHandler.GetInvoiceByID)
-			r.Post("/invoices/{id}/pay", invoiceHandler.PayInvoice)
 		}
 
 		// Feedback endpoints
@@ -95,6 +94,7 @@ func RegisterRoutes(r chi.Router, d Deps) {
 		if adminHandler != nil {
 			r.Post("/login", adminHandler.Login)
 			r.Post("/refresh", adminHandler.RefreshToken)
+			r.Post("/logout", adminHandler.Logout)
 		}
 
 		r.Group(func(r chi.Router) {

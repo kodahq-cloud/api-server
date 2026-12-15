@@ -32,12 +32,24 @@ func (h *EventHandler) StreamEvents(req *pb.StreamEventsRequest, stream pb.Event
 	}
 
 	wsIDs := req.GetWorkspaceIds()
-	// If no explicit workspace IDs provided, discover user's active workspaces
+	workspaces, err := h.workspaceService.ListUserWorkspaces(ctx, payload.UserID, nil)
+	if err != nil {
+		return status.Errorf(codes.Internal, "failed to verify workspace access")
+	}
+
+	allowedWorkspaces := make(map[string]struct{}, len(workspaces))
+	for _, ws := range workspaces {
+		allowedWorkspaces[ws.ID] = struct{}{}
+	}
+
 	if len(wsIDs) == 0 {
-		workspaces, err := h.workspaceService.ListUserWorkspaces(ctx, payload.UserID, nil)
-		if err == nil {
-			for _, ws := range workspaces {
-				wsIDs = append(wsIDs, ws.ID)
+		for _, ws := range workspaces {
+			wsIDs = append(wsIDs, ws.ID)
+		}
+	} else {
+		for _, requestedID := range wsIDs {
+			if _, ok := allowedWorkspaces[requestedID]; !ok {
+				return status.Errorf(codes.PermissionDenied, "unauthorized to stream events for workspace %s", requestedID)
 			}
 		}
 	}

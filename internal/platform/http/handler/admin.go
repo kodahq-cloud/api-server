@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"strconv"
@@ -25,6 +27,81 @@ func NewAdminHandler(adminService ports.AdminService, validate *validator.Valida
 	}
 }
 
+const (
+	adminAccessCookieName  = "koda_admin_access"
+	adminRefreshCookieName = "koda_admin_refresh"
+	adminCSRFCookieName    = "koda_admin_csrf"
+	adminRefreshMaxAgeSec  = 7 * 24 * 60 * 60
+)
+
+func isSecureAdminRequest(r *http.Request) bool {
+	return r.TLS != nil || strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "https")
+}
+
+func generateAdminCSRFToken() string {
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		return ""
+	}
+	return hex.EncodeToString(b)
+}
+
+func setAdminAuthCookies(w http.ResponseWriter, r *http.Request, res *domain.AdminLoginResponse) {
+	if res == nil {
+		return
+	}
+	secure := isSecureAdminRequest(r)
+	accessMaxAge := int(res.ExpiresIn)
+	if accessMaxAge <= 0 {
+		accessMaxAge = 900
+	}
+
+	http.SetCookie(w, &http.Cookie{
+		Name:     adminAccessCookieName,
+		Value:    res.AccessToken,
+		Path:     "/",
+		MaxAge:   accessMaxAge,
+		HttpOnly: true,
+		Secure:   secure,
+		SameSite: http.SameSiteLaxMode,
+	})
+	http.SetCookie(w, &http.Cookie{
+		Name:     adminRefreshCookieName,
+		Value:    res.RefreshToken,
+		Path:     "/",
+		MaxAge:   adminRefreshMaxAgeSec,
+		HttpOnly: true,
+		Secure:   secure,
+		SameSite: http.SameSiteStrictMode,
+	})
+	if csrfToken := generateAdminCSRFToken(); csrfToken != "" {
+		http.SetCookie(w, &http.Cookie{
+			Name:     adminCSRFCookieName,
+			Value:    csrfToken,
+			Path:     "/",
+			MaxAge:   adminRefreshMaxAgeSec,
+			HttpOnly: false,
+			Secure:   secure,
+			SameSite: http.SameSiteLaxMode,
+		})
+	}
+}
+
+func clearAdminAuthCookies(w http.ResponseWriter, r *http.Request) {
+	secure := isSecureAdminRequest(r)
+	for _, name := range []string{adminAccessCookieName, adminRefreshCookieName, adminCSRFCookieName} {
+		http.SetCookie(w, &http.Cookie{
+			Name:     name,
+			Value:    "",
+			Path:     "/",
+			MaxAge:   -1,
+			HttpOnly: name != adminCSRFCookieName,
+			Secure:   secure,
+			SameSite: http.SameSiteLaxMode,
+		})
+	}
+}
+
 func (h *AdminHandler) Login(w http.ResponseWriter, r *http.Request) {
 	var req domain.AdminLoginRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -43,14 +120,19 @@ func (h *AdminHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	setAdminAuthCookies(w, r, res)
 	ResponseOK(w, r, "Admin login successful", res)
 }
 
 func (h *AdminHandler) RefreshToken(w http.ResponseWriter, r *http.Request) {
 	var req domain.AdminRefreshTokenRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, "invalid json request body", err))
-		return
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&req)
+	}
+	if strings.TrimSpace(req.RefreshToken) == "" {
+		if c, err := r.Cookie(adminRefreshCookieName); err == nil {
+			req.RefreshToken = c.Value
+		}
 	}
 
 	if err := h.validate.StructCtx(r.Context(), &req); err != nil {
@@ -64,7 +146,24 @@ func (h *AdminHandler) RefreshToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	setAdminAuthCookies(w, r, res)
 	ResponseOK(w, r, "Admin token refreshed successfully", res)
+}
+
+func (h *AdminHandler) Logout(w http.ResponseWriter, r *http.Request) {
+	var req domain.AdminRefreshTokenRequest
+	if r.Body != nil {
+		_ = json.NewDecoder(r.Body).Decode(&req)
+	}
+	if strings.TrimSpace(req.RefreshToken) == "" {
+		if c, err := r.Cookie(adminRefreshCookieName); err == nil {
+			req.RefreshToken = c.Value
+		}
+	}
+
+	_ = h.adminService.Logout(r.Context(), req.RefreshToken)
+	clearAdminAuthCookies(w, r)
+	ResponseOK(w, r, "Admin logout successful", nil)
 }
 
 func (h *AdminHandler) GetMe(w http.ResponseWriter, r *http.Request) {

@@ -188,9 +188,11 @@ func (s *smtpEmailSender) sendHTMLEmail(toEmail, subject, body string) error {
 
 	if useSSL {
 		// SSL/TLS connection (e.g. port 465)
+		env := strings.ToLower(strings.TrimSpace(s.cfg.AppEnv))
+		isNonProdEnv := env == "" || env == "development" || env == "dev" || env == "test"
 		tlsConfig := &tls.Config{
 			ServerName:         s.cfg.SMTPHost,
-			InsecureSkipVerify: s.cfg.SMTPHost == "127.0.0.1" || s.cfg.SMTPHost == "localhost",
+			InsecureSkipVerify: isNonProdEnv && (s.cfg.SMTPHost == "127.0.0.1" || s.cfg.SMTPHost == "localhost"),
 		}
 
 		conn, err := tls.Dial("tcp", addr, tlsConfig)

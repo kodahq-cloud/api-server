@@ -133,6 +133,18 @@ func (h *ChatHandler) StreamChatMessages(req *pb.StreamChatRequest, stream pb.Ch
 		return status.Errorf(codes.InvalidArgument, "project_id is required")
 	}
 
+	if h.chatService != nil {
+		if _, _, _, err := h.chatService.GetMessages(ctx, projectID, payload.UserID, "", 1); err != nil {
+			if errors.Is(err, domain.ErrUnauthorized) {
+				return status.Errorf(codes.PermissionDenied, "unauthorized to stream messages for this project")
+			}
+			if errors.Is(err, domain.ErrNotFound) {
+				return status.Errorf(codes.NotFound, "project not found")
+			}
+			return status.Errorf(codes.Internal, "failed to verify project access")
+		}
+	}
+
 	if h.eventBus == nil {
 		return status.Errorf(codes.Unavailable, "event bus is not available")
 	}

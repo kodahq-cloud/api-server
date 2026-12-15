@@ -38,6 +38,7 @@ type AdminRepository interface {
 type AdminService interface {
 	Login(ctx context.Context, req domain.AdminLoginRequest) (*domain.AdminLoginResponse, error)
 	RefreshToken(ctx context.Context, req domain.AdminRefreshTokenRequest) (*domain.AdminLoginResponse, error)
+	Logout(ctx context.Context, refreshToken string) error
 	GetProfile(ctx context.Context, adminID string) (*domain.Admin, error)
 	UpdateProfile(ctx context.Context, adminID string, req domain.AdminUpdateProfileRequest) (*domain.Admin, error)
 	ChangePassword(ctx context.Context, adminID string, req domain.AdminChangePasswordRequest) error

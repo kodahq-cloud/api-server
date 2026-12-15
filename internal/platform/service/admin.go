@@ -95,7 +95,19 @@ func (s *adminService) issueAdminTokens(ctx context.Context, admin *domain.Admin
 	}, nil
 }
 
+const (
+	adminMaxLoginAttempts     = 5
+	adminLoginLockoutDuration = 15 * time.Minute
+)
+
 func (s *adminService) Login(ctx context.Context, req domain.AdminLoginRequest) (*domain.AdminLoginResponse, error) {
+	emailKey := "admin:" + strings.ToLower(strings.TrimSpace(req.Email))
+	if s.cacheStore != nil {
+		if unlockAt, err := s.cacheStore.GetLoginLockout(ctx, emailKey); err == nil && unlockAt != nil {
+			return nil, utils.NewAppError(http.StatusTooManyRequests, "account temporarily locked due to too many failed login attempts", domain.ErrAccountLocked)
+		}
+	}
+
 	admin, err := s.repo.GetAdminByEmail(ctx, req.Email)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
@@ -109,11 +121,35 @@ func (s *adminService) Login(ctx context.Context, req domain.AdminLoginRequest) 
 	}
 
 	if err := security.CheckPassword(req.Password, admin.Password); err != nil {
+		if s.cacheStore != nil {
+			attempts, incErr := s.cacheStore.IncrementFailedLoginAttempts(ctx, emailKey, adminLoginLockoutDuration)
+			if incErr == nil && attempts >= adminMaxLoginAttempts {
+				unlockAt := time.Now().UTC().Add(adminLoginLockoutDuration)
+				_ = s.cacheStore.SetLoginLockout(ctx, emailKey, unlockAt, adminLoginLockoutDuration)
+				_ = s.cacheStore.ResetFailedLoginAttempts(ctx, emailKey)
+			}
+		}
 		return nil, utils.NewAppError(http.StatusUnauthorized, "invalid email or password", domain.ErrUnauthorized)
 	}
 
+	if s.cacheStore != nil {
+		_ = s.cacheStore.ResetFailedLoginAttempts(ctx, emailKey)
+	}
 	_ = s.repo.UpdateAdminLastLogin(ctx, admin.ID)
 	return s.issueAdminTokens(ctx, admin)
+}
+
+func (s *adminService) Logout(ctx context.Context, refreshToken string) error {
+	refreshToken = strings.TrimSpace(refreshToken)
+	if refreshToken == "" || s.cacheStore == nil || s.tokenMaker == nil {
+		return nil
+	}
+	payload, err := s.tokenMaker.VerifyToken(refreshToken)
+	if err != nil || payload == nil || payload.Role != adminRefreshTokenRole {
+		return nil
+	}
+	_ = s.cacheStore.DeleteRefreshToken(ctx, "admin:"+payload.ID)
+	return nil
 }
 
 func (s *adminService) RefreshToken(ctx context.Context, req domain.AdminRefreshTokenRequest) (*domain.AdminLoginResponse, error) {
