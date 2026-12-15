@@ -53,6 +53,11 @@ func RegisterRoutes(r chi.Router, d Deps) {
 		})
 	}
 
+	// Public Pricing Plans Endpoint
+	if invoiceHandler != nil {
+		r.Get("/plans", invoiceHandler.GetPlans)
+	}
+
 	r.Route("/auth", func(r chi.Router) {
 		r.Post("/register", authHandler.Register)
 		r.Post("/login", authHandler.Login)

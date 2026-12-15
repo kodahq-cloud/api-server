@@ -195,3 +195,15 @@ func (h *InvoiceHandler) PayInvoice(w http.ResponseWriter, r *http.Request) {
 
 	ResponseOK(w, r, "Invoice paid successfully", inv)
 }
+
+// GetPlans lists active subscription pricing plans for public display.
+func (h *InvoiceHandler) GetPlans(w http.ResponseWriter, r *http.Request) {
+	plans, err := h.invoiceService.GetPlans(r.Context())
+	if err != nil {
+		log.Error().Err(err).Msg("Failed to get plans")
+		ResponseError(w, r, err)
+		return
+	}
+
+	ResponseOK(w, r, "Plans retrieved successfully", plans)
+}
