@@ -6,6 +6,9 @@ import (
 	"github.com/kodahq-cloud/api-server/internal/platform/domain"
 )
 
+// SessionValidator verifies that a decoded token payload still corresponds to an active, non-revoked session.
+type SessionValidator func(ctx context.Context, payload *domain.TokenPayload) error
+
 // AuthService defines driving/primary port for authentication business logic
 type AuthService interface {
 	Register(ctx context.Context, req domain.RegisterRequest) (*domain.UserResponse, error)

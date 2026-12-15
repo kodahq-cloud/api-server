@@ -34,6 +34,7 @@ func NewServer(
 	chatHandler *kodaapigrpc.ChatHandler,
 	releaseHandler *platformgrpc.ReleaseHandler,
 	feedbackHandler *platformgrpc.FeedbackHandler,
+	sessionValidators ...ports.SessionValidator,
 ) (*Server, error) {
 	addr := fmt.Sprintf("%s:%s", cfg.GRPCHost, cfg.GRPCPort)
 	listener, err := net.Listen("tcp", addr)
@@ -41,10 +42,11 @@ func NewServer(
 		return nil, fmt.Errorf("failed to listen on %s: %w", addr, err)
 	}
 
-	authInterceptor := interceptor.NewAuthInterceptor(tokenMaker)
+	rateLimitInterceptor := interceptor.NewRateLimitInterceptor(20, time.Minute)
+	authInterceptor := interceptor.NewAuthInterceptor(tokenMaker, sessionValidators...)
 
 	grpcServer := grpc.NewServer(
-		grpc.UnaryInterceptor(authInterceptor.Unary()),
+		grpc.ChainUnaryInterceptor(rateLimitInterceptor.Unary(), authInterceptor.Unary()),
 		grpc.StreamInterceptor(authInterceptor.Stream()),
 		grpc.KeepaliveParams(keepalive.ServerParameters{
 			Time:              30 * time.Second,

@@ -13,7 +13,8 @@ import (
 // Auth, billing, invoices, and vouchers live in platform; add Koda DB
 // handlers (connections, saved queries, etc.) here when ready.
 type Deps struct {
-	TokenMaker ports.TokenMaker
+	TokenMaker       ports.TokenMaker
+	SessionValidator ports.SessionValidator
 }
 
 // RegisterRoutes mounts the Koda DB product routes on r (/v1/koda-db).
@@ -26,7 +27,7 @@ func RegisterRoutes(r chi.Router, d Deps) {
 
 	// Protected Koda DB endpoints requiring a global platform PASETO token.
 	r.Group(func(r chi.Router) {
-		r.Use(customMiddleware.AuthMiddleware(d.TokenMaker))
+		r.Use(customMiddleware.AuthMiddleware(d.TokenMaker, d.SessionValidator))
 		// Mount Koda DB product endpoints here.
 	})
 }

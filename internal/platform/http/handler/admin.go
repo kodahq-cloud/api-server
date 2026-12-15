@@ -2,6 +2,7 @@ package handler
 
 import (
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
@@ -124,13 +125,26 @@ func (h *AdminHandler) Login(w http.ResponseWriter, r *http.Request) {
 	ResponseOK(w, r, "Admin login successful", res)
 }
 
+func validateAdminCookieCSRF(r *http.Request) bool {
+	csrfCookie, err := r.Cookie(adminCSRFCookieName)
+	csrfHeader := strings.TrimSpace(r.Header.Get("X-CSRF-Token"))
+	if err != nil || strings.TrimSpace(csrfCookie.Value) == "" || csrfHeader == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(strings.TrimSpace(csrfCookie.Value)), []byte(csrfHeader)) == 1
+}
+
 func (h *AdminHandler) RefreshToken(w http.ResponseWriter, r *http.Request) {
 	var req domain.AdminRefreshTokenRequest
 	if r.Body != nil {
 		_ = json.NewDecoder(r.Body).Decode(&req)
 	}
 	if strings.TrimSpace(req.RefreshToken) == "" {
-		if c, err := r.Cookie(adminRefreshCookieName); err == nil {
+		if c, err := r.Cookie(adminRefreshCookieName); err == nil && strings.TrimSpace(c.Value) != "" {
+			if !validateAdminCookieCSRF(r) {
+				ResponseError(w, r, utils.NewAppError(http.StatusForbidden, "invalid or missing CSRF token"))
+				return
+			}
 			req.RefreshToken = c.Value
 		}
 	}
@@ -156,7 +170,11 @@ func (h *AdminHandler) Logout(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewDecoder(r.Body).Decode(&req)
 	}
 	if strings.TrimSpace(req.RefreshToken) == "" {
-		if c, err := r.Cookie(adminRefreshCookieName); err == nil {
+		if c, err := r.Cookie(adminRefreshCookieName); err == nil && strings.TrimSpace(c.Value) != "" {
+			if !validateAdminCookieCSRF(r) {
+				ResponseError(w, r, utils.NewAppError(http.StatusForbidden, "invalid or missing CSRF token"))
+				return
+			}
 			req.RefreshToken = c.Value
 		}
 	}

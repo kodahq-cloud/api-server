@@ -590,10 +590,24 @@ func (s *authService) RefreshToken(ctx context.Context, req domain.RefreshTokenR
 	// Revoke old refresh token (Token Rotation)
 	_ = s.cacheStore.DeleteRefreshToken(ctx, payload.ID)
 
-	// Verify user exists
+	// Verify user exists and is not banned
 	user, err := s.userRepo.FindByID(ctx, payload.UserID)
 	if err != nil {
 		return nil, domain.ErrInvalidRefreshToken
+	}
+
+	if user.Status == domain.UserStatusBanned {
+		now := time.Now().UTC()
+		if user.BannedUntil != nil && now.After(*user.BannedUntil) {
+			user.Status = domain.UserStatusActive
+			user.BannedUntil = nil
+			user.BanReason = ""
+			user.UpdatedAt = now
+			_ = s.userRepo.Update(ctx, user)
+		} else {
+			_ = s.RevokeAllOtherSessions(ctx, user.ID, "")
+			return nil, utils.NewAppError(http.StatusForbidden, "Your account has been banned", domain.ErrAccountLocked)
+		}
 	}
 
 	// Generate new rotated session token ID
@@ -917,6 +931,8 @@ func (s *authService) ChangePassword(ctx context.Context, userID, oldPassword, n
 		log.Error().Err(err).Str("user_id", userID).Msg("Failed to update user password")
 		return utils.NewAppError(http.StatusInternalServerError, "failed to update password", err)
 	}
+
+	_ = s.RevokeAllOtherSessions(ctx, userID, "")
 
 	log.Info().Str("user_id", userID).Msg("User password changed successfully")
 	return nil

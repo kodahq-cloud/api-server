@@ -899,7 +899,7 @@ func (s *projectService) DeleteEnvironment(ctx context.Context, projectID, envID
 		}
 	}
 
-	if err := s.projectRepo.DeleteEnvironment(ctx, envID); err != nil {
+	if err := s.projectRepo.DeleteEnvironment(ctx, projectID, envID); err != nil {
 		log.Error().Err(err).Str("project_id", projectID).Str("env_id", envID).Msg("Failed to delete environment")
 		return utils.NewAppError(http.StatusInternalServerError, "failed to delete environment", err)
 	}
@@ -1067,7 +1067,7 @@ func (s *projectService) DeleteFolder(ctx context.Context, projectID, folderID, 
 		}
 	}
 
-	if err := s.projectRepo.DeleteFolder(ctx, folderID); err != nil {
+	if err := s.projectRepo.DeleteFolder(ctx, projectID, folderID); err != nil {
 		log.Error().Err(err).Str("project_id", projectID).Str("folder_id", folderID).Msg("Failed to delete folder")
 		return utils.NewAppError(http.StatusInternalServerError, "failed to delete folder", err)
 	}
@@ -1240,7 +1240,7 @@ func (s *projectService) DeleteRequest(ctx context.Context, projectID, requestID
 		}
 	}
 
-	if err := s.projectRepo.DeleteRequest(ctx, requestID); err != nil {
+	if err := s.projectRepo.DeleteRequest(ctx, projectID, requestID); err != nil {
 		log.Error().Err(err).Str("project_id", projectID).Str("request_id", requestID).Msg("Failed to delete request")
 		return utils.NewAppError(http.StatusInternalServerError, "failed to delete request", err)
 	}
@@ -1371,7 +1371,7 @@ func (s *projectService) DeleteTestSuite(ctx context.Context, projectID, testSui
 		return err
 	}
 
-	if err := s.projectRepo.DeleteTestSuite(ctx, testSuiteID); err != nil {
+	if err := s.projectRepo.DeleteTestSuite(ctx, projectID, testSuiteID); err != nil {
 		log.Error().Err(err).Str("project_id", projectID).Str("test_suite_id", testSuiteID).Msg("Failed to delete test suite")
 		return utils.NewAppError(http.StatusInternalServerError, "failed to delete test suite", err)
 	}

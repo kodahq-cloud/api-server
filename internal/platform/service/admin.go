@@ -24,6 +24,7 @@ type adminService struct {
 	emailSender ports.EmailSender
 	cacheStore  ports.CacheStore
 	invoiceSvc  ports.InvoiceService
+	sessionRepo ports.SessionRepository
 }
 
 func NewAdminService(repo ports.AdminRepository, tokenMaker ports.TokenMaker, cfg *config.Config) ports.AdminService {
@@ -53,7 +54,7 @@ func NewAdminServiceWithCache(repo ports.AdminRepository, tokenMaker ports.Token
 	}
 }
 
-func NewAdminServiceFull(repo ports.AdminRepository, tokenMaker ports.TokenMaker, cfg *config.Config, emailSender ports.EmailSender, cacheStore ports.CacheStore, invoiceSvc ports.InvoiceService) ports.AdminService {
+func NewAdminServiceFull(repo ports.AdminRepository, tokenMaker ports.TokenMaker, cfg *config.Config, emailSender ports.EmailSender, cacheStore ports.CacheStore, invoiceSvc ports.InvoiceService, sessionRepo ports.SessionRepository) ports.AdminService {
 	return &adminService{
 		repo:        repo,
 		tokenMaker:  tokenMaker,
@@ -61,6 +62,7 @@ func NewAdminServiceFull(repo ports.AdminRepository, tokenMaker ports.TokenMaker
 		emailSender: emailSender,
 		cacheStore:  cacheStore,
 		invoiceSvc:  invoiceSvc,
+		sessionRepo: sessionRepo,
 	}
 }
 
@@ -363,6 +365,17 @@ func (s *adminService) BanUser(ctx context.Context, userID string, req domain.Ad
 			return nil, utils.NewAppError(http.StatusNotFound, "user not found", err)
 		}
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to ban user", err)
+	}
+
+	if s.sessionRepo != nil {
+		deletedSessions, delErr := s.sessionRepo.DeleteAllExcept(ctx, userID, "")
+		if delErr != nil {
+			log.Warn().Err(delErr).Str("user_id", userID).Msg("Failed to revoke user sessions on ban")
+		} else if s.cacheStore != nil {
+			for _, ssn := range deletedSessions {
+				_ = s.cacheStore.DeleteRefreshToken(ctx, ssn.TokenID)
+			}
+		}
 	}
 
 	if s.emailSender != nil && detail.User.Email != "" {

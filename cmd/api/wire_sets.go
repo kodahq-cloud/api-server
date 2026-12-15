@@ -17,6 +17,7 @@ import (
 	"github.com/kodahq-cloud/api-server/internal/infrastructure/validator"
 	platformgrpc "github.com/kodahq-cloud/api-server/internal/platform/grpc"
 	platformhandler "github.com/kodahq-cloud/api-server/internal/platform/http/handler"
+	customMiddleware "github.com/kodahq-cloud/api-server/internal/platform/http/middleware"
 	platformrepo "github.com/kodahq-cloud/api-server/internal/platform/repository/postgres"
 	platformservice "github.com/kodahq-cloud/api-server/internal/platform/service"
 
@@ -55,6 +56,7 @@ var PlatformSet = wire.NewSet(
 	platformservice.NewReleaseService,
 	platformservice.NewPaymentService,
 	platformservice.NewAdminServiceFull,
+	customMiddleware.NewSessionValidator,
 	platformservice.NewFeedbackService,
 	platformhandler.NewUserHandler,
 	platformhandler.NewAuthHandler,

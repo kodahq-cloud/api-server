@@ -14,6 +14,7 @@ type Deps struct {
 	WorkspaceHandler *handler.WorkspaceHandler
 	ProjectHandler   *handler.ProjectHandler
 	TokenMaker       ports.TokenMaker
+	SessionValidator ports.SessionValidator
 }
 
 // RegisterRoutes mounts the Koda API product routes on r.
@@ -21,7 +22,7 @@ func RegisterRoutes(r chi.Router, d Deps) {
 	workspaceHandler, projectHandler := d.WorkspaceHandler, d.ProjectHandler
 
 	r.Group(func(r chi.Router) {
-		r.Use(customMiddleware.AuthMiddleware(d.TokenMaker))
+		r.Use(customMiddleware.AuthMiddleware(d.TokenMaker, d.SessionValidator))
 		r.Get("/workspaces/pull", workspaceHandler.PullWorkspaces)
 		r.Post("/workspaces", workspaceHandler.CreateWorkspace)
 		r.Put("/workspaces/{id}", workspaceHandler.UpdateWorkspace)

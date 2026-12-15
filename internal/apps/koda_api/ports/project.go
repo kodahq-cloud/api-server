@@ -23,22 +23,22 @@ type ProjectRepository interface {
 	GetEnvironmentsByProject(ctx context.Context, projectID string) ([]*domain.Environment, error)
 	GetEnvironmentByID(ctx context.Context, id string) (*domain.Environment, error)
 	UpsertEnvironment(ctx context.Context, env *domain.Environment) error
-	DeleteEnvironment(ctx context.Context, id string) error
+	DeleteEnvironment(ctx context.Context, projectID, id string) error
 	SyncEnvironments(ctx context.Context, projectID string, envs []*domain.Environment) error
 	GetFoldersByProject(ctx context.Context, projectID string) ([]*domain.Folder, error)
 	GetFolderByID(ctx context.Context, id string) (*domain.Folder, error)
 	UpsertFolder(ctx context.Context, folder *domain.Folder) error
-	DeleteFolder(ctx context.Context, id string) error
+	DeleteFolder(ctx context.Context, projectID, id string) error
 	SyncFolders(ctx context.Context, projectID string, folders []*domain.Folder) error
 	GetRequestsByProject(ctx context.Context, projectID string) ([]*domain.Request, error)
 	GetRequestByID(ctx context.Context, id string) (*domain.Request, error)
 	UpsertRequest(ctx context.Context, req *domain.Request) error
-	DeleteRequest(ctx context.Context, id string) error
+	DeleteRequest(ctx context.Context, projectID, id string) error
 	SyncRequests(ctx context.Context, projectID string, requests []*domain.Request) error
 	GetTestSuitesByProject(ctx context.Context, projectID string) ([]*domain.TestSuite, error)
 	GetTestSuiteByID(ctx context.Context, id string) (*domain.TestSuite, error)
 	UpsertTestSuite(ctx context.Context, suite *domain.TestSuite) error
-	DeleteTestSuite(ctx context.Context, id string) error
+	DeleteTestSuite(ctx context.Context, projectID, id string) error
 	SyncTestSuites(ctx context.Context, projectID string, suites []*domain.TestSuite) error
 }
 

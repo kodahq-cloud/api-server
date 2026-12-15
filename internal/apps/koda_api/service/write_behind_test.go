@@ -47,7 +47,7 @@ func (m *wbMockProjectRepo) SyncRequests(ctx context.Context, projectID string, 
 	return nil
 }
 
-func (m *wbMockProjectRepo) DeleteRequest(ctx context.Context, requestID string) error {
+func (m *wbMockProjectRepo) DeleteRequest(ctx context.Context, projectID, requestID string) error {
 	m.callOrder = append(m.callOrder, "delete_req:"+requestID)
 	m.deleteReqCalled = true
 	return nil

@@ -24,6 +24,7 @@ import (
 	"github.com/kodahq-cloud/api-server/internal/infrastructure/validator"
 	"github.com/kodahq-cloud/api-server/internal/platform/grpc"
 	"github.com/kodahq-cloud/api-server/internal/platform/http/handler"
+	customMiddleware "github.com/kodahq-cloud/api-server/internal/platform/http/middleware"
 	"github.com/kodahq-cloud/api-server/internal/platform/repository/postgres"
 	"github.com/kodahq-cloud/api-server/internal/platform/service"
 )
@@ -73,13 +74,14 @@ func InitializeServer(cfg *config.Config) (*chi.Mux, error) {
 	paymentService := service.NewPaymentService(cfg, paymentMethodConfigRepository)
 	paymentHandler := handler.NewPaymentHandler(paymentService, invoiceService)
 	adminRepository := postgres.NewAdminRepository(db)
-	adminService := service.NewAdminServiceFull(adminRepository, tokenMaker, cfg, emailSender, cacheStore, invoiceService)
+	adminService := service.NewAdminServiceFull(adminRepository, tokenMaker, cfg, emailSender, cacheStore, invoiceService, sessionRepository)
 	adminHandler := handler.NewAdminHandler(adminService, validate)
 	feedbackRepository := postgres.NewFeedbackRepository(db)
 	feedbackService := service.NewFeedbackService(feedbackRepository, userRepository, adminRepository)
 	feedbackHandler := handler.NewFeedbackHandler(feedbackService, validate)
 	voucherHandler := handler.NewVoucherHandler(voucherService, invoiceService, validate)
-	mux := http.NewRouter(userHandler, authHandler, workspaceHandler, projectHandler, invoiceHandler, releaseHandler, paymentHandler, adminHandler, feedbackHandler, voucherHandler, tokenMaker)
+	sessionValidator := customMiddleware.NewSessionValidator(cacheStore, sessionRepository)
+	mux := http.NewRouter(userHandler, authHandler, workspaceHandler, projectHandler, invoiceHandler, releaseHandler, paymentHandler, adminHandler, feedbackHandler, voucherHandler, tokenMaker, sessionValidator)
 	return mux, nil
 }
 
@@ -126,13 +128,14 @@ func InitializeApplication(cfg *config.Config) (*Application, error) {
 	paymentService := service.NewPaymentService(cfg, paymentMethodConfigRepository)
 	paymentHandler := handler.NewPaymentHandler(paymentService, invoiceService)
 	adminRepository := postgres.NewAdminRepository(db)
-	adminService := service.NewAdminServiceFull(adminRepository, tokenMaker, cfg, emailSender, cacheStore, invoiceService)
+	adminService := service.NewAdminServiceFull(adminRepository, tokenMaker, cfg, emailSender, cacheStore, invoiceService, sessionRepository)
 	adminHandler := handler.NewAdminHandler(adminService, validate)
 	feedbackRepository := postgres.NewFeedbackRepository(db)
 	feedbackService := service.NewFeedbackService(feedbackRepository, userRepository, adminRepository)
 	feedbackHandler := handler.NewFeedbackHandler(feedbackService, validate)
 	voucherHandler := handler.NewVoucherHandler(voucherService, invoiceService, validate)
-	mux := http.NewRouter(userHandler, authHandler, workspaceHandler, projectHandler, invoiceHandler, releaseHandler, paymentHandler, adminHandler, feedbackHandler, voucherHandler, tokenMaker)
+	sessionValidator := customMiddleware.NewSessionValidator(cacheStore, sessionRepository)
+	mux := http.NewRouter(userHandler, authHandler, workspaceHandler, projectHandler, invoiceHandler, releaseHandler, paymentHandler, adminHandler, feedbackHandler, voucherHandler, tokenMaker, sessionValidator)
 	grpcAuthHandler := grpc.NewAuthHandler(authService, userService, validate)
 	activityRepository := postgres2.NewActivityRepository(db)
 	activityService := service2.NewActivityService(activityRepository, projectRepository, workspaceRepository, userRepository)
@@ -145,7 +148,7 @@ func InitializeApplication(cfg *config.Config) (*Application, error) {
 	chatHandler := grpc2.NewChatHandler(chatService, eventBus)
 	grpcReleaseHandler := grpc.NewReleaseHandler(releaseService)
 	grpcFeedbackHandler := grpc.NewFeedbackHandler(feedbackService)
-	server, err := grpc3.NewServer(cfg, tokenMaker, grpcAuthHandler, grpcWorkspaceHandler, grpcProjectHandler, grpcInvoiceHandler, eventHandler, chatHandler, grpcReleaseHandler, grpcFeedbackHandler)
+	server, err := grpc3.NewServer(cfg, tokenMaker, grpcAuthHandler, grpcWorkspaceHandler, grpcProjectHandler, grpcInvoiceHandler, eventHandler, chatHandler, grpcReleaseHandler, grpcFeedbackHandler, sessionValidator)
 	if err != nil {
 		return nil, err
 	}

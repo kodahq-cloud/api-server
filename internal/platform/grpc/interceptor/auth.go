@@ -34,11 +34,15 @@ var publicMethods = map[string]bool{
 // AuthInterceptor handles token verification for gRPC calls
 type AuthInterceptor struct {
 	tokenMaker ports.TokenMaker
+	validators []ports.SessionValidator
 }
 
 // NewAuthInterceptor creates a new AuthInterceptor instance
-func NewAuthInterceptor(tokenMaker ports.TokenMaker) *AuthInterceptor {
-	return &AuthInterceptor{tokenMaker: tokenMaker}
+func NewAuthInterceptor(tokenMaker ports.TokenMaker, validators ...ports.SessionValidator) *AuthInterceptor {
+	return &AuthInterceptor{
+		tokenMaker: tokenMaker,
+		validators: validators,
+	}
 }
 
 // Unary returns a server interceptor for unary gRPC calls
@@ -97,6 +101,14 @@ func (i *AuthInterceptor) authorize(ctx context.Context) (context.Context, error
 	payload, err := i.tokenMaker.VerifyToken(accessToken)
 	if err != nil {
 		return nil, status.Errorf(codes.Unauthenticated, "invalid or expired token: %v", err)
+	}
+
+	for _, validate := range i.validators {
+		if validate != nil {
+			if valErr := validate(ctx, payload); valErr != nil {
+				return nil, status.Errorf(codes.Unauthenticated, "session has been revoked: %v", valErr)
+			}
+		}
 	}
 
 	return context.WithValue(ctx, domain.AuthorizationPayloadKey, payload), nil

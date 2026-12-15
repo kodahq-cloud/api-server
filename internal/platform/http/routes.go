@@ -18,8 +18,9 @@ type Deps struct {
 	PaymentHandler  *handler.PaymentHandler
 	AdminHandler    *handler.AdminHandler
 	FeedbackHandler *handler.FeedbackHandler
-	VoucherHandler  *handler.VoucherHandler
-	TokenMaker      ports.TokenMaker
+	VoucherHandler   *handler.VoucherHandler
+	TokenMaker       ports.TokenMaker
+	SessionValidator ports.SessionValidator
 }
 
 // RegisterRoutes mounts the platform module routes on r.
@@ -70,7 +71,7 @@ func RegisterRoutes(r chi.Router, d Deps) {
 
 	// Protected platform endpoints requiring PASETO token
 	r.Group(func(r chi.Router) {
-		r.Use(customMiddleware.AuthMiddleware(tokenMaker))
+		r.Use(customMiddleware.AuthMiddleware(tokenMaker, d.SessionValidator))
 		r.Get("/me", userHandler.GetMe)
 
 		// Invoice endpoints

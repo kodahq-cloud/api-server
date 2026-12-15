@@ -513,20 +513,28 @@ func (r *projectRepository) UpsertEnvironment(ctx context.Context, env *domain.E
 		_ = tx.Rollback()
 	}()
 
-	_, err = tx.ExecContext(ctx, `
+	res, err := tx.ExecContext(ctx, `
 		INSERT INTO environments (id, project_id, name, color, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
 		ON CONFLICT (id) DO UPDATE SET
 			name = EXCLUDED.name,
 			color = EXCLUDED.color,
 			updated_at = CURRENT_TIMESTAMP
+		WHERE environments.project_id = EXCLUDED.project_id
 	`, env.ID, env.ProjectID, env.Name, env.Color)
 	if err != nil {
 		return fmt.Errorf("failed to upsert environment: %w", err)
 	}
+	if rows, _ := res.RowsAffected(); rows == 0 {
+		return fmt.Errorf("environment does not belong to project")
+	}
 
 	// Delete existing values for this environment and re-insert
-	_, err = tx.ExecContext(ctx, `DELETE FROM environment_values WHERE env_id = $1`, env.ID)
+	_, err = tx.ExecContext(ctx, `
+		DELETE FROM environment_values
+		WHERE env_id = $1
+		  AND EXISTS (SELECT 1 FROM environments WHERE id = $1 AND project_id = $2)
+	`, env.ID, env.ProjectID)
 	if err != nil {
 		return fmt.Errorf("failed to clean environment values: %w", err)
 	}
@@ -557,8 +565,8 @@ func (r *projectRepository) UpsertEnvironment(ctx context.Context, env *domain.E
 	return nil
 }
 
-func (r *projectRepository) DeleteEnvironment(ctx context.Context, id string) error {
-	_, err := r.db.ExecContext(ctx, `DELETE FROM environments WHERE id = $1`, id)
+func (r *projectRepository) DeleteEnvironment(ctx context.Context, projectID, id string) error {
+	_, err := r.db.ExecContext(ctx, `DELETE FROM environments WHERE id = $1 AND project_id = $2`, id, projectID)
 	if err != nil {
 		return fmt.Errorf("failed to delete environment: %w", err)
 	}
@@ -627,6 +635,7 @@ func (r *projectRepository) SyncEnvironments(ctx context.Context, projectID stri
 			name = EXCLUDED.name,
 			color = EXCLUDED.color,
 			updated_at = CURRENT_TIMESTAMP
+		WHERE environments.project_id = EXCLUDED.project_id
 	`).ToSql()
 	if err != nil {
 		return fmt.Errorf("failed to build batch upsert environments query: %w", err)
@@ -635,13 +644,49 @@ func (r *projectRepository) SyncEnvironments(ctx context.Context, projectID stri
 		return fmt.Errorf("failed to batch upsert environments in sync: %w", err)
 	}
 
-	delQuery, delArgs, err := r.builder.Delete("environment_values").Where(sq.Eq{"env_id": envIDs}).ToSql()
+	ownedQuery, ownedArgs, err := r.builder.
+		Select("id").
+		From("environments").
+		Where(sq.And{sq.Eq{"project_id": projectID}, sq.Eq{"id": envIDs}}).
+		ToSql()
 	if err != nil {
-		return fmt.Errorf("failed to build clear values query for sync: %w", err)
+		return fmt.Errorf("failed to build owned environments query for sync: %w", err)
 	}
-	if _, err := tx.ExecContext(ctx, delQuery, delArgs...); err != nil {
-		return fmt.Errorf("failed to clear values for sync: %w", err)
+	ownedRows, err := tx.QueryContext(ctx, ownedQuery, ownedArgs...)
+	if err != nil {
+		return fmt.Errorf("failed to query owned environments for sync: %w", err)
 	}
+	ownedEnvSet := make(map[string]bool, len(envIDs))
+	ownedEnvIDs := make([]string, 0, len(envIDs))
+	for ownedRows.Next() {
+		var ownedID string
+		if scanErr := ownedRows.Scan(&ownedID); scanErr == nil {
+			ownedEnvSet[ownedID] = true
+			ownedEnvIDs = append(ownedEnvIDs, ownedID)
+		}
+	}
+	ownedRows.Close()
+	if err := ownedRows.Err(); err != nil {
+		return fmt.Errorf("failed to iterate owned environments for sync: %w", err)
+	}
+
+	if len(ownedEnvIDs) > 0 {
+		delQuery, delArgs, err := r.builder.Delete("environment_values").Where(sq.Eq{"env_id": ownedEnvIDs}).ToSql()
+		if err != nil {
+			return fmt.Errorf("failed to build clear values query for sync: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, delQuery, delArgs...); err != nil {
+			return fmt.Errorf("failed to clear values for sync: %w", err)
+		}
+	}
+
+	filteredValues := make([]*domain.EnvironmentValue, 0, len(allValues))
+	for _, val := range allValues {
+		if ownedEnvSet[val.EnvID] {
+			filteredValues = append(filteredValues, val)
+		}
+	}
+	allValues = filteredValues
 
 	const maxValuesPerInsert = 1000
 	for start := 0; start < len(allValues); start += maxValuesPerInsert {
@@ -759,7 +804,11 @@ func (r *projectRepository) UpsertFolder(ctx context.Context, folder *domain.Fol
 	if folder.ParentID != nil && *folder.ParentID != "" {
 		pID := strings.TrimPrefix(*folder.ParentID, "folder-")
 		if _, err := uuid.Parse(pID); err == nil {
-			parentID = pID
+			var exists bool
+			_ = r.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM folders WHERE id = $1 AND project_id = $2)`, pID, folder.ProjectID).Scan(&exists)
+			if exists {
+				parentID = pID
+			}
 		}
 	}
 
@@ -771,17 +820,21 @@ func (r *projectRepository) UpsertFolder(ctx context.Context, folder *domain.Fol
 			name = EXCLUDED.name,
 			sort = EXCLUDED.sort,
 			updated_at = CURRENT_TIMESTAMP
+		WHERE folders.project_id = EXCLUDED.project_id
 	`
-	_, err := r.db.ExecContext(ctx, query, folder.ID, parentID, folder.ProjectID, folder.Name, folder.Sort)
+	res, err := r.db.ExecContext(ctx, query, folder.ID, parentID, folder.ProjectID, folder.Name, folder.Sort)
 	if err != nil {
 		return fmt.Errorf("failed to upsert folder: %w", err)
+	}
+	if rows, _ := res.RowsAffected(); rows == 0 {
+		return fmt.Errorf("folder does not belong to project")
 	}
 
 	return nil
 }
 
-func (r *projectRepository) DeleteFolder(ctx context.Context, id string) error {
-	_, err := r.db.ExecContext(ctx, `DELETE FROM folders WHERE id = $1`, id)
+func (r *projectRepository) DeleteFolder(ctx context.Context, projectID, id string) error {
+	_, err := r.db.ExecContext(ctx, `DELETE FROM folders WHERE id = $1 AND project_id = $2`, id, projectID)
 	if err != nil {
 		return fmt.Errorf("failed to delete folder: %w", err)
 	}
@@ -844,6 +897,7 @@ func (r *projectRepository) SyncFolders(ctx context.Context, projectID string, f
 				name = EXCLUDED.name,
 				sort = EXCLUDED.sort,
 				updated_at = CURRENT_TIMESTAMP
+			WHERE folders.project_id = EXCLUDED.project_id
 		`).ToSql()
 		if err != nil {
 			return fmt.Errorf("failed to build batch upsert folders query: %w", err)
@@ -967,7 +1021,7 @@ func (r *projectRepository) UpsertRequest(ctx context.Context, req *domain.Reque
 		fID := strings.TrimPrefix(*req.FolderID, "folder-")
 		if _, err := uuid.Parse(fID); err == nil {
 			var exists bool
-			_ = r.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM folders WHERE id = $1)`, fID).Scan(&exists)
+			_ = r.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM folders WHERE id = $1 AND project_id = $2)`, fID, req.ProjectID).Scan(&exists)
 			if exists {
 				folderID = fID
 			}
@@ -984,17 +1038,21 @@ func (r *projectRepository) UpsertRequest(ctx context.Context, req *domain.Reque
 			config = EXCLUDED.config,
 			sort = EXCLUDED.sort,
 			updated_at = CURRENT_TIMESTAMP
+		WHERE requests.project_id = EXCLUDED.project_id
 	`
-	_, err := r.db.ExecContext(ctx, query, req.ID, folderID, req.ProjectID, req.Name, req.Type, req.Config, req.Sort)
+	res, err := r.db.ExecContext(ctx, query, req.ID, folderID, req.ProjectID, req.Name, req.Type, req.Config, req.Sort)
 	if err != nil {
 		return fmt.Errorf("failed to upsert request: %w", err)
+	}
+	if rows, _ := res.RowsAffected(); rows == 0 {
+		return fmt.Errorf("request does not belong to project")
 	}
 
 	return nil
 }
 
-func (r *projectRepository) DeleteRequest(ctx context.Context, id string) error {
-	_, err := r.db.ExecContext(ctx, `DELETE FROM requests WHERE id = $1`, id)
+func (r *projectRepository) DeleteRequest(ctx context.Context, projectID, id string) error {
+	_, err := r.db.ExecContext(ctx, `DELETE FROM requests WHERE id = $1 AND project_id = $2`, id, projectID)
 	if err != nil {
 		return fmt.Errorf("failed to delete request: %w", err)
 	}
@@ -1081,6 +1139,7 @@ func (r *projectRepository) SyncRequests(ctx context.Context, projectID string, 
 				config = EXCLUDED.config,
 				sort = EXCLUDED.sort,
 				updated_at = CURRENT_TIMESTAMP
+			WHERE requests.project_id = EXCLUDED.project_id
 		`).ToSql()
 		if err != nil {
 			return fmt.Errorf("failed to build batch upsert requests query: %w", err)
@@ -1189,17 +1248,21 @@ func (r *projectRepository) UpsertTestSuite(ctx context.Context, suite *domain.T
 			config = EXCLUDED.config,
 			sort = EXCLUDED.sort,
 			updated_at = CURRENT_TIMESTAMP
+		WHERE test_suites.project_id = EXCLUDED.project_id
 	`
-	_, err := r.db.ExecContext(ctx, query, suite.ID, suite.ProjectID, suite.Name, suite.Config, suite.Sort)
+	res, err := r.db.ExecContext(ctx, query, suite.ID, suite.ProjectID, suite.Name, suite.Config, suite.Sort)
 	if err != nil {
 		return fmt.Errorf("failed to upsert test suite: %w", err)
+	}
+	if rows, _ := res.RowsAffected(); rows == 0 {
+		return fmt.Errorf("test suite does not belong to project")
 	}
 
 	return nil
 }
 
-func (r *projectRepository) DeleteTestSuite(ctx context.Context, id string) error {
-	_, err := r.db.ExecContext(ctx, `DELETE FROM test_suites WHERE id = $1`, id)
+func (r *projectRepository) DeleteTestSuite(ctx context.Context, projectID, id string) error {
+	_, err := r.db.ExecContext(ctx, `DELETE FROM test_suites WHERE id = $1 AND project_id = $2`, id, projectID)
 	if err != nil {
 		return fmt.Errorf("failed to delete test suite: %w", err)
 	}
@@ -1255,6 +1318,7 @@ func (r *projectRepository) SyncTestSuites(ctx context.Context, projectID string
 				config = EXCLUDED.config,
 				sort = EXCLUDED.sort,
 				updated_at = CURRENT_TIMESTAMP
+			WHERE test_suites.project_id = EXCLUDED.project_id
 		`).ToSql()
 		if err != nil {
 			return fmt.Errorf("failed to build batch upsert test suites query: %w", err)

@@ -161,7 +161,7 @@ func (m *mockProjectRepository) UpsertEnvironment(ctx context.Context, env *doma
 	return nil
 }
 
-func (m *mockProjectRepository) DeleteEnvironment(ctx context.Context, id string) error {
+func (m *mockProjectRepository) DeleteEnvironment(ctx context.Context, projectID, id string) error {
 	return nil
 }
 
@@ -181,7 +181,7 @@ func (m *mockProjectRepository) UpsertFolder(ctx context.Context, folder *domain
 	return nil
 }
 
-func (m *mockProjectRepository) DeleteFolder(ctx context.Context, id string) error {
+func (m *mockProjectRepository) DeleteFolder(ctx context.Context, projectID, id string) error {
 	return nil
 }
 
@@ -202,7 +202,7 @@ func (m *mockProjectRepository) UpsertRequest(ctx context.Context, req *domain.R
 	return nil
 }
 
-func (m *mockProjectRepository) DeleteRequest(ctx context.Context, id string) error {
+func (m *mockProjectRepository) DeleteRequest(ctx context.Context, projectID, id string) error {
 	return nil
 }
 
@@ -222,7 +222,7 @@ func (m *mockProjectRepository) UpsertTestSuite(ctx context.Context, suite *doma
 	return nil
 }
 
-func (m *mockProjectRepository) DeleteTestSuite(ctx context.Context, id string) error {
+func (m *mockProjectRepository) DeleteTestSuite(ctx context.Context, projectID, id string) error {
 	return nil
 }
 

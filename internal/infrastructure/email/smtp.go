@@ -90,7 +90,7 @@ func (s *smtpEmailSender) SendOTPEmail(toEmail, otpCode string) error {
 	}
 
 	if s.cfg.SMTPHost == "" || s.cfg.SMTPPort == "" {
-		log.Warn().Str("to", toEmail).Str("otp", otpCode).Msg("SMTP host/port not configured, skipping email dispatch")
+		log.Warn().Str("to", toEmail).Msg("SMTP host/port not configured, skipping email dispatch")
 		return nil
 	}
 

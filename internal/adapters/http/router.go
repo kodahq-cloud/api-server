@@ -36,12 +36,18 @@ func NewRouter(
 	feedbackHandler *platformhandler.FeedbackHandler,
 	voucherHandler *platformhandler.VoucherHandler,
 	tokenMaker ports.TokenMaker,
+	sessionValidators ...ports.SessionValidator,
 ) *chi.Mux {
 	r := chi.NewRouter()
 
+	var sessionValidator ports.SessionValidator
+	if len(sessionValidators) > 0 {
+		sessionValidator = sessionValidators[0]
+	}
+
 	r.Use(customMiddleware.EnableCORS)
 	r.Use(customMiddleware.RequestID)
-	r.Use(middleware.RealIP)
+	r.Use(customMiddleware.TrustedRealIP)
 	r.Use(middleware.Recoverer)
 	r.Use(customMiddleware.ZerologMiddleware)
 	r.Use(customMiddleware.RateLimitByPath(
@@ -49,6 +55,7 @@ func NewRouter(
 		time.Minute,
 		"/v1/platform/auth/",
 		"/v1/platform/admin/login",
+		"/v1/platform/admin/refresh",
 	))
 
 	r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
@@ -71,17 +78,20 @@ func NewRouter(
 		ReleaseHandler:  releaseHandler,
 		PaymentHandler:  paymentHandler,
 		AdminHandler:    adminHandler,
-		FeedbackHandler: feedbackHandler,
-		VoucherHandler:  voucherHandler,
-		TokenMaker:      tokenMaker,
+		FeedbackHandler:  feedbackHandler,
+		VoucherHandler:   voucherHandler,
+		TokenMaker:       tokenMaker,
+		SessionValidator: sessionValidator,
 	}
 	apiDeps := kodaapihttp.Deps{
 		WorkspaceHandler: workspaceHandler,
 		ProjectHandler:   projectHandler,
 		TokenMaker:       tokenMaker,
+		SessionValidator: sessionValidator,
 	}
 	dbDeps := kodadbhttp.Deps{
-		TokenMaker: tokenMaker,
+		TokenMaker:       tokenMaker,
+		SessionValidator: sessionValidator,
 	}
 
 	// Versioned, per-module prefixes.
