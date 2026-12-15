@@ -179,6 +179,29 @@ func (h *ReleaseHandler) AdminGetReleaseDetail(w http.ResponseWriter, r *http.Re
 	ResponseOK(w, r, "Admin release detail retrieved successfully", release)
 }
 
+// AdminUpdateReleaseChangelog handles PATCH /admin/releases/{id}/changelog
+func (h *ReleaseHandler) AdminUpdateReleaseChangelog(w http.ResponseWriter, r *http.Request) {
+	idOrVersion := chi.URLParam(r, "id")
+	if strings.TrimSpace(idOrVersion) == "" {
+		http.Error(w, "Release ID or version is required", http.StatusBadRequest)
+		return
+	}
+
+	var req ports.UpdateReleaseChangelogRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "Invalid JSON request body", http.StatusBadRequest)
+		return
+	}
+
+	res, err := h.releaseService.AdminUpdateReleaseChangelog(r.Context(), idOrVersion, req)
+	if err != nil {
+		ResponseError(w, r, err)
+		return
+	}
+
+	ResponseOK(w, r, "Release changelog updated successfully", res)
+}
+
 // AdminApproveRelease handles POST /admin/releases/{id}/approve
 func (h *ReleaseHandler) AdminApproveRelease(w http.ResponseWriter, r *http.Request) {
 	idOrVersion := chi.URLParam(r, "id")

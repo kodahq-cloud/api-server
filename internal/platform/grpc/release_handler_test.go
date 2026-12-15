@@ -59,6 +59,10 @@ func (m *mockReleaseServiceGRPC) AdminGetReleaseDetail(ctx context.Context, idOr
 	return m.latest, nil
 }
 
+func (m *mockReleaseServiceGRPC) AdminUpdateReleaseChangelog(ctx context.Context, idOrVersion string, req ports.UpdateReleaseChangelogRequest) (*domain.ReleaseDetailResponse, error) {
+	return m.latest, nil
+}
+
 func (m *mockReleaseServiceGRPC) AdminApproveRelease(ctx context.Context, idOrVersion, actorID, actorName string, req ports.ReleaseReviewRequest) (*domain.ReleaseDetailResponse, error) {
 	return m.latest, nil
 }

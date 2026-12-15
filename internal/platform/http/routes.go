@@ -134,6 +134,7 @@ func RegisterRoutes(r chi.Router, d Deps) {
 			if releaseHandler != nil {
 				r.Get("/releases", releaseHandler.AdminListReleases)
 				r.Get("/releases/{id}", releaseHandler.AdminGetReleaseDetail)
+				r.Patch("/releases/{id}/changelog", releaseHandler.AdminUpdateReleaseChangelog)
 				r.Post("/releases/{id}/approve", releaseHandler.AdminApproveRelease)
 				r.Post("/releases/{id}/reject", releaseHandler.AdminRejectRelease)
 				r.Delete("/releases/{id}", releaseHandler.AdminDeleteRelease)

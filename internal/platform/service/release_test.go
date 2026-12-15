@@ -79,6 +79,13 @@ func (m *mockReleaseRepo) UpdateReleaseStatus(ctx context.Context, idOrVersion, 
 	return &rel, nil
 }
 
+func (m *mockReleaseRepo) UpdateReleaseChangelog(ctx context.Context, idOrVersion, changelog string) (*domain.AppRelease, error) {
+	rel := *m.releaseByVer
+	rel.Changelog = changelog
+	m.releaseByVer = &rel
+	return &rel, nil
+}
+
 func (m *mockReleaseRepo) GetHistoriesByReleaseID(ctx context.Context, releaseID string) ([]domain.AppReleaseHistory, error) {
 	return nil, nil
 }
@@ -237,5 +244,51 @@ func TestReleaseService_AdminDeleteRelease_DeletesStorageObjects(t *testing.T) {
 	}
 	if repo.deletedID != "rel-del-1" {
 		t.Errorf("expected repo.DeleteRelease called with rel-del-1, got %q", repo.deletedID)
+	}
+}
+
+func TestReleaseService_AdminUpdateReleaseChangelog(t *testing.T) {
+	pendingRel := &domain.AppRelease{
+		ID:        "rel-1",
+		Version:   "0.1.0",
+		Changelog: "Initial notes",
+		Status:    domain.ReleaseStatusPending,
+	}
+	repo := &mockReleaseRepo{
+		latestRelease: pendingRel,
+		releaseByVer:  pendingRel,
+	}
+	svc := service.NewReleaseService(repo, nil)
+
+	// 1. Pending release changelog can be edited
+	updated, err := svc.AdminUpdateReleaseChangelog(context.Background(), "rel-1", ports.UpdateReleaseChangelogRequest{
+		Changelog: "  Updated changelog notes  ",
+	})
+	if err != nil {
+		t.Fatalf("expected pending changelog update to succeed, got %v", err)
+	}
+	if updated.Changelog != "Updated changelog notes" {
+		t.Errorf("expected trimmed changelog, got %q", updated.Changelog)
+	}
+
+	// 2. Empty changelog is rejected
+	if _, err := svc.AdminUpdateReleaseChangelog(context.Background(), "rel-1", ports.UpdateReleaseChangelogRequest{
+		Changelog: "   ",
+	}); err == nil {
+		t.Fatalf("expected error for empty changelog")
+	}
+
+	// 3. Approved release changelog cannot be edited
+	approvedRel := &domain.AppRelease{
+		ID:        "rel-2",
+		Version:   "0.2.0",
+		Changelog: "Approved notes",
+		Status:    domain.ReleaseStatusApproved,
+	}
+	repo.releaseByVer = approvedRel
+	if _, err := svc.AdminUpdateReleaseChangelog(context.Background(), "rel-2", ports.UpdateReleaseChangelogRequest{
+		Changelog: "Should fail",
+	}); err == nil {
+		t.Fatalf("expected error when editing changelog of approved release")
 	}
 }

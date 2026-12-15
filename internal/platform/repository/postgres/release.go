@@ -5,11 +5,13 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
 	"github.com/kodahq-cloud/api-server/internal/platform/domain"
 	"github.com/kodahq-cloud/api-server/internal/platform/ports"
+	"github.com/kodahq-cloud/api-server/pkg/utils"
 
 	sq "github.com/Masterminds/squirrel"
 	"github.com/google/uuid"
@@ -468,19 +470,12 @@ func (r *releaseRepository) GetHistoriesByReleaseID(ctx context.Context, release
 	return histories, nil
 }
 
-func (r *releaseRepository) UpdateReleaseStatus(ctx context.Context, idOrVersion, newStatus, actorID, actorName, note string, setLatest bool) (*domain.AppRelease, error) {
-	tx, err := r.db.BeginTxx(ctx, nil)
-	if err != nil {
-		return nil, fmt.Errorf("failed to begin update release status transaction: %w", err)
-	}
-	defer func() {
-		_ = tx.Rollback()
-	}()
-
+func (r *releaseRepository) lockReleaseForUpdate(ctx context.Context, tx *sqlx.Tx, idOrVersion string) (*domain.AppRelease, error) {
 	trimmed := strings.TrimSpace(idOrVersion)
 	normVersion := strings.TrimPrefix(trimmed, "v")
 
 	var current domain.AppRelease
+	var err error
 	if _, parseErr := uuid.Parse(trimmed); parseErr == nil {
 		err = tx.GetContext(ctx, &current, `
 			SELECT id, version, title, changelog, is_latest, status, released_at, created_at, updated_at
@@ -500,7 +495,71 @@ func (r *releaseRepository) UpdateReleaseStatus(ctx context.Context, idOrVersion
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, domain.ErrNotFound
 		}
-		return nil, fmt.Errorf("failed to lock release for status update: %w", err)
+		return nil, fmt.Errorf("failed to lock release for update: %w", err)
+	}
+	return &current, nil
+}
+
+func (r *releaseRepository) UpdateReleaseChangelog(ctx context.Context, idOrVersion, changelog string) (*domain.AppRelease, error) {
+	tx, err := r.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to begin update release changelog transaction: %w", err)
+	}
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	current, err := r.lockReleaseForUpdate(ctx, tx, idOrVersion)
+	if err != nil {
+		return nil, err
+	}
+
+	if current.Status != domain.ReleaseStatusPending {
+		return nil, utils.NewAppError(http.StatusConflict, "changelog can only be edited while release is pending")
+	}
+
+	var updated domain.AppRelease
+	err = tx.QueryRowxContext(ctx, `
+		UPDATE app_releases
+		SET changelog = $1, updated_at = CURRENT_TIMESTAMP
+		WHERE id = $2
+		RETURNING id, version, title, changelog, is_latest, status, released_at, created_at, updated_at
+	`, changelog, current.ID).StructScan(&updated)
+	if err != nil {
+		return nil, fmt.Errorf("failed to update release changelog: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("failed to commit release changelog update: %w", err)
+	}
+
+	downloads, err := r.GetDownloadsByReleaseID(ctx, updated.ID)
+	if err != nil {
+		return nil, err
+	}
+	updated.Downloads = downloads
+
+	histories, err := r.GetHistoriesByReleaseID(ctx, updated.ID)
+	if err != nil {
+		return nil, err
+	}
+	updated.Histories = histories
+
+	return &updated, nil
+}
+
+func (r *releaseRepository) UpdateReleaseStatus(ctx context.Context, idOrVersion, newStatus, actorID, actorName, note string, setLatest bool) (*domain.AppRelease, error) {
+	tx, err := r.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to begin update release status transaction: %w", err)
+	}
+	defer func() {
+		_ = tx.Rollback()
+	}()
+
+	current, err := r.lockReleaseForUpdate(ctx, tx, idOrVersion)
+	if err != nil {
+		return nil, err
 	}
 
 	nextLatest := current.IsLatest

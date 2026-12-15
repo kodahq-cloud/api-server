@@ -3,11 +3,13 @@ package service
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
 	"github.com/kodahq-cloud/api-server/internal/platform/domain"
 	"github.com/kodahq-cloud/api-server/internal/platform/ports"
+	"github.com/kodahq-cloud/api-server/pkg/utils"
 
 	"github.com/rs/zerolog/log"
 )
@@ -206,6 +208,35 @@ func (s *releaseService) AdminGetReleaseDetail(ctx context.Context, idOrVersion 
 	}
 
 	return s.mapReleaseToResponse(ctx, rel), nil
+}
+
+func (s *releaseService) AdminUpdateReleaseChangelog(ctx context.Context, idOrVersion string, req ports.UpdateReleaseChangelogRequest) (*domain.ReleaseDetailResponse, error) {
+	if strings.TrimSpace(idOrVersion) == "" {
+		return nil, domain.ErrInvalidInput
+	}
+
+	changelog := strings.TrimSpace(req.Changelog)
+	if changelog == "" {
+		return nil, utils.NewAppError(http.StatusBadRequest, "changelog cannot be empty")
+	}
+
+	rel, err := s.releaseRepo.GetReleaseByIDOrVersion(ctx, idOrVersion)
+	if err != nil {
+		return nil, err
+	}
+	if rel == nil {
+		return nil, domain.ErrNotFound
+	}
+	if rel.Status != domain.ReleaseStatusPending {
+		return nil, utils.NewAppError(http.StatusConflict, "changelog can only be edited while release is pending")
+	}
+
+	updated, err := s.releaseRepo.UpdateReleaseChangelog(ctx, idOrVersion, changelog)
+	if err != nil {
+		return nil, err
+	}
+
+	return s.mapReleaseToResponse(ctx, updated), nil
 }
 
 func (s *releaseService) AdminApproveRelease(ctx context.Context, idOrVersion, actorID, actorName string, req ports.ReleaseReviewRequest) (*domain.ReleaseDetailResponse, error) {

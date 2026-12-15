@@ -62,6 +62,15 @@ func (m *mockReleaseService) AdminGetReleaseDetail(ctx context.Context, idOrVers
 	return m.latestRelease, nil
 }
 
+func (m *mockReleaseService) AdminUpdateReleaseChangelog(ctx context.Context, idOrVersion string, req ports.UpdateReleaseChangelogRequest) (*domain.ReleaseDetailResponse, error) {
+	if m.latestRelease != nil {
+		cp := *m.latestRelease
+		cp.Changelog = req.Changelog
+		return &cp, nil
+	}
+	return nil, nil
+}
+
 func (m *mockReleaseService) AdminApproveRelease(ctx context.Context, idOrVersion, actorID, actorName string, req ports.ReleaseReviewRequest) (*domain.ReleaseDetailResponse, error) {
 	return m.latestRelease, nil
 }
