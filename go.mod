@@ -13,7 +13,7 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/google/wire v0.7.0
 	github.com/jmoiron/sqlx v1.4.0
-	github.com/kodahq-cloud/proto v0.0.0-20261213214500-6cb3309e50f1
+	github.com/kodahq-cloud/proto v0.0.0-20261215052859-e8c9c81c8c21
 	github.com/lib/pq v1.12.3
 	github.com/o1egl/paseto v1.0.0
 	github.com/redis/go-redis/v9 v9.24.1
