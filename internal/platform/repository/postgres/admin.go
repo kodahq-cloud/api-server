@@ -838,7 +838,7 @@ func (r *adminRepository) ListInvoices(ctx context.Context, filter domain.AdminI
 		where = append(where, sq.Eq{"i.type": t})
 	}
 	if p := strings.TrimSpace(filter.Product); p != "" {
-		where = append(where, sq.Eq{"i.product": p})
+		where = append(where, sq.Eq{"i.product": domain.NormalizeProduct(p)})
 	}
 	if search := strings.TrimSpace(filter.Search); search != "" {
 		pattern := "%" + search + "%"

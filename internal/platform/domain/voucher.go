@@ -22,15 +22,31 @@ const (
 )
 
 type VoucherPlanSummary struct {
-	ID   string `db:"id" json:"id"`
-	Name string `db:"name" json:"name"`
-	Type string `db:"type" json:"type"`
+	ID      string `db:"id" json:"id"`
+	Product string `db:"product" json:"product"`
+	Name    string `db:"name" json:"name"`
+	Type    string `db:"type" json:"type"`
 }
 
 type VoucherUserSummary struct {
 	ID    string `db:"id" json:"id"`
 	Name  string `db:"name" json:"name"`
 	Email string `db:"email" json:"email"`
+}
+
+type VoucherRedemptionSummary struct {
+	ID             string    `db:"id" json:"id"`
+	UserID         string    `db:"user_id" json:"user_id"`
+	UserName       string    `db:"user_name" json:"user_name"`
+	UserEmail      string    `db:"user_email" json:"user_email"`
+	InvoiceID      string    `db:"invoice_id" json:"invoice_id"`
+	Product        string    `db:"product" json:"product"`
+	PlanID         string    `db:"plan_id" json:"plan_id"`
+	PlanName       string    `db:"plan_name" json:"plan_name"`
+	DiscountAmount float64   `db:"discount_amount" json:"discount_amount"`
+	TotalAmount    float64   `db:"total_amount" json:"total_amount"`
+	InvoiceStatus  string    `db:"invoice_status" json:"invoice_status"`
+	CreatedAt      time.Time `db:"created_at" json:"created_at"`
 }
 
 type Voucher struct {
@@ -48,9 +64,10 @@ type Voucher struct {
 	IsActive       bool                 `db:"is_active" json:"is_active"`
 	PlanIDs        []string             `json:"plan_ids"`
 	Plans          []VoucherPlanSummary `json:"plans,omitempty"`
-	UserIDs        []string             `json:"user_ids"`
-	Users          []VoucherUserSummary `json:"users,omitempty"`
-	CreatedAt      time.Time            `db:"created_at" json:"created_at"`
+	UserIDs        []string                   `json:"user_ids"`
+	Users          []VoucherUserSummary       `json:"users,omitempty"`
+	Redemptions    []VoucherRedemptionSummary `json:"redemptions,omitempty"`
+	CreatedAt      time.Time                  `db:"created_at" json:"created_at"`
 	UpdatedAt      time.Time            `db:"updated_at" json:"updated_at"`
 }
 

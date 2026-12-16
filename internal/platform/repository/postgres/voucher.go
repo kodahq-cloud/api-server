@@ -164,7 +164,43 @@ func (r *voucherRepository) GetByID(ctx context.Context, id string) (*domain.Vou
 	if err := r.hydrateRelations(ctx, r.db, &v); err != nil {
 		return nil, err
 	}
+	redemptions, err := r.loadRedemptions(ctx, r.db, v.ID)
+	if err != nil {
+		return nil, err
+	}
+	v.Redemptions = redemptions
 	return &v, nil
+}
+
+func (r *voucherRepository) loadRedemptions(ctx context.Context, q sqlx.QueryerContext, voucherID string) ([]domain.VoucherRedemptionSummary, error) {
+	var redemptions []domain.VoucherRedemptionSummary
+	if err := sqlx.SelectContext(ctx, q, &redemptions, `
+		SELECT
+			vr.id,
+			vr.user_id,
+			COALESCE(u.name, '') AS user_name,
+			COALESCE(u.email, '') AS user_email,
+			vr.invoice_id,
+			COALESCE(i.product, 'api') AS product,
+			COALESCE(i.plan_id, '') AS plan_id,
+			COALESCE(p.name, i.plan_id, '') AS plan_name,
+			COALESCE(i.discount_amount, 0) AS discount_amount,
+			COALESCE(i.total_amount, 0) AS total_amount,
+			COALESCE(i.status, '') AS invoice_status,
+			vr.created_at
+		FROM voucher_redemptions vr
+		LEFT JOIN users u ON u.id = vr.user_id
+		LEFT JOIN invoices i ON i.id = vr.invoice_id
+		LEFT JOIN plans p ON p.id = i.plan_id
+		WHERE vr.voucher_id = $1
+		ORDER BY vr.created_at DESC
+	`, voucherID); err != nil {
+		return nil, fmt.Errorf("failed to load voucher redemptions: %w", err)
+	}
+	if redemptions == nil {
+		redemptions = []domain.VoucherRedemptionSummary{}
+	}
+	return redemptions, nil
 }
 
 func (r *voucherRepository) GetByCode(ctx context.Context, code string) (*domain.Voucher, error) {
@@ -422,7 +458,7 @@ func (r *voucherRepository) ReleaseVoucherReservation(ctx context.Context, invoi
 func (r *voucherRepository) hydrateRelations(ctx context.Context, q sqlx.QueryerContext, v *domain.Voucher) error {
 	var plans []domain.VoucherPlanSummary
 	if err := sqlx.SelectContext(ctx, q, &plans, `
-		SELECT p.id, p.name, p.type
+		SELECT p.id, p.product, p.name, p.type
 		FROM voucher_plans vp
 		JOIN plans p ON p.id = vp.plan_id
 		WHERE vp.voucher_id = $1
