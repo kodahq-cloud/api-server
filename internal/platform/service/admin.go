@@ -536,9 +536,15 @@ func (s *adminService) CreatePlan(ctx context.Context, req domain.AdminCreatePla
 		return nil, utils.NewAppError(http.StatusBadRequest, "min_seats cannot exceed max_seats", domain.ErrInvalidInput)
 	}
 
+	product := domain.NormalizeProduct(req.Product)
+
 	id := strings.TrimSpace(req.ID)
 	if id == "" {
-		id = generatePlanID(planType, "")
+		if product != domain.ProductAPI {
+			id = generatePlanID(product+"_"+planType, "")
+		} else {
+			id = generatePlanID(planType, "")
+		}
 	}
 
 	isActive := true
@@ -548,6 +554,7 @@ func (s *adminService) CreatePlan(ctx context.Context, req domain.AdminCreatePla
 
 	plan := domain.AdminPlan{
 		ID:            id,
+		Product:       product,
 		Name:          name,
 		Type:          planType,
 		MinSeats:      req.MinSeats,
@@ -583,6 +590,9 @@ func (s *adminService) UpdatePlan(ctx context.Context, id string, req domain.Adm
 	}
 
 	updated := *existing
+	if req.Product != nil {
+		updated.Product = domain.NormalizeProduct(*req.Product)
+	}
 	if req.Name != nil {
 		trimmed := strings.TrimSpace(*req.Name)
 		if trimmed == "" {

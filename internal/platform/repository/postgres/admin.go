@@ -410,6 +410,7 @@ func (r *adminRepository) GetDailyDownloads(ctx context.Context, start, end time
 
 type adminPlanRow struct {
 	ID            string    `db:"id"`
+	Product       string    `db:"product"`
 	Name          string    `db:"name"`
 	Type          string    `db:"type"`
 	MinSeats      int       `db:"min_seats"`
@@ -450,6 +451,7 @@ func (p *adminPlanRow) toDomain(pricings []domain.AdminPlanPricing) domain.Admin
 	}
 	return domain.AdminPlan{
 		ID:            p.ID,
+		Product:       domain.NormalizeProduct(p.Product),
 		Name:          p.Name,
 		Type:          p.Type,
 		MinSeats:      p.MinSeats,
@@ -483,10 +485,10 @@ func (pp *adminPlanPricingRow) toDomain() domain.AdminPlanPricing {
 
 func (r *adminRepository) ListPlans(ctx context.Context) ([]domain.AdminPlan, error) {
 	query := `
-		SELECT id, name, type, min_seats, max_seats, included_seats,
+		SELECT id, product, name, type, min_seats, max_seats, included_seats,
 		       features, is_active, sort_order, created_at, updated_at
 		FROM plans
-		ORDER BY sort_order ASC, created_at ASC
+		ORDER BY product ASC, sort_order ASC, created_at ASC
 	`
 	var rows []adminPlanRow
 	if err := r.db.SelectContext(ctx, &rows, query); err != nil {
@@ -521,7 +523,7 @@ func (r *adminRepository) ListPlans(ctx context.Context) ([]domain.AdminPlan, er
 
 func (r *adminRepository) GetPlanByID(ctx context.Context, id string) (*domain.AdminPlan, error) {
 	query := `
-		SELECT id, name, type, min_seats, max_seats, included_seats,
+		SELECT id, product, name, type, min_seats, max_seats, included_seats,
 		       features, is_active, sort_order, created_at, updated_at
 		FROM plans
 		WHERE id = $1
@@ -569,12 +571,12 @@ func (r *adminRepository) CreatePlan(ctx context.Context, plan domain.AdminPlan)
 
 	query := `
 		INSERT INTO plans (
-			id, name, type, min_seats, max_seats, included_seats,
+			id, product, name, type, min_seats, max_seats, included_seats,
 			features, is_active, sort_order
 		) VALUES (
-			$1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9
+			$1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10
 		)
-		RETURNING id, name, type, min_seats, max_seats, included_seats,
+		RETURNING id, product, name, type, min_seats, max_seats, included_seats,
 		          features, is_active, sort_order, created_at, updated_at
 	`
 	var row adminPlanRow
@@ -583,6 +585,7 @@ func (r *adminRepository) CreatePlan(ctx context.Context, plan domain.AdminPlan)
 		&row,
 		query,
 		plan.ID,
+		domain.NormalizeProduct(plan.Product),
 		plan.Name,
 		plan.Type,
 		plan.MinSeats,
@@ -614,17 +617,18 @@ func (r *adminRepository) UpdatePlan(ctx context.Context, plan domain.AdminPlan)
 
 	query := `
 		UPDATE plans
-		SET name = $2,
-		    type = $3,
-		    min_seats = $4,
-		    max_seats = $5,
-		    included_seats = $6,
-		    features = $7::jsonb,
-		    is_active = $8,
-		    sort_order = $9,
+		SET product = $2,
+		    name = $3,
+		    type = $4,
+		    min_seats = $5,
+		    max_seats = $6,
+		    included_seats = $7,
+		    features = $8::jsonb,
+		    is_active = $9,
+		    sort_order = $10,
 		    updated_at = CURRENT_TIMESTAMP
 		WHERE id = $1
-		RETURNING id, name, type, min_seats, max_seats, included_seats,
+		RETURNING id, product, name, type, min_seats, max_seats, included_seats,
 		          features, is_active, sort_order, created_at, updated_at
 	`
 	var row adminPlanRow
@@ -633,6 +637,7 @@ func (r *adminRepository) UpdatePlan(ctx context.Context, plan domain.AdminPlan)
 		&row,
 		query,
 		plan.ID,
+		domain.NormalizeProduct(plan.Product),
 		plan.Name,
 		plan.Type,
 		plan.MinSeats,
