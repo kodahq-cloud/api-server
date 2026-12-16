@@ -31,7 +31,17 @@ FROM users
 ON CONFLICT (user_id, product) DO NOTHING;
 
 ALTER TABLE plans
-    ADD COLUMN IF NOT EXISTS product VARCHAR(20) NOT NULL DEFAULT 'api';
+    ADD COLUMN IF NOT EXISTS product VARCHAR(20) NOT NULL DEFAULT 'api',
+    DROP CONSTRAINT IF EXISTS plans_type_key;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_constraint WHERE conname = 'plans_product_type_key'
+    ) THEN
+        ALTER TABLE plans ADD CONSTRAINT plans_product_type_key UNIQUE (product, type);
+    END IF;
+END $$;
 
 CREATE INDEX IF NOT EXISTS idx_plans_product ON plans(product);
 
