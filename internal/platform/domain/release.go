@@ -1,6 +1,24 @@
 package domain
 
-import "time"
+import (
+	"strings"
+	"time"
+)
+
+const (
+	ReleaseProductAPI = "api"
+	ReleaseProductDB  = "db"
+)
+
+// NormalizeReleaseProduct normalizes product query/payload values to "api" or "db".
+func NormalizeReleaseProduct(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "db", "koda-db":
+		return ReleaseProductDB
+	default:
+		return ReleaseProductAPI
+	}
+}
 
 type ReleasePlatform string
 
@@ -41,6 +59,7 @@ const (
 // AppRelease represents an application version release
 type AppRelease struct {
 	ID          string               `db:"id" json:"id"`
+	Product     string               `db:"product" json:"product"`
 	Version     string               `db:"version" json:"version"`
 	Title       string               `db:"title" json:"title"`
 	Changelog   string               `db:"changelog" json:"changelog"`
@@ -85,6 +104,7 @@ type AppReleaseDownload struct {
 // ReleaseDetailResponse groups downloads by platform for easy frontend consumption
 type ReleaseDetailResponse struct {
 	ID         string                                   `json:"id"`
+	Product    string                                   `json:"product"`
 	Version    string                                   `json:"version"`
 	Title      string                                   `json:"title"`
 	Changelog  string                                   `json:"changelog"`

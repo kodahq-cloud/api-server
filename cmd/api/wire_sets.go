@@ -5,6 +5,7 @@ package main
 
 import (
 	kodaapigrpc "github.com/kodahq-cloud/api-server/internal/apps/koda_api/grpc"
+	kodadbgrpc "github.com/kodahq-cloud/api-server/internal/apps/koda_db/grpc"
 	kodaapihandler "github.com/kodahq-cloud/api-server/internal/apps/koda_api/http/handler"
 	kodaapirepo "github.com/kodahq-cloud/api-server/internal/apps/koda_api/repository/postgres"
 	kodaapiservice "github.com/kodahq-cloud/api-server/internal/apps/koda_api/service"
@@ -104,4 +105,6 @@ var KodaAPIExtraSet = wire.NewSet(
 
 // KodaDBSet is the placeholder provider set for the upcoming Koda DB product module.
 // Add Koda DB repositories, services, and handlers here when ready.
-var KodaDBSet = wire.NewSet()
+var KodaDBSet = wire.NewSet(
+	kodadbgrpc.NewSyncHandler,
+)

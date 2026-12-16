@@ -32,7 +32,8 @@ func NewReleaseHandler(releaseService ports.ReleaseService, cfg *config.Config) 
 
 // GetLatestRelease handles GET /releases/latest
 func (h *ReleaseHandler) GetLatestRelease(w http.ResponseWriter, r *http.Request) {
-	release, err := h.releaseService.GetLatestRelease(r.Context())
+	product := domain.NormalizeReleaseProduct(r.URL.Query().Get("product"))
+	release, err := h.releaseService.GetLatestRelease(r.Context(), product)
 	if err != nil {
 		ResponseError(w, r, err)
 		return
@@ -49,7 +50,8 @@ func (h *ReleaseHandler) GetReleaseByVersion(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	release, err := h.releaseService.GetReleaseByVersion(r.Context(), version)
+	product := domain.NormalizeReleaseProduct(r.URL.Query().Get("product"))
+	release, err := h.releaseService.GetReleaseByVersion(r.Context(), product, version)
 	if err != nil {
 		ResponseError(w, r, err)
 		return
@@ -61,6 +63,7 @@ func (h *ReleaseHandler) GetReleaseByVersion(w http.ResponseWriter, r *http.Requ
 // ListReleases handles GET /releases
 func (h *ReleaseHandler) ListReleases(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
+	product := domain.NormalizeReleaseProduct(q.Get("product"))
 	platformQuery := q.Get("platform")
 	var platformPtr *domain.ReleasePlatform
 	if platformQuery != "" {
@@ -83,7 +86,7 @@ func (h *ReleaseHandler) ListReleases(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 
-		paginated, err := h.releaseService.ListReleasesPaginated(r.Context(), platformPtr, page, limit)
+		paginated, err := h.releaseService.ListReleasesPaginated(r.Context(), product, platformPtr, page, limit)
 		if err != nil {
 			ResponseError(w, r, err)
 			return
@@ -93,7 +96,7 @@ func (h *ReleaseHandler) ListReleases(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	releases, err := h.releaseService.ListReleases(r.Context(), platformPtr)
+	releases, err := h.releaseService.ListReleases(r.Context(), product, platformPtr)
 	if err != nil {
 		ResponseError(w, r, err)
 		return

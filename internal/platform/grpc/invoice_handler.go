@@ -57,6 +57,7 @@ func (h *InvoiceHandler) CreateInvoice(ctx context.Context, req *pb.CreateInvoic
 		Type:          invType,
 		PlanID:        req.GetPlanId(),
 		PlanPricingID: req.GetPlanPricingId(),
+		Product:       req.GetProduct(),
 		Seats:         int(req.GetSeats()),
 		Price:         req.GetPrice(),
 		PaymentMethod: req.GetPaymentMethod(),
@@ -143,9 +144,21 @@ func (h *InvoiceHandler) GetPlans(ctx context.Context, req *pb.GetPlansRequest) 
 		return nil, status.Errorf(codes.Internal, "%v", err)
 	}
 
+	reqProduct := strings.TrimSpace(req.GetProduct())
+	filterProduct := ""
+	if reqProduct != "" && !strings.EqualFold(reqProduct, "all") {
+		filterProduct = domain.NormalizeProduct(reqProduct)
+	} else if reqProduct == "" {
+		filterProduct = domain.ProductAPI
+	}
+
 	var pbPlans []*pb.Plan
 	for _, p := range plans {
 		if p == nil {
+			continue
+		}
+		planProduct := domain.NormalizeProduct(p.Product)
+		if filterProduct != "" && planProduct != filterProduct {
 			continue
 		}
 		pbPricings := make([]*pb.PlanPricing, 0, len(p.Pricings))
@@ -170,6 +183,7 @@ func (h *InvoiceHandler) GetPlans(ctx context.Context, req *pb.GetPlansRequest) 
 			IncludedSeats: int32(p.IncludedSeats),
 			Features:      p.Features,
 			Pricings:      pbPricings,
+			Product:       domain.NormalizeProduct(p.Product),
 		})
 	}
 
@@ -384,6 +398,7 @@ func domainInvoiceToPB(inv *domain.Invoice) *pb.Invoice {
 		PlanId:         inv.PlanID,
 		PlanPricingId:  inv.PlanPricingID,
 		BillingPeriod:  inv.BillingPeriod,
+		Product:        domain.NormalizeProduct(inv.Product),
 		Type:           invType,
 		Amount:         int64(inv.TotalAmount),
 		Price:          inv.Price,

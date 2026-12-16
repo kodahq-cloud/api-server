@@ -43,9 +43,7 @@ func (r *invoiceRepository) CreateInvoice(ctx context.Context, inv *domain.Invoi
 	if inv.Type == "" {
 		inv.Type = domain.InvoiceTypeSubscription
 	}
-	if strings.TrimSpace(inv.Product) == "" {
-		inv.Product = "koda-api"
-	}
+	inv.Product = domain.NormalizeProduct(inv.Product)
 
 	query, args, err := r.builder.
 		Insert("invoices").
@@ -233,6 +231,7 @@ func (r *invoiceRepository) ClaimInvoicePaid(ctx context.Context, inv *domain.In
 
 type planDB struct {
 	ID            string `db:"id"`
+	Product       string `db:"product"`
 	Name          string `db:"name"`
 	Type          string `db:"type"`
 	MinSeats      int    `db:"min_seats"`
@@ -269,6 +268,7 @@ func (p *planDB) toDomain(pricings []domain.PlanPricing) *domain.Plan {
 	}
 	return &domain.Plan{
 		ID:            p.ID,
+		Product:       domain.NormalizeProduct(p.Product),
 		Name:          p.Name,
 		Type:          p.Type,
 		MinSeats:      p.MinSeats,
@@ -294,7 +294,7 @@ func (pp *planPricingDB) toDomain() domain.PlanPricing {
 
 func (r *invoiceRepository) GetPlans(ctx context.Context) ([]*domain.Plan, error) {
 	query, args, err := r.builder.
-		Select("id", "name", "type", "min_seats", "max_seats", "included_seats", "features", "is_active", "sort_order").
+		Select("id", "COALESCE(product, 'api') as product", "name", "type", "min_seats", "max_seats", "included_seats", "features", "is_active", "sort_order").
 		From("plans").
 		Where(sq.Eq{"is_active": true}).
 		OrderBy("sort_order ASC").
@@ -339,7 +339,7 @@ func (r *invoiceRepository) GetPlans(ctx context.Context) ([]*domain.Plan, error
 
 func (r *invoiceRepository) GetPlanByType(ctx context.Context, planType string) (*domain.Plan, error) {
 	query, args, err := r.builder.
-		Select("id", "name", "type", "min_seats", "max_seats", "included_seats", "features", "is_active", "sort_order").
+		Select("id", "COALESCE(product, 'api') as product", "name", "type", "min_seats", "max_seats", "included_seats", "features", "is_active", "sort_order").
 		From("plans").
 		Where(sq.Eq{"type": planType, "is_active": true}).
 		OrderBy("sort_order ASC").

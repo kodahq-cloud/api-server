@@ -16,19 +16,19 @@ type mockReleaseServiceGRPC struct {
 	tracked string
 }
 
-func (m *mockReleaseServiceGRPC) GetLatestRelease(ctx context.Context) (*domain.ReleaseDetailResponse, error) {
+func (m *mockReleaseServiceGRPC) GetLatestRelease(ctx context.Context, product string) (*domain.ReleaseDetailResponse, error) {
 	return m.latest, nil
 }
 
-func (m *mockReleaseServiceGRPC) GetReleaseByVersion(ctx context.Context, version string) (*domain.ReleaseDetailResponse, error) {
+func (m *mockReleaseServiceGRPC) GetReleaseByVersion(ctx context.Context, product, version string) (*domain.ReleaseDetailResponse, error) {
 	return m.latest, nil
 }
 
-func (m *mockReleaseServiceGRPC) ListReleases(ctx context.Context, platform *domain.ReleasePlatform) ([]*domain.ReleaseDetailResponse, error) {
+func (m *mockReleaseServiceGRPC) ListReleases(ctx context.Context, product string, platform *domain.ReleasePlatform) ([]*domain.ReleaseDetailResponse, error) {
 	return []*domain.ReleaseDetailResponse{m.latest}, nil
 }
 
-func (m *mockReleaseServiceGRPC) ListReleasesPaginated(ctx context.Context, platform *domain.ReleasePlatform, page, limit int) (*domain.PaginatedReleasesResponse, error) {
+func (m *mockReleaseServiceGRPC) ListReleasesPaginated(ctx context.Context, product string, platform *domain.ReleasePlatform, page, limit int) (*domain.PaginatedReleasesResponse, error) {
 	return &domain.PaginatedReleasesResponse{
 		Items:      []*domain.ReleaseDetailResponse{m.latest},
 		Total:      1,

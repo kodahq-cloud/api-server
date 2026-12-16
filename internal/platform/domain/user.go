@@ -14,6 +14,18 @@ const (
 	SubscriptionPlanPro  = "pro"
 )
 
+// UserSubscription stores per-product subscription state (e.g. "api", "db").
+type UserSubscription struct {
+	ID                 string     `db:"id" json:"id"`
+	UserID             string     `db:"user_id" json:"user_id"`
+	Product            string     `db:"product" json:"product"`
+	Plan               string     `db:"plan" json:"plan"`
+	CurrentPeriodStart *time.Time `db:"current_period_start" json:"current_period_start,omitempty"`
+	SubscriptionEndAt  *time.Time `db:"subscription_end_at" json:"subscription_end_at,omitempty"`
+	CreatedAt          time.Time  `db:"created_at" json:"created_at"`
+	UpdatedAt          time.Time  `db:"updated_at" json:"updated_at"`
+}
+
 // User entity
 type User struct {
 	ID                  string    `db:"id" json:"id"`
@@ -29,10 +41,13 @@ type User struct {
 	Timezone            string     `db:"timezone" json:"timezone"`
 	Language            string     `db:"language" json:"language"`
 	Theme               string     `db:"theme" json:"theme"`
-	Plan                string     `db:"plan" json:"plan"`
-	CurrentPeriodStart  *time.Time `db:"current_period_start" json:"current_period_start,omitempty"`
-	SubscriptionEndAt   *time.Time `db:"subscription_end_at" json:"subscription_end_at,omitempty"`
-	CreatedAt           time.Time  `db:"created_at" json:"created_at"`
+	Plan                 string     `db:"plan" json:"plan"`
+	CurrentPeriodStart   *time.Time `db:"current_period_start" json:"current_period_start,omitempty"`
+	SubscriptionEndAt    *time.Time `db:"subscription_end_at" json:"subscription_end_at,omitempty"`
+	DBPlan               string     `db:"-" json:"db_plan"`
+	DBCurrentPeriodStart *time.Time `db:"-" json:"db_current_period_start,omitempty"`
+	DBSubscriptionEndAt  *time.Time `db:"-" json:"db_subscription_end_at,omitempty"`
+	CreatedAt            time.Time  `db:"created_at" json:"created_at"`
 	UpdatedAt           time.Time  `db:"updated_at" json:"updated_at"`
 }
 
@@ -82,10 +97,13 @@ type UserResponse struct {
 	Timezone            string     `json:"timezone"`
 	Language            string     `json:"language"`
 	Theme               string     `json:"theme"`
-	Plan                string     `json:"plan"`
-	CurrentPeriodStart  *time.Time `json:"current_period_start,omitempty"`
-	SubscriptionEndAt   *time.Time `json:"subscription_end_at,omitempty"`
-	CreatedAt           time.Time  `json:"created_at"`
+	Plan                 string     `json:"plan"`
+	CurrentPeriodStart   *time.Time `json:"current_period_start,omitempty"`
+	SubscriptionEndAt    *time.Time `json:"subscription_end_at,omitempty"`
+	DBPlan               string     `json:"db_plan"`
+	DBCurrentPeriodStart *time.Time `json:"db_current_period_start,omitempty"`
+	DBSubscriptionEndAt  *time.Time `json:"db_subscription_end_at,omitempty"`
+	CreatedAt            time.Time  `json:"created_at"`
 	HasPassword         bool       `json:"has_password"`
 }
 
@@ -106,23 +124,30 @@ func (u *User) ToResponse() *UserResponse {
 	if plan == "" {
 		plan = SubscriptionPlanFree
 	}
+	dbPlan := u.DBPlan
+	if dbPlan == "" {
+		dbPlan = SubscriptionPlanFree
+	}
 	return &UserResponse{
-		ID:                  u.ID,
-		Name:                u.Name,
-		Email:               u.Email,
-		EmailVerified:       u.EmailVerified,
-		PublicKey:           u.PublicKey,
-		EncryptedPrivateKey: u.EncryptedPrivateKey,
-		Status:              u.Status,
-		BannedUntil:         u.BannedUntil,
-		BanReason:           u.BanReason,
-		Timezone:            tz,
-		Language:            lang,
-		Theme:               theme,
-		Plan:                plan,
-		CurrentPeriodStart:  u.CurrentPeriodStart,
-		SubscriptionEndAt:   u.SubscriptionEndAt,
-		CreatedAt:           u.CreatedAt,
-		HasPassword:         strings.TrimSpace(u.Password) != "",
+		ID:                   u.ID,
+		Name:                 u.Name,
+		Email:                u.Email,
+		EmailVerified:        u.EmailVerified,
+		PublicKey:            u.PublicKey,
+		EncryptedPrivateKey:  u.EncryptedPrivateKey,
+		Status:               u.Status,
+		BannedUntil:          u.BannedUntil,
+		BanReason:            u.BanReason,
+		Timezone:             tz,
+		Language:             lang,
+		Theme:                theme,
+		Plan:                 plan,
+		CurrentPeriodStart:   u.CurrentPeriodStart,
+		SubscriptionEndAt:    u.SubscriptionEndAt,
+		DBPlan:               dbPlan,
+		DBCurrentPeriodStart: u.DBCurrentPeriodStart,
+		DBSubscriptionEndAt:  u.DBSubscriptionEndAt,
+		CreatedAt:            u.CreatedAt,
+		HasPassword:          strings.TrimSpace(u.Password) != "",
 	}
 }

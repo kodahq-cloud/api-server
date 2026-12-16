@@ -20,19 +20,19 @@ type mockReleaseService struct {
 	releases      []*domain.ReleaseDetailResponse
 }
 
-func (m *mockReleaseService) GetLatestRelease(ctx context.Context) (*domain.ReleaseDetailResponse, error) {
+func (m *mockReleaseService) GetLatestRelease(ctx context.Context, product string) (*domain.ReleaseDetailResponse, error) {
 	return m.latestRelease, nil
 }
 
-func (m *mockReleaseService) GetReleaseByVersion(ctx context.Context, version string) (*domain.ReleaseDetailResponse, error) {
+func (m *mockReleaseService) GetReleaseByVersion(ctx context.Context, product, version string) (*domain.ReleaseDetailResponse, error) {
 	return m.latestRelease, nil
 }
 
-func (m *mockReleaseService) ListReleases(ctx context.Context, platform *domain.ReleasePlatform) ([]*domain.ReleaseDetailResponse, error) {
+func (m *mockReleaseService) ListReleases(ctx context.Context, product string, platform *domain.ReleasePlatform) ([]*domain.ReleaseDetailResponse, error) {
 	return m.releases, nil
 }
 
-func (m *mockReleaseService) ListReleasesPaginated(ctx context.Context, platform *domain.ReleasePlatform, page, limit int) (*domain.PaginatedReleasesResponse, error) {
+func (m *mockReleaseService) ListReleasesPaginated(ctx context.Context, product string, platform *domain.ReleasePlatform, page, limit int) (*domain.PaginatedReleasesResponse, error) {
 	return &domain.PaginatedReleasesResponse{
 		Items:      m.releases,
 		Total:      len(m.releases),

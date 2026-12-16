@@ -16,6 +16,10 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
+type userSubscriptionStore interface {
+	UpsertSubscription(ctx context.Context, sub *domain.UserSubscription) error
+}
+
 type invoiceService struct {
 	invoiceRepo      ports.InvoiceRepository
 	subscriptionHook ports.SubscriptionHook
@@ -65,7 +69,7 @@ func (s *invoiceService) CreateInvoice(ctx context.Context, workspaceID, userID 
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to verify user", err)
 	}
 
-	resolvedPlanID, resolvedPricingID, resolvedPrice, billingPeriod, durationDays := s.resolveUserProPlanPricing(ctx, req.PlanID, req.PlanPricingID, req.Price, req.Type, user)
+	resolvedPlanID, resolvedPricingID, resolvedPrice, billingPeriod, durationDays := s.resolveUserProPlanPricing(ctx, req.PlanID, req.PlanPricingID, req.Product, req.Price, req.Type, user)
 	req.Price = resolvedPrice
 
 	now := time.Now().UTC()
@@ -115,8 +119,12 @@ func (s *invoiceService) CreateInvoice(ctx context.Context, workspaceID, userID 
 
 	case domain.InvoiceTypeRenewal:
 		var pStart time.Time
-		if user.SubscriptionEndAt != nil && user.SubscriptionEndAt.After(now) {
-			pStart = *user.SubscriptionEndAt
+		existingEnd := user.SubscriptionEndAt
+		if domain.NormalizeProduct(req.Product) == domain.ProductDB {
+			existingEnd = user.DBSubscriptionEndAt
+		}
+		if existingEnd != nil && existingEnd.After(now) {
+			pStart = *existingEnd
 		} else {
 			pStart = now
 		}
@@ -141,10 +149,7 @@ func (s *invoiceService) CreateInvoice(ctx context.Context, workspaceID, userID 
 		wsIDPtr = &workspaceID
 	}
 
-	product := strings.TrimSpace(req.Product)
-	if product == "" {
-		product = "koda-api"
-	}
+	product := domain.NormalizeProduct(req.Product)
 
 	inv := &domain.Invoice{
 		ID:             invID.String(),
@@ -314,16 +319,30 @@ func (s *invoiceService) applyPaidSubscription(ctx context.Context, inv *domain.
 		return nil, domain.ErrInvoiceAlreadyPaid
 	}
 
-	user.Plan = domain.SubscriptionPlanPro
-	if user.CurrentPeriodStart == nil || user.SubscriptionEndAt == nil || !user.SubscriptionEndAt.After(now) {
-		user.CurrentPeriodStart = inv.PeriodStart
-	}
-	if user.SubscriptionEndAt != nil && user.SubscriptionEndAt.After(now) && inv.PeriodStart != nil && inv.PeriodEnd != nil {
-		added := inv.PeriodEnd.Sub(*inv.PeriodStart)
-		extended := user.SubscriptionEndAt.Add(added)
-		user.SubscriptionEndAt = &extended
+	if domain.NormalizeProduct(inv.Product) == domain.ProductDB {
+		user.DBPlan = domain.SubscriptionPlanPro
+		if user.DBCurrentPeriodStart == nil || user.DBSubscriptionEndAt == nil || !user.DBSubscriptionEndAt.After(now) {
+			user.DBCurrentPeriodStart = inv.PeriodStart
+		}
+		if user.DBSubscriptionEndAt != nil && user.DBSubscriptionEndAt.After(now) && inv.PeriodStart != nil && inv.PeriodEnd != nil {
+			added := inv.PeriodEnd.Sub(*inv.PeriodStart)
+			extended := user.DBSubscriptionEndAt.Add(added)
+			user.DBSubscriptionEndAt = &extended
+		} else {
+			user.DBSubscriptionEndAt = inv.PeriodEnd
+		}
 	} else {
-		user.SubscriptionEndAt = inv.PeriodEnd
+		user.Plan = domain.SubscriptionPlanPro
+		if user.CurrentPeriodStart == nil || user.SubscriptionEndAt == nil || !user.SubscriptionEndAt.After(now) {
+			user.CurrentPeriodStart = inv.PeriodStart
+		}
+		if user.SubscriptionEndAt != nil && user.SubscriptionEndAt.After(now) && inv.PeriodStart != nil && inv.PeriodEnd != nil {
+			added := inv.PeriodEnd.Sub(*inv.PeriodStart)
+			extended := user.SubscriptionEndAt.Add(added)
+			user.SubscriptionEndAt = &extended
+		} else {
+			user.SubscriptionEndAt = inv.PeriodEnd
+		}
 	}
 	user.UpdatedAt = now
 
@@ -332,6 +351,25 @@ func (s *invoiceService) applyPaidSubscription(ctx context.Context, inv *domain.
 		// Release the claim so a retry (e.g. Duitku re-sending the callback) can succeed.
 		revertClaim()
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to update user subscription on payment", err)
+	}
+
+	if subStore, ok := s.userRepo.(userSubscriptionStore); ok {
+		product := domain.NormalizeProduct(inv.Product)
+		sub := &domain.UserSubscription{
+			UserID:  user.ID,
+			Product: product,
+			Plan:    domain.SubscriptionPlanPro,
+		}
+		if product == domain.ProductDB {
+			sub.CurrentPeriodStart = user.DBCurrentPeriodStart
+			sub.SubscriptionEndAt = user.DBSubscriptionEndAt
+		} else {
+			sub.CurrentPeriodStart = user.CurrentPeriodStart
+			sub.SubscriptionEndAt = user.SubscriptionEndAt
+		}
+		if subErr := subStore.UpsertSubscription(ctx, sub); subErr != nil {
+			log.Warn().Err(subErr).Str("user_id", user.ID).Str("product", product).Msg("Failed to upsert user_subscriptions record")
+		}
 	}
 
 	// Notify product modules so connected clients refresh subscription state
@@ -499,7 +537,8 @@ func addBillingDuration(start time.Time, billingPeriod string, durationDays int)
 	return start.AddDate(0, 1, 0)
 }
 
-func (s *invoiceService) resolveUserProPlanPricing(ctx context.Context, planID, planPricingID string, reqPrice float64, invType domain.InvoiceType, user *domain.User) (string, string, float64, string, int) {
+func (s *invoiceService) resolveUserProPlanPricing(ctx context.Context, planID, planPricingID, product string, reqPrice float64, invType domain.InvoiceType, user *domain.User) (string, string, float64, string, int) {
+	targetProduct := domain.NormalizeProduct(product)
 	var plans []*domain.Plan
 	if s.invoiceRepo != nil {
 		if dbPlans, err := s.invoiceRepo.GetPlans(ctx); err == nil && len(dbPlans) > 0 {
@@ -512,7 +551,7 @@ func (s *invoiceService) resolveUserProPlanPricing(ctx context.Context, planID, 
 
 	var proMonthly, proYearly *domain.PlanPricing
 	for _, p := range plans {
-		if p == nil || p.Type != "pro" {
+		if p == nil || p.Type != "pro" || domain.NormalizeProduct(p.Product) != targetProduct {
 			continue
 		}
 		for i := range p.Pricings {

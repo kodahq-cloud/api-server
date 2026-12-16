@@ -11,6 +11,7 @@ import (
 	grpc3 "github.com/kodahq-cloud/api-server/internal/adapters/grpc"
 	"github.com/kodahq-cloud/api-server/internal/adapters/http"
 	grpc2 "github.com/kodahq-cloud/api-server/internal/apps/koda_api/grpc"
+	kodadbgrpc "github.com/kodahq-cloud/api-server/internal/apps/koda_db/grpc"
 	handler2 "github.com/kodahq-cloud/api-server/internal/apps/koda_api/http/handler"
 	postgres2 "github.com/kodahq-cloud/api-server/internal/apps/koda_api/repository/postgres"
 	service2 "github.com/kodahq-cloud/api-server/internal/apps/koda_api/service"
@@ -148,7 +149,8 @@ func InitializeApplication(cfg *config.Config) (*Application, error) {
 	chatHandler := grpc2.NewChatHandler(chatService, eventBus)
 	grpcReleaseHandler := grpc.NewReleaseHandler(releaseService)
 	grpcFeedbackHandler := grpc.NewFeedbackHandler(feedbackService)
-	server, err := grpc3.NewServer(cfg, tokenMaker, grpcAuthHandler, grpcWorkspaceHandler, grpcProjectHandler, grpcInvoiceHandler, eventHandler, chatHandler, grpcReleaseHandler, grpcFeedbackHandler, sessionValidator)
+	dbSyncHandler := kodadbgrpc.NewSyncHandler(db)
+	server, err := grpc3.NewServer(cfg, tokenMaker, grpcAuthHandler, grpcWorkspaceHandler, grpcProjectHandler, grpcInvoiceHandler, eventHandler, chatHandler, grpcReleaseHandler, grpcFeedbackHandler, dbSyncHandler, sessionValidator)
 	if err != nil {
 		return nil, err
 	}

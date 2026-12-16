@@ -18,19 +18,19 @@ type mockReleaseRepo struct {
 	deletedID       string
 }
 
-func (m *mockReleaseRepo) GetLatestRelease(ctx context.Context) (*domain.AppRelease, error) {
+func (m *mockReleaseRepo) GetLatestRelease(ctx context.Context, product string) (*domain.AppRelease, error) {
 	return m.latestRelease, nil
 }
 
-func (m *mockReleaseRepo) GetReleaseByVersion(ctx context.Context, version string) (*domain.AppRelease, error) {
+func (m *mockReleaseRepo) GetReleaseByVersion(ctx context.Context, product, version string) (*domain.AppRelease, error) {
 	return m.releaseByVer, nil
 }
 
-func (m *mockReleaseRepo) ListReleases(ctx context.Context, platform *domain.ReleasePlatform) ([]*domain.AppRelease, error) {
+func (m *mockReleaseRepo) ListReleases(ctx context.Context, product string, platform *domain.ReleasePlatform) ([]*domain.AppRelease, error) {
 	return m.releases, nil
 }
 
-func (m *mockReleaseRepo) ListReleasesPaginated(ctx context.Context, platform *domain.ReleasePlatform, page, limit int) ([]*domain.AppRelease, int, error) {
+func (m *mockReleaseRepo) ListReleasesPaginated(ctx context.Context, product string, platform *domain.ReleasePlatform, page, limit int) ([]*domain.AppRelease, int, error) {
 	return m.releases, len(m.releases), nil
 }
 
@@ -136,7 +136,7 @@ func TestReleaseService_GetLatestRelease(t *testing.T) {
 	repo := &mockReleaseRepo{latestRelease: mockRel}
 	svc := service.NewReleaseService(repo, nil)
 
-	resp, err := svc.GetLatestRelease(context.Background())
+	resp, err := svc.GetLatestRelease(context.Background(), domain.ReleaseProductAPI)
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}

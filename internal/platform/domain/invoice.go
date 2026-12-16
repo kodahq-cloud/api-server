@@ -1,6 +1,24 @@
 package domain
 
-import "time"
+import (
+	"strings"
+	"time"
+)
+
+const (
+	ProductAPI = "api"
+	ProductDB  = "db"
+)
+
+// NormalizeProduct canonicalizes product identifiers to "api" or "db".
+func NormalizeProduct(product string) string {
+	switch strings.ToLower(strings.TrimSpace(product)) {
+	case "db", "koda-db", "koda_db":
+		return ProductDB
+	default:
+		return ProductAPI
+	}
+}
 
 type InvoiceStatus string
 
@@ -57,6 +75,7 @@ type PlanPricing struct {
 
 type Plan struct {
 	ID            string        `json:"id"`
+	Product       string        `json:"product,omitempty"`
 	Name          string        `json:"name"`
 	Type          string        `json:"type"`
 	MinSeats      int           `json:"min_seats"`

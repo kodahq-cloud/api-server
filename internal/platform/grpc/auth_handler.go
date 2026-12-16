@@ -343,32 +343,45 @@ func domainUserToPB(user *domain.UserResponse) *pb.User {
 	if user == nil {
 		return nil
 	}
-	var curStart, subEnd string
+	var curStart, subEnd, dbCurStart, dbSubEnd string
 	if user.CurrentPeriodStart != nil {
 		curStart = user.CurrentPeriodStart.UTC().Format("2006-01-02T15:04:05Z07:00")
 	}
 	if user.SubscriptionEndAt != nil {
 		subEnd = user.SubscriptionEndAt.UTC().Format("2006-01-02T15:04:05Z07:00")
 	}
+	if user.DBCurrentPeriodStart != nil {
+		dbCurStart = user.DBCurrentPeriodStart.UTC().Format("2006-01-02T15:04:05Z07:00")
+	}
+	if user.DBSubscriptionEndAt != nil {
+		dbSubEnd = user.DBSubscriptionEndAt.UTC().Format("2006-01-02T15:04:05Z07:00")
+	}
 	plan := user.Plan
 	if plan == "" {
 		plan = domain.SubscriptionPlanFree
 	}
+	dbPlan := user.DBPlan
+	if dbPlan == "" {
+		dbPlan = domain.SubscriptionPlanFree
+	}
 	return &pb.User{
-		Id:                  user.ID,
-		Email:               user.Email,
-		Name:                user.Name,
-		PublicKey:           user.PublicKey,
-		EncryptedPrivateKey: user.EncryptedPrivateKey,
-		EmailVerified:       user.EmailVerified,
-		Timezone:            user.Timezone,
-		Language:            user.Language,
-		Theme:               user.Theme,
-		Plan:                plan,
-		CurrentPeriodStart:  curStart,
-		SubscriptionEndAt:   subEnd,
-		HasPassword:         user.HasPassword,
-		CreatedAt:           user.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
+		Id:                   user.ID,
+		Email:                user.Email,
+		Name:                 user.Name,
+		PublicKey:            user.PublicKey,
+		EncryptedPrivateKey:  user.EncryptedPrivateKey,
+		EmailVerified:        user.EmailVerified,
+		Timezone:             user.Timezone,
+		Language:             user.Language,
+		Theme:                user.Theme,
+		Plan:                 plan,
+		CurrentPeriodStart:   curStart,
+		SubscriptionEndAt:    subEnd,
+		DbPlan:               dbPlan,
+		DbCurrentPeriodStart: dbCurStart,
+		DbSubscriptionEndAt:  dbSubEnd,
+		HasPassword:          user.HasPassword,
+		CreatedAt:            user.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
 	}
 }
 

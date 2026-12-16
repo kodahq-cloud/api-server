@@ -26,8 +26,8 @@ func NewReleaseService(releaseRepo ports.ReleaseRepository, storage ports.Object
 	}
 }
 
-func (s *releaseService) GetLatestRelease(ctx context.Context) (*domain.ReleaseDetailResponse, error) {
-	rel, err := s.releaseRepo.GetLatestRelease(ctx)
+func (s *releaseService) GetLatestRelease(ctx context.Context, product string) (*domain.ReleaseDetailResponse, error) {
+	rel, err := s.releaseRepo.GetLatestRelease(ctx, product)
 	if err != nil {
 		return nil, err
 	}
@@ -35,8 +35,8 @@ func (s *releaseService) GetLatestRelease(ctx context.Context) (*domain.ReleaseD
 	return s.mapReleaseToResponse(ctx, rel), nil
 }
 
-func (s *releaseService) GetReleaseByVersion(ctx context.Context, version string) (*domain.ReleaseDetailResponse, error) {
-	rel, err := s.releaseRepo.GetReleaseByVersion(ctx, version)
+func (s *releaseService) GetReleaseByVersion(ctx context.Context, product, version string) (*domain.ReleaseDetailResponse, error) {
+	rel, err := s.releaseRepo.GetReleaseByVersion(ctx, product, version)
 	if err != nil {
 		return nil, err
 	}
@@ -44,8 +44,8 @@ func (s *releaseService) GetReleaseByVersion(ctx context.Context, version string
 	return s.mapReleaseToResponse(ctx, rel), nil
 }
 
-func (s *releaseService) ListReleases(ctx context.Context, platform *domain.ReleasePlatform) ([]*domain.ReleaseDetailResponse, error) {
-	releases, err := s.releaseRepo.ListReleases(ctx, platform)
+func (s *releaseService) ListReleases(ctx context.Context, product string, platform *domain.ReleasePlatform) ([]*domain.ReleaseDetailResponse, error) {
+	releases, err := s.releaseRepo.ListReleases(ctx, product, platform)
 	if err != nil {
 		return nil, err
 	}
@@ -58,7 +58,7 @@ func (s *releaseService) ListReleases(ctx context.Context, platform *domain.Rele
 	return responses, nil
 }
 
-func (s *releaseService) ListReleasesPaginated(ctx context.Context, platform *domain.ReleasePlatform, page, limit int) (*domain.PaginatedReleasesResponse, error) {
+func (s *releaseService) ListReleasesPaginated(ctx context.Context, product string, platform *domain.ReleasePlatform, page, limit int) (*domain.PaginatedReleasesResponse, error) {
 	if page < 1 {
 		page = 1
 	}
@@ -69,7 +69,7 @@ func (s *releaseService) ListReleasesPaginated(ctx context.Context, platform *do
 		limit = 50
 	}
 
-	releases, total, err := s.releaseRepo.ListReleasesPaginated(ctx, platform, page, limit)
+	releases, total, err := s.releaseRepo.ListReleasesPaginated(ctx, product, platform, page, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -122,9 +122,14 @@ func (s *releaseService) PublishRelease(ctx context.Context, req ports.PublishRe
 		return nil, domain.ErrInvalidInput
 	}
 
+	product := domain.NormalizeReleaseProduct(req.Product)
 	title := strings.TrimSpace(req.Title)
 	if title == "" {
-		title = fmt.Sprintf("Koda API Desktop v%s", version)
+		if product == domain.ReleaseProductDB {
+			title = fmt.Sprintf("Koda DB Desktop v%s", version)
+		} else {
+			title = fmt.Sprintf("Koda API Desktop v%s", version)
+		}
 	}
 
 	changelog := strings.TrimSpace(req.Changelog)
@@ -157,6 +162,7 @@ func (s *releaseService) PublishRelease(ctx context.Context, req ports.PublishRe
 	}
 
 	rel := &domain.AppRelease{
+		Product:    product,
 		Version:    version,
 		Title:      title,
 		Changelog:  changelog,
@@ -336,6 +342,7 @@ func (s *releaseService) mapReleaseToResponse(ctx context.Context, rel *domain.A
 
 	return &domain.ReleaseDetailResponse{
 		ID:         rel.ID,
+		Product:    domain.NormalizeReleaseProduct(rel.Product),
 		Version:    rel.Version,
 		Title:      rel.Title,
 		Changelog:  rel.Changelog,

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	kodaapigrpc "github.com/kodahq-cloud/api-server/internal/apps/koda_api/grpc"
+	kodadbgrpc "github.com/kodahq-cloud/api-server/internal/apps/koda_db/grpc"
 	"github.com/kodahq-cloud/api-server/internal/infrastructure/config"
 	platformgrpc "github.com/kodahq-cloud/api-server/internal/platform/grpc"
 	"github.com/kodahq-cloud/api-server/internal/platform/grpc/interceptor"
@@ -34,6 +35,7 @@ func NewServer(
 	chatHandler *kodaapigrpc.ChatHandler,
 	releaseHandler *platformgrpc.ReleaseHandler,
 	feedbackHandler *platformgrpc.FeedbackHandler,
+	dbSyncHandler *kodadbgrpc.SyncHandler,
 	sessionValidators ...ports.SessionValidator,
 ) (*Server, error) {
 	addr := fmt.Sprintf("%s:%s", cfg.GRPCHost, cfg.GRPCPort)
@@ -71,6 +73,7 @@ func NewServer(
 		EventHandler:     eventHandler,
 		ChatHandler:      chatHandler,
 	})
+	kodadbgrpc.RegisterServices(grpcServer, dbSyncHandler)
 
 	if cfg.AppEnv == "development" {
 		reflection.Register(grpcServer)

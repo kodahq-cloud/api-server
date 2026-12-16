@@ -18,6 +18,7 @@ type PublishReleaseDownloadInput struct {
 }
 
 type PublishReleaseRequest struct {
+	Product   string                        `json:"product,omitempty"`
 	Version   string                        `json:"version"`
 	Title     string                        `json:"title"`
 	Changelog string                        `json:"changelog"`
@@ -46,10 +47,10 @@ func (r ReleaseReviewRequest) EffectiveNote() string {
 }
 
 type ReleaseRepository interface {
-	GetLatestRelease(ctx context.Context) (*domain.AppRelease, error)
-	GetReleaseByVersion(ctx context.Context, version string) (*domain.AppRelease, error)
-	ListReleases(ctx context.Context, platform *domain.ReleasePlatform) ([]*domain.AppRelease, error)
-	ListReleasesPaginated(ctx context.Context, platform *domain.ReleasePlatform, page, limit int) ([]*domain.AppRelease, int, error)
+	GetLatestRelease(ctx context.Context, product string) (*domain.AppRelease, error)
+	GetReleaseByVersion(ctx context.Context, product, version string) (*domain.AppRelease, error)
+	ListReleases(ctx context.Context, product string, platform *domain.ReleasePlatform) ([]*domain.AppRelease, error)
+	ListReleasesPaginated(ctx context.Context, product string, platform *domain.ReleasePlatform, page, limit int) ([]*domain.AppRelease, int, error)
 	GetDownloadsByReleaseID(ctx context.Context, releaseID string) ([]domain.AppReleaseDownload, error)
 	IncrementDownloadCount(ctx context.Context, downloadID string) error
 	RecordDesktopHeartbeat(ctx context.Context, clientID, appVersion, platform string) error
@@ -65,10 +66,10 @@ type ReleaseRepository interface {
 }
 
 type ReleaseService interface {
-	GetLatestRelease(ctx context.Context) (*domain.ReleaseDetailResponse, error)
-	GetReleaseByVersion(ctx context.Context, version string) (*domain.ReleaseDetailResponse, error)
-	ListReleases(ctx context.Context, platform *domain.ReleasePlatform) ([]*domain.ReleaseDetailResponse, error)
-	ListReleasesPaginated(ctx context.Context, platform *domain.ReleasePlatform, page, limit int) (*domain.PaginatedReleasesResponse, error)
+	GetLatestRelease(ctx context.Context, product string) (*domain.ReleaseDetailResponse, error)
+	GetReleaseByVersion(ctx context.Context, product, version string) (*domain.ReleaseDetailResponse, error)
+	ListReleases(ctx context.Context, product string, platform *domain.ReleasePlatform) ([]*domain.ReleaseDetailResponse, error)
+	ListReleasesPaginated(ctx context.Context, product string, platform *domain.ReleasePlatform, page, limit int) (*domain.PaginatedReleasesResponse, error)
 	TrackDownload(ctx context.Context, downloadID string) error
 	RecordDesktopHeartbeat(ctx context.Context, clientID, appVersion, platform string) error
 	PublishRelease(ctx context.Context, req PublishReleaseRequest) (*domain.ReleaseDetailResponse, error)

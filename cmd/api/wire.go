@@ -29,6 +29,7 @@ func InitializeApplication(cfg *config.Config) (*Application, error) {
 		PlatformGRPCSet,
 		KodaAPISet,
 		KodaAPIExtraSet,
+		KodaDBSet,
 		httpadapter.NewRouter,
 		grpcadapter.NewServer,
 		NewApplication,

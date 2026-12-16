@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/kodahq-cloud/api-server/internal/platform/domain"
 	"github.com/kodahq-cloud/api-server/internal/platform/ports"
@@ -135,6 +136,7 @@ func (r *userRepository) FindByID(ctx context.Context, id string) (*domain.User,
 		return nil, fmt.Errorf("failed to get user by id: %w", err)
 	}
 
+	r.enrichUserSubscriptions(ctx, &user)
 	return &user, nil
 }
 
@@ -157,6 +159,7 @@ func (r *userRepository) FindByEmail(ctx context.Context, email string) (*domain
 		return nil, fmt.Errorf("failed to get user by email: %w", err)
 	}
 
+	r.enrichUserSubscriptions(ctx, &user)
 	return &user, nil
 }
 
@@ -179,4 +182,74 @@ func (r *userRepository) List(ctx context.Context, limit, offset int) ([]*domain
 	}
 
 	return users, nil
+}
+
+func (r *userRepository) UpsertSubscription(ctx context.Context, sub *domain.UserSubscription) error {
+	if sub == nil || sub.UserID == "" || sub.Product == "" {
+		return domain.ErrInvalidInput
+	}
+	if sub.ID == "" {
+		id, err := uuid.NewV7()
+		if err != nil {
+			id = uuid.Must(uuid.NewRandom())
+		}
+		sub.ID = id.String()
+	}
+	now := time.Now().UTC()
+	if sub.CreatedAt.IsZero() {
+		sub.CreatedAt = now
+	}
+	sub.UpdatedAt = now
+	if sub.Plan == "" {
+		sub.Plan = domain.SubscriptionPlanFree
+	}
+
+	_, err := r.db.ExecContext(ctx, `
+		INSERT INTO user_subscriptions (id, user_id, product, plan, current_period_start, subscription_end_at, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		ON CONFLICT (user_id, product) DO UPDATE SET
+			plan = EXCLUDED.plan,
+			current_period_start = EXCLUDED.current_period_start,
+			subscription_end_at = EXCLUDED.subscription_end_at,
+			updated_at = EXCLUDED.updated_at
+	`, sub.ID, sub.UserID, domain.NormalizeProduct(sub.Product), sub.Plan, sub.CurrentPeriodStart, sub.SubscriptionEndAt, sub.CreatedAt, sub.UpdatedAt)
+	if err != nil {
+		return fmt.Errorf("failed to upsert user subscription: %w", err)
+	}
+	return nil
+}
+
+func (r *userRepository) ListSubscriptions(ctx context.Context, userID string) ([]domain.UserSubscription, error) {
+	var subs []domain.UserSubscription
+	err := r.db.SelectContext(ctx, &subs, `
+		SELECT id, user_id, product, plan, current_period_start, subscription_end_at, created_at, updated_at
+		FROM user_subscriptions
+		WHERE user_id = $1
+	`, userID)
+	if err != nil {
+		return nil, err
+	}
+	return subs, nil
+}
+
+func (r *userRepository) enrichUserSubscriptions(ctx context.Context, u *domain.User) {
+	if u == nil || u.ID == "" {
+		return
+	}
+	subs, err := r.ListSubscriptions(ctx, u.ID)
+	if err != nil {
+		return
+	}
+	for _, s := range subs {
+		switch domain.NormalizeProduct(s.Product) {
+		case domain.ProductDB:
+			u.DBPlan = s.Plan
+			u.DBCurrentPeriodStart = s.CurrentPeriodStart
+			u.DBSubscriptionEndAt = s.SubscriptionEndAt
+		case domain.ProductAPI:
+			u.Plan = s.Plan
+			u.CurrentPeriodStart = s.CurrentPeriodStart
+			u.SubscriptionEndAt = s.SubscriptionEndAt
+		}
+	}
 }
