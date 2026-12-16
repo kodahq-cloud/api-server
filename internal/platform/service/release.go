@@ -233,9 +233,6 @@ func (s *releaseService) AdminUpdateReleaseChangelog(ctx context.Context, idOrVe
 	if rel == nil {
 		return nil, domain.ErrNotFound
 	}
-	if rel.Status != domain.ReleaseStatusPending {
-		return nil, utils.NewAppError(http.StatusConflict, "changelog can only be edited while release is pending")
-	}
 
 	updated, err := s.releaseRepo.UpdateReleaseChangelog(ctx, idOrVersion, changelog)
 	if err != nil {

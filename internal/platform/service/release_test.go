@@ -278,7 +278,7 @@ func TestReleaseService_AdminUpdateReleaseChangelog(t *testing.T) {
 		t.Fatalf("expected error for empty changelog")
 	}
 
-	// 3. Approved release changelog cannot be edited
+	// 3. Approved release changelog can also be edited
 	approvedRel := &domain.AppRelease{
 		ID:        "rel-2",
 		Version:   "0.2.0",
@@ -286,9 +286,13 @@ func TestReleaseService_AdminUpdateReleaseChangelog(t *testing.T) {
 		Status:    domain.ReleaseStatusApproved,
 	}
 	repo.releaseByVer = approvedRel
-	if _, err := svc.AdminUpdateReleaseChangelog(context.Background(), "rel-2", ports.UpdateReleaseChangelogRequest{
-		Changelog: "Should fail",
-	}); err == nil {
-		t.Fatalf("expected error when editing changelog of approved release")
+	updatedApproved, err := svc.AdminUpdateReleaseChangelog(context.Background(), "rel-2", ports.UpdateReleaseChangelogRequest{
+		Changelog: "Updated approved notes",
+	})
+	if err != nil {
+		t.Fatalf("expected approved changelog update to succeed, got %v", err)
+	}
+	if updatedApproved.Changelog != "Updated approved notes" {
+		t.Errorf("expected updated approved changelog, got %q", updatedApproved.Changelog)
 	}
 }

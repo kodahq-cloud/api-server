@@ -5,13 +5,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"net/http"
 	"strings"
 	"time"
 
 	"github.com/kodahq-cloud/api-server/internal/platform/domain"
 	"github.com/kodahq-cloud/api-server/internal/platform/ports"
-	"github.com/kodahq-cloud/api-server/pkg/utils"
 
 	sq "github.com/Masterminds/squirrel"
 	"github.com/google/uuid"
@@ -518,10 +516,6 @@ func (r *releaseRepository) UpdateReleaseChangelog(ctx context.Context, idOrVers
 	current, err := r.lockReleaseForUpdate(ctx, tx, idOrVersion)
 	if err != nil {
 		return nil, err
-	}
-
-	if current.Status != domain.ReleaseStatusPending {
-		return nil, utils.NewAppError(http.StatusConflict, "changelog can only be edited while release is pending")
 	}
 
 	var updated domain.AppRelease

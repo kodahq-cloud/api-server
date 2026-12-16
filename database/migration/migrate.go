@@ -22,12 +22,11 @@ import (
 // All modules share ONE version sequence and one schema_migrations table, so
 // versions (YYYYMMDDNN) must stay globally unique across folders.
 //
-//go:embed platform/*.sql koda_api/*.sql
+//go:embed platform/*.sql koda_api/*.sql koda_db/*.sql
 var embedded embed.FS
 
-// ModuleDirs lists module migration folders. Add "koda_db" here (and to the
-// go:embed directive above) when Koda DB gets its own tables.
-var ModuleDirs = []string{"platform", "koda_api"}
+// ModuleDirs lists module migration folders.
+var ModuleDirs = []string{"platform", "koda_api", "koda_db"}
 
 // MigrationFS is the merged, flat view of every module's migrations.
 var MigrationFS fs.FS = mustMerge(embedded, ModuleDirs)
