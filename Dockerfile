@@ -18,9 +18,12 @@ WORKDIR /workspace
 COPY go.mod go.sum ./
 RUN --mount=type=secret,id=github_token \
     if [ -s /run/secrets/github_token ]; then \
+        TOKEN="$(tr -d '\r\n' < /run/secrets/github_token)"; \
         export GIT_CONFIG_COUNT=1 \
-            GIT_CONFIG_KEY_0="url.https://x-access-token:$(cat /run/secrets/github_token)@github.com/.insteadOf" \
+            GIT_CONFIG_KEY_0="url.https://x-access-token:${TOKEN}@github.com/.insteadOf" \
             GIT_CONFIG_VALUE_0="https://github.com/"; \
+    else \
+        echo "WARNING: github_token build secret is empty; private Go modules will fail to authenticate"; \
     fi; \
     go mod download
 
