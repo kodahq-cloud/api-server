@@ -12,11 +12,13 @@ import (
 )
 
 type mockReleaseServiceGRPC struct {
-	latest  *domain.ReleaseDetailResponse
-	tracked string
+	latest      *domain.ReleaseDetailResponse
+	tracked     string
+	lastProduct string
 }
 
 func (m *mockReleaseServiceGRPC) GetLatestRelease(ctx context.Context, product string) (*domain.ReleaseDetailResponse, error) {
+	m.lastProduct = product
 	return m.latest, nil
 }
 
@@ -151,5 +153,19 @@ func TestReleaseHandler_CheckUpdate(t *testing.T) {
 	}
 	if resp.UpdateAvailable {
 		t.Errorf("expected update_available=false for same version")
+	}
+
+	// 4. Product "db" is forwarded to releaseService.GetLatestRelease
+	_, err = h.CheckUpdate(context.Background(), &pb.CheckUpdateRequest{
+		CurrentVersion: "1.0.0",
+		Platform:       "linux",
+		Arch:           "amd64",
+		Product:        "db",
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if svc.lastProduct != domain.ReleaseProductDB {
+		t.Errorf("expected product %q, got %q", domain.ReleaseProductDB, svc.lastProduct)
 	}
 }

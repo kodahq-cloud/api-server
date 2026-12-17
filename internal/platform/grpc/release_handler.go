@@ -26,7 +26,8 @@ func NewReleaseHandler(releaseService ports.ReleaseService) *ReleaseHandler {
 }
 
 func (h *ReleaseHandler) CheckUpdate(ctx context.Context, req *pb.CheckUpdateRequest) (*pb.CheckUpdateResponse, error) {
-	latest, err := h.releaseService.GetLatestRelease(ctx, domain.ReleaseProductAPI)
+	product := domain.NormalizeReleaseProduct(req.GetProduct())
+	latest, err := h.releaseService.GetLatestRelease(ctx, product)
 	if err != nil {
 		return nil, status.Errorf(codes.NotFound, "failed to get latest release: %v", err)
 	}
@@ -49,7 +50,8 @@ func (h *ReleaseHandler) CheckUpdate(ctx context.Context, req *pb.CheckUpdateReq
 }
 
 func (h *ReleaseHandler) GetLatestRelease(ctx context.Context, req *pb.GetLatestReleaseRequest) (*pb.GetLatestReleaseResponse, error) {
-	latest, err := h.releaseService.GetLatestRelease(ctx, domain.ReleaseProductAPI)
+	product := domain.NormalizeReleaseProduct(req.GetProduct())
+	latest, err := h.releaseService.GetLatestRelease(ctx, product)
 	if err != nil {
 		return nil, status.Errorf(codes.NotFound, "failed to get latest release: %v", err)
 	}
