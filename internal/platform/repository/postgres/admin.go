@@ -293,21 +293,41 @@ func (r *adminRepository) GrantUserPro(ctx context.Context, userID string, days 
 	return tx.Commit()
 }
 
-func (r *adminRepository) GetDashboardSummary(ctx context.Context) (*domain.DashboardSummary, error) {
+func (r *adminRepository) GetDashboardSummary(ctx context.Context, product string) (*domain.DashboardSummary, error) {
 	var summary domain.DashboardSummary
+	if strings.TrimSpace(product) == "" {
+		query := `
+			SELECT
+				(SELECT COUNT(*) FROM users) AS total_users,
+				(SELECT COUNT(*) FROM users WHERE plan = 'pro' AND (subscription_end_at IS NULL OR subscription_end_at > NOW())) AS pro_users,
+				(SELECT COUNT(*) FROM users WHERE plan != 'pro' OR (subscription_end_at IS NOT NULL AND subscription_end_at <= NOW())) AS free_users,
+				(SELECT COUNT(*) FROM workspaces WHERE deleted_at IS NULL) AS total_workspaces,
+				(SELECT COUNT(DISTINCT session_id) FROM web_visitor_sessions WHERE last_seen_at >= NOW() - INTERVAL '5 minutes') AS online_visitors,
+				(SELECT COUNT(*) FROM web_visitor_sessions WHERE visit_date = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date) AS today_visitors,
+				(SELECT COUNT(DISTINCT client_id) FROM desktop_active_sessions WHERE last_seen_at >= NOW() - INTERVAL '5 minutes') AS online_desktop,
+				(SELECT COUNT(*) FROM desktop_active_sessions WHERE visit_date = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date) AS today_desktop,
+				(SELECT COALESCE(SUM(download_count), 0) FROM app_release_downloads) AS total_downloads
+		`
+		if err := r.db.GetContext(ctx, &summary, query); err != nil {
+			return nil, err
+		}
+		return &summary, nil
+	}
+
+	normalized := domain.NormalizeProduct(product)
 	query := `
 		SELECT
 			(SELECT COUNT(*) FROM users) AS total_users,
-			(SELECT COUNT(*) FROM users WHERE plan = 'pro' AND (subscription_end_at IS NULL OR subscription_end_at > NOW())) AS pro_users,
-			(SELECT COUNT(*) FROM users WHERE plan != 'pro' OR (subscription_end_at IS NOT NULL AND subscription_end_at <= NOW())) AS free_users,
+			(SELECT COUNT(*) FROM user_subscriptions WHERE product = $1 AND plan = 'pro' AND (subscription_end_at IS NULL OR subscription_end_at > NOW())) AS pro_users,
+			GREATEST(0, (SELECT COUNT(*) FROM users) - (SELECT COUNT(*) FROM user_subscriptions WHERE product = $1 AND plan = 'pro' AND (subscription_end_at IS NULL OR subscription_end_at > NOW()))) AS free_users,
 			(SELECT COUNT(*) FROM workspaces WHERE deleted_at IS NULL) AS total_workspaces,
 			(SELECT COUNT(DISTINCT session_id) FROM web_visitor_sessions WHERE last_seen_at >= NOW() - INTERVAL '5 minutes') AS online_visitors,
 			(SELECT COUNT(*) FROM web_visitor_sessions WHERE visit_date = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date) AS today_visitors,
 			(SELECT COUNT(DISTINCT client_id) FROM desktop_active_sessions WHERE last_seen_at >= NOW() - INTERVAL '5 minutes') AS online_desktop,
 			(SELECT COUNT(*) FROM desktop_active_sessions WHERE visit_date = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date) AS today_desktop,
-			(SELECT COALESCE(SUM(download_count), 0) FROM app_release_downloads) AS total_downloads
+			(SELECT COALESCE(SUM(d.download_count), 0) FROM app_release_downloads d JOIN app_releases r ON r.id = d.release_id WHERE LOWER(COALESCE(NULLIF(r.product, ''), 'api')) = $1) AS total_downloads
 	`
-	if err := r.db.GetContext(ctx, &summary, query); err != nil {
+	if err := r.db.GetContext(ctx, &summary, query, normalized); err != nil {
 		return nil, err
 	}
 	return &summary, nil
@@ -328,7 +348,29 @@ func (r *adminRepository) GetDailyRegistrations(ctx context.Context, start, end 
 	return points, nil
 }
 
-func (r *adminRepository) GetDailyInvoiceMetrics(ctx context.Context, invoiceType string, start, end time.Time) ([]domain.DashboardDailyPoint, error) {
+func (r *adminRepository) GetDailyInvoiceMetrics(ctx context.Context, invoiceType, product string, start, end time.Time) ([]domain.DashboardDailyPoint, error) {
+	var points []domain.DashboardDailyPoint
+	if strings.TrimSpace(product) == "" {
+		query := `
+			SELECT
+				TO_CHAR(DATE(COALESCE(paid_at, created_at) AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS date,
+				COUNT(*) AS count,
+				COALESCE(SUM(total_amount), 0) AS revenue
+			FROM invoices
+			WHERE status = 'paid'
+			  AND type = $1
+			  AND COALESCE(paid_at, created_at) >= $2
+			  AND COALESCE(paid_at, created_at) < $3
+			GROUP BY DATE(COALESCE(paid_at, created_at) AT TIME ZONE 'UTC')
+			ORDER BY DATE(COALESCE(paid_at, created_at) AT TIME ZONE 'UTC') ASC
+		`
+		if err := r.db.SelectContext(ctx, &points, query, invoiceType, start, end); err != nil {
+			return nil, err
+		}
+		return points, nil
+	}
+
+	prodJSON := fmt.Sprintf("[%q]", domain.NormalizeProduct(product))
 	query := `
 		SELECT
 			TO_CHAR(DATE(COALESCE(paid_at, created_at) AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS date,
@@ -339,11 +381,11 @@ func (r *adminRepository) GetDailyInvoiceMetrics(ctx context.Context, invoiceTyp
 		  AND type = $1
 		  AND COALESCE(paid_at, created_at) >= $2
 		  AND COALESCE(paid_at, created_at) < $3
+		  AND COALESCE(products, jsonb_build_array(CASE WHEN LOWER(COALESCE(product, '')) IN ('db', 'koda-db', 'koda_db') THEN 'db' ELSE 'api' END)) @> $4::jsonb
 		GROUP BY DATE(COALESCE(paid_at, created_at) AT TIME ZONE 'UTC')
 		ORDER BY DATE(COALESCE(paid_at, created_at) AT TIME ZONE 'UTC') ASC
 	`
-	var points []domain.DashboardDailyPoint
-	if err := r.db.SelectContext(ctx, &points, query, invoiceType, start, end); err != nil {
+	if err := r.db.SelectContext(ctx, &points, query, invoiceType, start, end, prodJSON); err != nil {
 		return nil, err
 	}
 	return points, nil
@@ -393,16 +435,34 @@ func (r *adminRepository) GetDailyDesktopActive(ctx context.Context, start, end 
 	return points, nil
 }
 
-func (r *adminRepository) GetDailyDownloads(ctx context.Context, start, end time.Time) ([]domain.DashboardDailyPoint, error) {
-	query := `
-		SELECT TO_CHAR(DATE(created_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS date, COUNT(*) AS count
-		FROM app_release_download_events
-		WHERE created_at >= $1 AND created_at < $2
-		GROUP BY DATE(created_at AT TIME ZONE 'UTC')
-		ORDER BY DATE(created_at AT TIME ZONE 'UTC') ASC
-	`
+func (r *adminRepository) GetDailyDownloads(ctx context.Context, product string, start, end time.Time) ([]domain.DashboardDailyPoint, error) {
 	var points []domain.DashboardDailyPoint
-	if err := r.db.SelectContext(ctx, &points, query, start, end); err != nil {
+	if strings.TrimSpace(product) == "" {
+		query := `
+			SELECT TO_CHAR(DATE(created_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS date, COUNT(*) AS count
+			FROM app_release_download_events
+			WHERE created_at >= $1 AND created_at < $2
+			GROUP BY DATE(created_at AT TIME ZONE 'UTC')
+			ORDER BY DATE(created_at AT TIME ZONE 'UTC') ASC
+		`
+		if err := r.db.SelectContext(ctx, &points, query, start, end); err != nil {
+			return nil, err
+		}
+		return points, nil
+	}
+
+	normalized := domain.NormalizeProduct(product)
+	query := `
+		SELECT TO_CHAR(DATE(e.created_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS date, COUNT(*) AS count
+		FROM app_release_download_events e
+		JOIN app_release_downloads d ON d.id = e.download_id
+		JOIN app_releases r ON r.id = d.release_id
+		WHERE e.created_at >= $1 AND e.created_at < $2
+		  AND LOWER(COALESCE(NULLIF(r.product, ''), 'api')) = $3
+		GROUP BY DATE(e.created_at AT TIME ZONE 'UTC')
+		ORDER BY DATE(e.created_at AT TIME ZONE 'UTC') ASC
+	`
+	if err := r.db.SelectContext(ctx, &points, query, start, end, normalized); err != nil {
 		return nil, err
 	}
 	return points, nil

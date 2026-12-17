@@ -18,13 +18,13 @@ type AdminRepository interface {
 	GrantUserPro(ctx context.Context, userID string, days int, note string) error
 	BanUser(ctx context.Context, userID string, bannedUntil *time.Time, reason string) error
 	UnbanUser(ctx context.Context, userID string) error
-	GetDashboardSummary(ctx context.Context) (*domain.DashboardSummary, error)
+	GetDashboardSummary(ctx context.Context, product string) (*domain.DashboardSummary, error)
 	GetDailyRegistrations(ctx context.Context, start, end time.Time) ([]domain.DashboardDailyPoint, error)
-	GetDailyInvoiceMetrics(ctx context.Context, invoiceType string, start, end time.Time) ([]domain.DashboardDailyPoint, error)
+	GetDailyInvoiceMetrics(ctx context.Context, invoiceType, product string, start, end time.Time) ([]domain.DashboardDailyPoint, error)
 	RecordVisit(ctx context.Context, sessionID, path, userAgent string) error
 	GetDailyVisitors(ctx context.Context, start, end time.Time) ([]domain.DashboardDailyPoint, error)
 	GetDailyDesktopActive(ctx context.Context, start, end time.Time) ([]domain.DashboardDailyPoint, error)
-	GetDailyDownloads(ctx context.Context, start, end time.Time) ([]domain.DashboardDailyPoint, error)
+	GetDailyDownloads(ctx context.Context, product string, start, end time.Time) ([]domain.DashboardDailyPoint, error)
 	ListPlans(ctx context.Context) ([]domain.AdminPlan, error)
 	GetPlanByID(ctx context.Context, id string) (*domain.AdminPlan, error)
 	CreatePlan(ctx context.Context, plan domain.AdminPlan) (*domain.AdminPlan, error)
@@ -52,7 +52,7 @@ type AdminService interface {
 	GrantUserPro(ctx context.Context, userID string, req domain.AdminGrantProRequest) (*domain.AdminUserDetailResponse, error)
 	BanUser(ctx context.Context, userID string, req domain.AdminBanUserRequest) (*domain.AdminUserDetailResponse, error)
 	UnbanUser(ctx context.Context, userID string) (*domain.AdminUserDetailResponse, error)
-	GetDashboard(ctx context.Context, startDate, endDate string) (*domain.AdminDashboardResponse, error)
+	GetDashboard(ctx context.Context, startDate, endDate, product string) (*domain.AdminDashboardResponse, error)
 	RecordVisit(ctx context.Context, req domain.RecordVisitRequest, userAgent string) error
 	ListPlans(ctx context.Context) ([]domain.AdminPlan, error)
 	CreatePlan(ctx context.Context, req domain.AdminCreatePlanRequest) (*domain.AdminPlan, error)

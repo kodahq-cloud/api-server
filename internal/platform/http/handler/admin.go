@@ -425,7 +425,7 @@ func (h *AdminHandler) UnbanUser(w http.ResponseWriter, r *http.Request) {
 
 func (h *AdminHandler) GetDashboard(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	res, err := h.adminService.GetDashboard(r.Context(), q.Get("start_date"), q.Get("end_date"))
+	res, err := h.adminService.GetDashboard(r.Context(), q.Get("start_date"), q.Get("end_date"), q.Get("product"))
 	if err != nil {
 		ResponseError(w, r, err)
 		return

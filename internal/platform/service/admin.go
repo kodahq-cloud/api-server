@@ -403,7 +403,7 @@ func (s *adminService) UnbanUser(ctx context.Context, userID string) (*domain.Ad
 	return s.GetUserDetail(ctx, userID)
 }
 
-func (s *adminService) GetDashboard(ctx context.Context, startDateStr, endDateStr string) (*domain.AdminDashboardResponse, error) {
+func (s *adminService) GetDashboard(ctx context.Context, startDateStr, endDateStr, product string) (*domain.AdminDashboardResponse, error) {
 	now := time.Now().UTC()
 	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
 
@@ -437,7 +437,12 @@ func (s *adminService) GetDashboard(ctx context.Context, startDateStr, endDateSt
 
 	endExclusive := endDate.AddDate(0, 0, 1)
 
-	summary, err := s.repo.GetDashboardSummary(ctx)
+	normalizedProduct := ""
+	if trimmed := strings.TrimSpace(product); trimmed != "" && !strings.EqualFold(trimmed, "all") {
+		normalizedProduct = domain.NormalizeProduct(trimmed)
+	}
+
+	summary, err := s.repo.GetDashboardSummary(ctx, normalizedProduct)
 	if err != nil {
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to load dashboard summary", err)
 	}
@@ -446,11 +451,11 @@ func (s *adminService) GetDashboard(ctx context.Context, startDateStr, endDateSt
 	if err != nil {
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to load registration metrics", err)
 	}
-	upgradesRaw, err := s.repo.GetDailyInvoiceMetrics(ctx, string(domain.InvoiceTypeSubscription), startDate, endExclusive)
+	upgradesRaw, err := s.repo.GetDailyInvoiceMetrics(ctx, string(domain.InvoiceTypeSubscription), normalizedProduct, startDate, endExclusive)
 	if err != nil {
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to load upgrade metrics", err)
 	}
-	renewalsRaw, err := s.repo.GetDailyInvoiceMetrics(ctx, string(domain.InvoiceTypeRenewal), startDate, endExclusive)
+	renewalsRaw, err := s.repo.GetDailyInvoiceMetrics(ctx, string(domain.InvoiceTypeRenewal), normalizedProduct, startDate, endExclusive)
 	if err != nil {
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to load renewal metrics", err)
 	}
@@ -462,7 +467,7 @@ func (s *adminService) GetDashboard(ctx context.Context, startDateStr, endDateSt
 	if err != nil {
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to load desktop activity metrics", err)
 	}
-	downloadsRaw, err := s.repo.GetDailyDownloads(ctx, startDate, endExclusive)
+	downloadsRaw, err := s.repo.GetDailyDownloads(ctx, normalizedProduct, startDate, endExclusive)
 	if err != nil {
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to load download metrics", err)
 	}

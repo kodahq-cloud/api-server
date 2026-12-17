@@ -133,7 +133,7 @@ func (m *mockAdminRepo) GrantUserPro(ctx context.Context, userID string, days in
 	return nil
 }
 
-func (m *mockAdminRepo) GetDashboardSummary(ctx context.Context) (*domain.DashboardSummary, error) {
+func (m *mockAdminRepo) GetDashboardSummary(ctx context.Context, product string) (*domain.DashboardSummary, error) {
 	return m.summary, nil
 }
 
@@ -141,7 +141,7 @@ func (m *mockAdminRepo) GetDailyRegistrations(ctx context.Context, start, end ti
 	return m.registrations, nil
 }
 
-func (m *mockAdminRepo) GetDailyInvoiceMetrics(ctx context.Context, invoiceType string, start, end time.Time) ([]domain.DashboardDailyPoint, error) {
+func (m *mockAdminRepo) GetDailyInvoiceMetrics(ctx context.Context, invoiceType, product string, start, end time.Time) ([]domain.DashboardDailyPoint, error) {
 	if invoiceType == string(domain.InvoiceTypeSubscription) {
 		return m.upgrades, nil
 	}
@@ -160,7 +160,7 @@ func (m *mockAdminRepo) GetDailyDesktopActive(ctx context.Context, start, end ti
 	return m.desktopActive, nil
 }
 
-func (m *mockAdminRepo) GetDailyDownloads(ctx context.Context, start, end time.Time) ([]domain.DashboardDailyPoint, error) {
+func (m *mockAdminRepo) GetDailyDownloads(ctx context.Context, product string, start, end time.Time) ([]domain.DashboardDailyPoint, error) {
 	return m.downloads, nil
 }
 
@@ -409,7 +409,7 @@ func TestAdminService_GetDashboard_RangeValidationAndSeries(t *testing.T) {
 	svc := service.NewAdminService(repo, tokenMaker, cfg)
 
 	// Valid 3-day range
-	dash, err := svc.GetDashboard(context.Background(), "2026-12-01", "2026-12-03")
+	dash, err := svc.GetDashboard(context.Background(), "2026-12-01", "2026-12-03", "")
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
@@ -427,17 +427,17 @@ func TestAdminService_GetDashboard_RangeValidationAndSeries(t *testing.T) {
 	}
 
 	// Range exceeding 1 year must fail
-	if _, err := svc.GetDashboard(context.Background(), "2025-01-01", "2026-01-02"); err == nil {
+	if _, err := svc.GetDashboard(context.Background(), "2025-01-01", "2026-01-02", "all"); err == nil {
 		t.Errorf("expected error when range exceeds 1 year")
 	}
 
 	// Exactly 1 year is allowed
-	if _, err := svc.GetDashboard(context.Background(), "2025-01-01", "2026-01-01"); err != nil {
+	if _, err := svc.GetDashboard(context.Background(), "2025-01-01", "2026-01-01", "db"); err != nil {
 		t.Errorf("expected 1-year range to be allowed, got %v", err)
 	}
 
 	// end_date < start_date must fail
-	if _, err := svc.GetDashboard(context.Background(), "2026-12-05", "2026-12-01"); err == nil {
+	if _, err := svc.GetDashboard(context.Background(), "2026-12-05", "2026-12-01", "api"); err == nil {
 		t.Errorf("expected error when end_date < start_date")
 	}
 }
