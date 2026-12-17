@@ -36,6 +36,14 @@ func (d *dummyPaymentService) GetPaymentMethods(ctx context.Context, amount int6
 	}, nil
 }
 
+func (d *dummyPaymentService) CreateTransaction(ctx context.Context, req domain.PaymentTransactionRequest) (*domain.PaymentTransactionResponse, error) {
+	return &domain.PaymentTransactionResponse{Provider: "duitku", Reference: "REF123", Status: "pending", StatusCode: "00"}, nil
+}
+
+func (d *dummyPaymentService) CheckPaymentStatus(ctx context.Context, merchantOrderID string, provider ...string) (*domain.PaymentStatusResponse, error) {
+	return &domain.PaymentStatusResponse{Provider: "duitku", Status: "paid", IsPaid: true, StatusCode: "00"}, nil
+}
+
 func (d *dummyPaymentService) RequestTransaction(ctx context.Context, req domain.DuitkuInquiryRequest) (*domain.DuitkuInquiryResponse, error) {
 	return &domain.DuitkuInquiryResponse{Reference: "REF123", StatusCode: "00"}, nil
 }
@@ -72,6 +80,34 @@ func (d *dummyPaymentService) SetActivePaymentMethods(ctx context.Context, codes
 	return []domain.PaymentMethodConfig{
 		{Code: "NQ", Name: "Nobu QRIS", IsEnabled: true, SortOrder: 1},
 	}, nil
+}
+
+func (d *dummyPaymentService) SaveAdminPaymentMethodConfigs(ctx context.Context, items []domain.SavePaymentMethodConfigItem) ([]domain.AdminPaymentMethodItem, error) {
+	return []domain.AdminPaymentMethodItem{}, nil
+}
+
+func (d *dummyPaymentService) ListPaymentGroups(ctx context.Context) ([]domain.PaymentGroup, error) {
+	return []domain.PaymentGroup{}, nil
+}
+
+func (d *dummyPaymentService) CreatePaymentGroup(ctx context.Context, req domain.CreatePaymentGroupRequest) (*domain.PaymentGroup, error) {
+	return &domain.PaymentGroup{ID: "g1", Name: req.Name, SortOrder: req.SortOrder}, nil
+}
+
+func (d *dummyPaymentService) UpdatePaymentGroup(ctx context.Context, id string, req domain.UpdatePaymentGroupRequest) (*domain.PaymentGroup, error) {
+	return &domain.PaymentGroup{ID: id, Name: req.Name, SortOrder: req.SortOrder}, nil
+}
+
+func (d *dummyPaymentService) DeletePaymentGroup(ctx context.Context, id string) error {
+	return nil
+}
+
+func (d *dummyPaymentService) ReorderPaymentGroups(ctx context.Context, groupIDs []string) ([]domain.PaymentGroup, error) {
+	return []domain.PaymentGroup{}, nil
+}
+
+func (d *dummyPaymentService) SetGroupMinAmount(ctx context.Context, groupID string, minAmount int64) error {
+	return nil
 }
 
 type dummyInvoiceServiceForPayment struct {

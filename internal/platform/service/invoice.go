@@ -69,8 +69,12 @@ func (s *invoiceService) CreateInvoice(ctx context.Context, workspaceID, userID 
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to verify user", err)
 	}
 
-	resolvedPlanID, resolvedPricingID, resolvedPrice, billingPeriod, durationDays := s.resolveUserProPlanPricing(ctx, req.PlanID, req.PlanPricingID, req.Product, req.Price, req.Type, user)
+	resolvedPlanID, resolvedPricingID, resolvedPrice, billingPeriod, durationDays, resolvedProducts := s.resolveUserProPlanPricing(ctx, req.PlanID, req.PlanPricingID, req.Product, req.Price, req.Type, user)
 	req.Price = resolvedPrice
+	invProducts := domain.NormalizeProducts(resolvedProducts, req.Product)
+	if len(req.Products) > 0 && req.PlanID == "" && req.PlanPricingID == "" {
+		invProducts = domain.NormalizeProducts(req.Products, req.Product)
+	}
 
 	now := time.Now().UTC()
 	var periodStart, periodEnd *time.Time
@@ -149,7 +153,7 @@ func (s *invoiceService) CreateInvoice(ctx context.Context, workspaceID, userID 
 		wsIDPtr = &workspaceID
 	}
 
-	product := domain.NormalizeProduct(req.Product)
+	product := invProducts[0]
 
 	inv := &domain.Invoice{
 		ID:             invID.String(),
@@ -159,6 +163,7 @@ func (s *invoiceService) CreateInvoice(ctx context.Context, workspaceID, userID 
 		PlanPricingID:  resolvedPricingID,
 		BillingPeriod:  billingPeriod,
 		Product:        product,
+		Products:       domain.ProductList(invProducts),
 		Type:           req.Type,
 		Seats:          1,
 		Price:          req.Price,
@@ -319,29 +324,49 @@ func (s *invoiceService) applyPaidSubscription(ctx context.Context, inv *domain.
 		return nil, domain.ErrInvoiceAlreadyPaid
 	}
 
-	if domain.NormalizeProduct(inv.Product) == domain.ProductDB {
-		user.DBPlan = domain.SubscriptionPlanPro
-		if user.DBCurrentPeriodStart == nil || user.DBSubscriptionEndAt == nil || !user.DBSubscriptionEndAt.After(now) {
-			user.DBCurrentPeriodStart = inv.PeriodStart
-		}
-		if user.DBSubscriptionEndAt != nil && user.DBSubscriptionEndAt.After(now) && inv.PeriodStart != nil && inv.PeriodEnd != nil {
-			added := inv.PeriodEnd.Sub(*inv.PeriodStart)
-			extended := user.DBSubscriptionEndAt.Add(added)
-			user.DBSubscriptionEndAt = &extended
+	invProducts := domain.NormalizeProducts(inv.Products, inv.Product)
+	added := 30 * 24 * time.Hour
+	if inv.PeriodStart != nil && inv.PeriodEnd != nil && inv.PeriodEnd.After(*inv.PeriodStart) {
+		added = inv.PeriodEnd.Sub(*inv.PeriodStart)
+	}
+
+	for _, prod := range invProducts {
+		if prod == domain.ProductDB {
+			user.DBPlan = domain.SubscriptionPlanPro
+			if user.DBSubscriptionEndAt != nil && user.DBSubscriptionEndAt.After(now) {
+				if user.DBCurrentPeriodStart == nil {
+					start := now
+					user.DBCurrentPeriodStart = &start
+				}
+				extended := user.DBSubscriptionEndAt.Add(added)
+				user.DBSubscriptionEndAt = &extended
+			} else if inv.PeriodStart != nil && inv.PeriodStart.After(now) {
+				start := now
+				end := now.Add(added)
+				user.DBCurrentPeriodStart = &start
+				user.DBSubscriptionEndAt = &end
+			} else {
+				user.DBCurrentPeriodStart = inv.PeriodStart
+				user.DBSubscriptionEndAt = inv.PeriodEnd
+			}
 		} else {
-			user.DBSubscriptionEndAt = inv.PeriodEnd
-		}
-	} else {
-		user.Plan = domain.SubscriptionPlanPro
-		if user.CurrentPeriodStart == nil || user.SubscriptionEndAt == nil || !user.SubscriptionEndAt.After(now) {
-			user.CurrentPeriodStart = inv.PeriodStart
-		}
-		if user.SubscriptionEndAt != nil && user.SubscriptionEndAt.After(now) && inv.PeriodStart != nil && inv.PeriodEnd != nil {
-			added := inv.PeriodEnd.Sub(*inv.PeriodStart)
-			extended := user.SubscriptionEndAt.Add(added)
-			user.SubscriptionEndAt = &extended
-		} else {
-			user.SubscriptionEndAt = inv.PeriodEnd
+			user.Plan = domain.SubscriptionPlanPro
+			if user.SubscriptionEndAt != nil && user.SubscriptionEndAt.After(now) {
+				if user.CurrentPeriodStart == nil {
+					start := now
+					user.CurrentPeriodStart = &start
+				}
+				extended := user.SubscriptionEndAt.Add(added)
+				user.SubscriptionEndAt = &extended
+			} else if inv.PeriodStart != nil && inv.PeriodStart.After(now) {
+				start := now
+				end := now.Add(added)
+				user.CurrentPeriodStart = &start
+				user.SubscriptionEndAt = &end
+			} else {
+				user.CurrentPeriodStart = inv.PeriodStart
+				user.SubscriptionEndAt = inv.PeriodEnd
+			}
 		}
 	}
 	user.UpdatedAt = now
@@ -354,21 +379,22 @@ func (s *invoiceService) applyPaidSubscription(ctx context.Context, inv *domain.
 	}
 
 	if subStore, ok := s.userRepo.(userSubscriptionStore); ok {
-		product := domain.NormalizeProduct(inv.Product)
-		sub := &domain.UserSubscription{
-			UserID:  user.ID,
-			Product: product,
-			Plan:    domain.SubscriptionPlanPro,
-		}
-		if product == domain.ProductDB {
-			sub.CurrentPeriodStart = user.DBCurrentPeriodStart
-			sub.SubscriptionEndAt = user.DBSubscriptionEndAt
-		} else {
-			sub.CurrentPeriodStart = user.CurrentPeriodStart
-			sub.SubscriptionEndAt = user.SubscriptionEndAt
-		}
-		if subErr := subStore.UpsertSubscription(ctx, sub); subErr != nil {
-			log.Warn().Err(subErr).Str("user_id", user.ID).Str("product", product).Msg("Failed to upsert user_subscriptions record")
+		for _, product := range invProducts {
+			sub := &domain.UserSubscription{
+				UserID:  user.ID,
+				Product: product,
+				Plan:    domain.SubscriptionPlanPro,
+			}
+			if product == domain.ProductDB {
+				sub.CurrentPeriodStart = user.DBCurrentPeriodStart
+				sub.SubscriptionEndAt = user.DBSubscriptionEndAt
+			} else {
+				sub.CurrentPeriodStart = user.CurrentPeriodStart
+				sub.SubscriptionEndAt = user.SubscriptionEndAt
+			}
+			if subErr := subStore.UpsertSubscription(ctx, sub); subErr != nil {
+				log.Warn().Err(subErr).Str("user_id", user.ID).Str("product", product).Msg("Failed to upsert user_subscriptions record")
+			}
 		}
 	}
 
@@ -537,7 +563,7 @@ func addBillingDuration(start time.Time, billingPeriod string, durationDays int)
 	return start.AddDate(0, 1, 0)
 }
 
-func (s *invoiceService) resolveUserProPlanPricing(ctx context.Context, planID, planPricingID, product string, reqPrice float64, invType domain.InvoiceType, user *domain.User) (string, string, float64, string, int) {
+func (s *invoiceService) resolveUserProPlanPricing(ctx context.Context, planID, planPricingID, product string, reqPrice float64, invType domain.InvoiceType, user *domain.User) (string, string, float64, string, int, []string) {
 	targetProduct := domain.NormalizeProduct(product)
 	var plans []*domain.Plan
 	if s.invoiceRepo != nil {
@@ -550,10 +576,12 @@ func (s *invoiceService) resolveUserProPlanPricing(ctx context.Context, planID, 
 	}
 
 	var proMonthly, proYearly *domain.PlanPricing
+	var proMonthlyProducts, proYearlyProducts []string
 	for _, p := range plans {
-		if p == nil || p.Type != "pro" || domain.NormalizeProduct(p.Product) != targetProduct {
+		if p == nil || !domain.HasProduct(p.Products, p.Product, targetProduct) {
 			continue
 		}
+		planProducts := domain.NormalizeProducts(p.Products, p.Product)
 		for i := range p.Pricings {
 			pr := p.Pricings[i]
 			if planPricingID != "" && pr.ID == planPricingID {
@@ -561,39 +589,44 @@ func (s *invoiceService) resolveUserProPlanPricing(ctx context.Context, planID, 
 				if period == "" {
 					period = "monthly"
 				}
-				return p.ID, pr.ID, pr.DiscountedPricePerSeat, period, pr.DurationDays
+				return p.ID, pr.ID, pr.DiscountedPricePerSeat, period, pr.DurationDays, planProducts
 			}
-			if planID != "" && pr.ID == planID {
+			if planID != "" && (pr.ID == planID || (planPricingID == "" && p.ID == planID)) {
 				period := pr.BillingPeriod
 				if period == "" {
 					period = "monthly"
 				}
-				return p.ID, pr.ID, pr.DiscountedPricePerSeat, period, pr.DurationDays
+				return p.ID, pr.ID, pr.DiscountedPricePerSeat, period, pr.DurationDays, planProducts
+			}
+			if p.Type != "pro" {
+				continue
 			}
 			if strings.EqualFold(pr.BillingPeriod, "yearly") {
 				cp := pr
 				proYearly = &cp
+				proYearlyProducts = planProducts
 			} else if proMonthly == nil {
 				cp := pr
 				proMonthly = &cp
+				proMonthlyProducts = planProducts
 			}
 		}
 	}
 
 	if reqPrice > 0 {
 		if proYearly != nil && math.Abs(reqPrice-proYearly.DiscountedPricePerSeat) < 0.01 {
-			return proYearly.PlanID, proYearly.ID, proYearly.DiscountedPricePerSeat, "yearly", proYearly.DurationDays
+			return proYearly.PlanID, proYearly.ID, proYearly.DiscountedPricePerSeat, "yearly", proYearly.DurationDays, proYearlyProducts
 		}
 		if proMonthly != nil && math.Abs(reqPrice-proMonthly.DiscountedPricePerSeat) < 0.01 {
-			return proMonthly.PlanID, proMonthly.ID, proMonthly.DiscountedPricePerSeat, "monthly", proMonthly.DurationDays
+			return proMonthly.PlanID, proMonthly.ID, proMonthly.DiscountedPricePerSeat, "monthly", proMonthly.DurationDays, proMonthlyProducts
 		}
 	}
 
 	if user != nil && user.SubscriptionEndAt != nil && user.CurrentPeriodStart != nil && user.SubscriptionEndAt.Sub(*user.CurrentPeriodStart) > 60*24*time.Hour && proYearly != nil && proYearly.DiscountedPricePerSeat > 0 {
-		return proYearly.PlanID, proYearly.ID, proYearly.DiscountedPricePerSeat, "yearly", proYearly.DurationDays
+		return proYearly.PlanID, proYearly.ID, proYearly.DiscountedPricePerSeat, "yearly", proYearly.DurationDays, proYearlyProducts
 	}
 	if proMonthly != nil && proMonthly.DiscountedPricePerSeat > 0 {
-		return proMonthly.PlanID, proMonthly.ID, proMonthly.DiscountedPricePerSeat, "monthly", proMonthly.DurationDays
+		return proMonthly.PlanID, proMonthly.ID, proMonthly.DiscountedPricePerSeat, "monthly", proMonthly.DurationDays, proMonthlyProducts
 	}
-	return "plan_pro", "plan_pro_monthly", 30000.0, "monthly", 30
+	return "plan_pro", "plan_pro_monthly", 30000.0, "monthly", 30, []string{targetProduct}
 }

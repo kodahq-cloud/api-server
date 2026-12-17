@@ -536,11 +536,14 @@ func (s *adminService) CreatePlan(ctx context.Context, req domain.AdminCreatePla
 		return nil, utils.NewAppError(http.StatusBadRequest, "min_seats cannot exceed max_seats", domain.ErrInvalidInput)
 	}
 
-	product := domain.NormalizeProduct(req.Product)
+	products := domain.NormalizeProducts(req.Products, req.Product)
+	product := products[0]
 
 	id := strings.TrimSpace(req.ID)
 	if id == "" {
-		if product != domain.ProductAPI {
+		if len(products) > 1 {
+			id = generatePlanID(strings.Join(products, "_")+"_"+planType, "")
+		} else if product != domain.ProductAPI {
 			id = generatePlanID(product+"_"+planType, "")
 		} else {
 			id = generatePlanID(planType, "")
@@ -555,6 +558,7 @@ func (s *adminService) CreatePlan(ctx context.Context, req domain.AdminCreatePla
 	plan := domain.AdminPlan{
 		ID:            id,
 		Product:       product,
+		Products:      products,
 		Name:          name,
 		Type:          planType,
 		MinSeats:      req.MinSeats,
@@ -590,8 +594,14 @@ func (s *adminService) UpdatePlan(ctx context.Context, id string, req domain.Adm
 	}
 
 	updated := *existing
-	if req.Product != nil {
-		updated.Product = domain.NormalizeProduct(*req.Product)
+	if req.Products != nil {
+		products := domain.NormalizeProducts(*req.Products, updated.Product)
+		updated.Products = products
+		updated.Product = products[0]
+	} else if req.Product != nil {
+		products := domain.NormalizeProducts(nil, *req.Product)
+		updated.Products = products
+		updated.Product = products[0]
 	}
 	if req.Name != nil {
 		trimmed := strings.TrimSpace(*req.Name)

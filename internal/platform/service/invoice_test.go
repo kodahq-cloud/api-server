@@ -423,3 +423,57 @@ func TestInvoiceService_MidCycleRenewalExtendsUserSubscription(t *testing.T) {
 		t.Errorf("expected ~18 months remaining (~547 days), got %v", remainingAfterRenew)
 	}
 }
+
+func TestInvoiceService_MultiProductBundleExtendsExistingDBPro(t *testing.T) {
+	ctx := context.Background()
+	invRepo := newMockInvoiceRepository()
+	userRepo := newMockUserRepository()
+	svc := service.NewInvoiceService(invRepo, nil, userRepo)
+
+	now := time.Now().UTC()
+	dbStart := now.AddDate(0, 0, -10)
+	dbEnd := now.AddDate(0, 0, 20)
+
+	_ = userRepo.Create(ctx, &domain.User{
+		ID:                   "usr-bundle",
+		Email:                "bundle@test.com",
+		Name:                 "Bundle User",
+		Plan:                 domain.SubscriptionPlanFree,
+		DBPlan:               domain.SubscriptionPlanPro,
+		DBCurrentPeriodStart: &dbStart,
+		DBSubscriptionEndAt:  &dbEnd,
+	})
+
+	inv, err := svc.CreateInvoice(ctx, "", "usr-bundle", ports.CreateInvoiceRequest{
+		Type:     domain.InvoiceTypeSubscription,
+		Product:  domain.ProductAPI,
+		Products: []string{domain.ProductAPI, domain.ProductDB},
+		Price:    30000.0,
+	})
+	if err != nil {
+		t.Fatalf("expected bundle invoice creation to succeed, got %v", err)
+	}
+	if len(inv.Products) != 2 || inv.Products[0] != domain.ProductAPI || inv.Products[1] != domain.ProductDB {
+		t.Fatalf("expected invoice products [api db], got %v", inv.Products)
+	}
+
+	if _, err := svc.PayInvoice(ctx, inv.ID, "usr-bundle", "QR"); err != nil {
+		t.Fatalf("expected pay bundle invoice to succeed, got %v", err)
+	}
+
+	u, err := userRepo.FindByID(ctx, "usr-bundle")
+	if err != nil {
+		t.Fatalf("failed to find user: %v", err)
+	}
+	if u.Plan != domain.SubscriptionPlanPro || u.SubscriptionEndAt == nil {
+		t.Errorf("expected API plan to be active pro, got plan=%s end=%v", u.Plan, u.SubscriptionEndAt)
+	}
+	if u.DBPlan != domain.SubscriptionPlanPro || u.DBSubscriptionEndAt == nil {
+		t.Errorf("expected DB plan to remain active pro, got db_plan=%s db_end=%v", u.DBPlan, u.DBSubscriptionEndAt)
+	}
+	// DB was already active with 20 days remaining; paying a 30-day bundle should extend it to ~50 days
+	dbRemaining := u.DBSubscriptionEndAt.Sub(now)
+	if dbRemaining < 48*24*time.Hour || dbRemaining > 52*24*time.Hour {
+		t.Errorf("expected DB subscription to be extended to ~50 days, got %v", dbRemaining)
+	}
+}

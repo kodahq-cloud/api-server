@@ -58,6 +58,7 @@ func (h *InvoiceHandler) CreateInvoice(ctx context.Context, req *pb.CreateInvoic
 		PlanID:        req.GetPlanId(),
 		PlanPricingID: req.GetPlanPricingId(),
 		Product:       req.GetProduct(),
+		Products:      req.GetProducts(),
 		Seats:         int(req.GetSeats()),
 		Price:         req.GetPrice(),
 		PaymentMethod: req.GetPaymentMethod(),
@@ -99,6 +100,7 @@ func (h *InvoiceHandler) ListInvoices(ctx context.Context, req *pb.ListInvoicesR
 		Status:      req.GetStatus(),
 		Statuses:    req.GetStatuses(),
 		Search:      req.GetSearch(),
+		Product:     req.GetProduct(),
 		Page:        int(req.GetPage()),
 		Limit:       int(req.GetLimit()),
 	}
@@ -157,10 +159,10 @@ func (h *InvoiceHandler) GetPlans(ctx context.Context, req *pb.GetPlansRequest) 
 		if p == nil {
 			continue
 		}
-		planProduct := domain.NormalizeProduct(p.Product)
-		if filterProduct != "" && planProduct != filterProduct {
+		if filterProduct != "" && !domain.HasProduct(p.Products, p.Product, filterProduct) {
 			continue
 		}
+		planProducts := domain.NormalizeProducts(p.Products, p.Product)
 		pbPricings := make([]*pb.PlanPricing, 0, len(p.Pricings))
 		for _, pr := range p.Pricings {
 			pbPricings = append(pbPricings, &pb.PlanPricing{
@@ -183,7 +185,8 @@ func (h *InvoiceHandler) GetPlans(ctx context.Context, req *pb.GetPlansRequest) 
 			IncludedSeats: int32(p.IncludedSeats),
 			Features:      p.Features,
 			Pricings:      pbPricings,
-			Product:       domain.NormalizeProduct(p.Product),
+			Product:       planProducts[0],
+			Products:      planProducts,
 		})
 	}
 
@@ -205,10 +208,41 @@ func (h *InvoiceHandler) GetPaymentMethods(ctx context.Context, req *pb.GetPayme
 	var pbFees []*pb.PaymentFeeItem
 	for _, fee := range resp.PaymentFee {
 		pbFees = append(pbFees, &pb.PaymentFeeItem{
-			PaymentMethod: fee.PaymentMethod,
-			PaymentName:   fee.PaymentName,
-			PaymentImage:  fee.PaymentImage,
-			TotalFee:      fee.TotalFee,
+			PaymentMethod:  fee.PaymentMethod,
+			PaymentName:    fee.PaymentName,
+			PaymentImage:   fee.PaymentImage,
+			TotalFee:       fee.TotalFee,
+			GroupId:        fee.GroupID,
+			GroupName:      fee.GroupName,
+			GroupSortOrder: int32(fee.GroupSortOrder),
+			SortOrder:      int32(fee.SortOrder),
+			MinAmount:      fee.MinAmount,
+			Provider:       fee.Provider,
+		})
+	}
+
+	var pbGroups []*pb.PaymentMethodGroupItem
+	for _, grp := range resp.Groups {
+		grpMethods := make([]*pb.PaymentFeeItem, 0, len(grp.Methods))
+		for _, fee := range grp.Methods {
+			grpMethods = append(grpMethods, &pb.PaymentFeeItem{
+				PaymentMethod:  fee.PaymentMethod,
+				PaymentName:    fee.PaymentName,
+				PaymentImage:   fee.PaymentImage,
+				TotalFee:       fee.TotalFee,
+				GroupId:        fee.GroupID,
+				GroupName:      fee.GroupName,
+				GroupSortOrder: int32(fee.GroupSortOrder),
+				SortOrder:      int32(fee.SortOrder),
+				MinAmount:      fee.MinAmount,
+				Provider:       fee.Provider,
+			})
+		}
+		pbGroups = append(pbGroups, &pb.PaymentMethodGroupItem{
+			Id:        grp.ID,
+			Name:      grp.Name,
+			SortOrder: int32(grp.SortOrder),
+			Methods:   grpMethods,
 		})
 	}
 
@@ -216,6 +250,8 @@ func (h *InvoiceHandler) GetPaymentMethods(ctx context.Context, req *pb.GetPayme
 		PaymentFee:      pbFees,
 		ResponseCode:    resp.ResponseCode,
 		ResponseMessage: resp.ResponseMessage,
+		Groups:          pbGroups,
+		Status:          resp.Status,
 	}, nil
 }
 
@@ -261,7 +297,7 @@ func (h *InvoiceHandler) CreatePaymentTransaction(ctx context.Context, req *pb.C
 		firstName, lastName = parts[0], strings.Join(parts[1:], " ")
 	}
 
-	inquiryReq := domain.DuitkuInquiryRequest{
+	txReq := domain.PaymentTransactionRequest{
 		FirstName:       firstName,
 		LastName:        lastName,
 		PaymentAmount:   paymentAmount,
@@ -269,8 +305,8 @@ func (h *InvoiceHandler) CreatePaymentTransaction(ctx context.Context, req *pb.C
 		MerchantOrderID: inv.ID,
 		ProductDetails:  productDetails,
 		Email:           user.Email,
-		CustomerVaName:  customerName,
-		ItemDetails: []domain.DuitkuItemDetail{
+		CustomerName:    customerName,
+		ItemDetails: []domain.PaymentItemDetail{
 			{
 				Name:     productDetails,
 				Price:    paymentAmount,
@@ -279,19 +315,21 @@ func (h *InvoiceHandler) CreatePaymentTransaction(ctx context.Context, req *pb.C
 		},
 	}
 
-	inquiryResp, err := h.paymentService.RequestTransaction(ctx, inquiryReq)
+	txResp, err := h.paymentService.CreateTransaction(ctx, txReq)
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "failed to create payment transaction: %v", err)
 	}
 
 	return &pb.CreatePaymentTransactionResponse{
-		Reference:     inquiryResp.Reference,
-		PaymentUrl:    inquiryResp.PaymentURL,
-		VaNumber:      inquiryResp.VANumber,
-		QrString:      inquiryResp.QRString,
-		Amount:        inquiryResp.Amount,
-		StatusCode:    inquiryResp.StatusCode,
-		StatusMessage: inquiryResp.StatusMessage,
+		Reference:     txResp.Reference,
+		PaymentUrl:    txResp.PaymentURL,
+		VaNumber:      txResp.VANumber,
+		QrString:      txResp.QRString,
+		Amount:        txResp.Amount,
+		StatusCode:    txResp.StatusCode,
+		StatusMessage: txResp.StatusMessage,
+		Provider:      txResp.Provider,
+		Status:        txResp.Status,
 	}, nil
 }
 
@@ -321,13 +359,13 @@ func (h *InvoiceHandler) CheckPaymentStatus(ctx context.Context, req *pb.CheckPa
 		}, nil
 	}
 
-	// Check status with Duitku
-	statusResp, err := h.paymentService.CheckTransactionStatus(ctx, inv.ID)
+	// Check status with configured payment gateway
+	statusResp, err := h.paymentService.CheckPaymentStatus(ctx, inv.ID)
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "failed to check status with payment gateway: %v", err)
 	}
 
-	isPaid := statusResp.StatusCode == "00"
+	isPaid := statusResp.IsPaid
 	if isPaid {
 		_, err := h.invoiceService.PayInvoice(ctx, inv.ID, payload.UserID, inv.PaymentMethod)
 		if err != nil {
@@ -338,11 +376,12 @@ func (h *InvoiceHandler) CheckPaymentStatus(ctx context.Context, req *pb.CheckPa
 
 	return &pb.CheckPaymentStatusResponse{
 		InvoiceId:     inv.ID,
-		Status:        statusResp.StatusCode,
+		Status:        statusResp.Status,
 		Amount:        statusResp.Amount,
 		StatusCode:    statusResp.StatusCode,
 		StatusMessage: statusResp.StatusMessage,
 		IsPaid:        isPaid,
+		Provider:      statusResp.Provider,
 	}, nil
 }
 
@@ -391,6 +430,7 @@ func domainInvoiceToPB(inv *domain.Invoice) *pb.Invoice {
 		wsID = *inv.WorkspaceID
 	}
 
+	invProducts := domain.NormalizeProducts(inv.Products, inv.Product)
 	return &pb.Invoice{
 		Id:             inv.ID,
 		UserId:         inv.UserID,
@@ -398,7 +438,8 @@ func domainInvoiceToPB(inv *domain.Invoice) *pb.Invoice {
 		PlanId:         inv.PlanID,
 		PlanPricingId:  inv.PlanPricingID,
 		BillingPeriod:  inv.BillingPeriod,
-		Product:        domain.NormalizeProduct(inv.Product),
+		Product:        invProducts[0],
+		Products:       invProducts,
 		Type:           invType,
 		Amount:         int64(inv.TotalAmount),
 		Price:          inv.Price,

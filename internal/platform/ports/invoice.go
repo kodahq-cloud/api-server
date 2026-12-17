@@ -12,6 +12,7 @@ type ListInvoicesFilter struct {
 	Status      string   `json:"status"`
 	Statuses    []string `json:"statuses"`
 	Search      string   `json:"search"`
+	Product     string   `json:"product"`
 	Page        int      `json:"page"`
 	Limit       int      `json:"limit"`
 }
@@ -41,6 +42,7 @@ type CreateInvoiceRequest struct {
 	PlanID        string             `json:"plan_id"`
 	PlanPricingID string             `json:"plan_pricing_id"`
 	Product       string             `json:"product"`
+	Products      []string           `json:"products"`
 	Seats         int                `json:"seats"`
 	Price         float64            `json:"price"`
 	PaymentMethod string             `json:"payment_method"`

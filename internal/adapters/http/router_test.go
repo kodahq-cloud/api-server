@@ -318,6 +318,12 @@ func (d *dummyPaymentService) GetPaymentMethods(ctx context.Context, amount int6
 	return &platformdomain.PaymentMethodResponse{ResponseCode: "00", ResponseMessage: "SUCCESS"}, nil
 }
 
+func (d *dummyPaymentService) CreateTransaction(ctx context.Context, req platformdomain.PaymentTransactionRequest) (*platformdomain.PaymentTransactionResponse, error) {
+	return &platformdomain.PaymentTransactionResponse{Provider: "duitku", Status: "pending"}, nil
+}
+func (d *dummyPaymentService) CheckPaymentStatus(ctx context.Context, merchantOrderID string, provider ...string) (*platformdomain.PaymentStatusResponse, error) {
+	return &platformdomain.PaymentStatusResponse{Provider: "duitku", Status: "paid", IsPaid: true}, nil
+}
 func (d *dummyPaymentService) RequestTransaction(ctx context.Context, req platformdomain.DuitkuInquiryRequest) (*platformdomain.DuitkuInquiryResponse, error) {
 	return &platformdomain.DuitkuInquiryResponse{Reference: "REF123", StatusCode: "00"}, nil
 }
@@ -346,6 +352,27 @@ func (d *dummyPaymentService) ListAdminPaymentMethods(ctx context.Context, amoun
 }
 func (d *dummyPaymentService) SetActivePaymentMethods(ctx context.Context, codes []string) ([]platformdomain.PaymentMethodConfig, error) {
 	return []platformdomain.PaymentMethodConfig{}, nil
+}
+func (d *dummyPaymentService) SaveAdminPaymentMethodConfigs(ctx context.Context, items []platformdomain.SavePaymentMethodConfigItem) ([]platformdomain.AdminPaymentMethodItem, error) {
+	return []platformdomain.AdminPaymentMethodItem{}, nil
+}
+func (d *dummyPaymentService) ListPaymentGroups(ctx context.Context) ([]platformdomain.PaymentGroup, error) {
+	return []platformdomain.PaymentGroup{}, nil
+}
+func (d *dummyPaymentService) CreatePaymentGroup(ctx context.Context, req platformdomain.CreatePaymentGroupRequest) (*platformdomain.PaymentGroup, error) {
+	return &platformdomain.PaymentGroup{ID: "g1", Name: req.Name, SortOrder: req.SortOrder}, nil
+}
+func (d *dummyPaymentService) UpdatePaymentGroup(ctx context.Context, id string, req platformdomain.UpdatePaymentGroupRequest) (*platformdomain.PaymentGroup, error) {
+	return &platformdomain.PaymentGroup{ID: id, Name: req.Name, SortOrder: req.SortOrder}, nil
+}
+func (d *dummyPaymentService) DeletePaymentGroup(ctx context.Context, id string) error {
+	return nil
+}
+func (d *dummyPaymentService) ReorderPaymentGroups(ctx context.Context, groupIDs []string) ([]platformdomain.PaymentGroup, error) {
+	return []platformdomain.PaymentGroup{}, nil
+}
+func (d *dummyPaymentService) SetGroupMinAmount(ctx context.Context, groupID string, minAmount int64) error {
+	return nil
 }
 
 func TestNewRouter(t *testing.T) {

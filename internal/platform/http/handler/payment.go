@@ -221,3 +221,104 @@ func (h *PaymentHandler) SetActivePayments(w http.ResponseWriter, r *http.Reques
 	}
 	ResponseOK(w, r, "Active payment methods updated successfully", items)
 }
+
+// SaveAdminPaymentConfigs handles PUT /admin/payments/configs to batch update payment method configs.
+func (h *PaymentHandler) SaveAdminPaymentConfigs(w http.ResponseWriter, r *http.Request) {
+	var body domain.SavePaymentMethodConfigsRequest
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, "invalid json request body", err))
+		return
+	}
+
+	items, err := h.paymentService.SaveAdminPaymentMethodConfigs(r.Context(), body.Methods)
+	if err != nil {
+		ResponseError(w, r, err)
+		return
+	}
+	ResponseOK(w, r, "Payment method configs updated successfully", items)
+}
+
+// ListPaymentGroups handles GET /admin/payment-groups.
+func (h *PaymentHandler) ListPaymentGroups(w http.ResponseWriter, r *http.Request) {
+	groups, err := h.paymentService.ListPaymentGroups(r.Context())
+	if err != nil {
+		ResponseError(w, r, err)
+		return
+	}
+	ResponseOK(w, r, "Payment groups retrieved successfully", groups)
+}
+
+// CreatePaymentGroup handles POST /admin/payment-groups.
+func (h *PaymentHandler) CreatePaymentGroup(w http.ResponseWriter, r *http.Request) {
+	var body domain.CreatePaymentGroupRequest
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, "invalid json request body", err))
+		return
+	}
+
+	group, err := h.paymentService.CreatePaymentGroup(r.Context(), body)
+	if err != nil {
+		ResponseError(w, r, err)
+		return
+	}
+	ResponseCreated(w, r, "Payment group created successfully", group)
+}
+
+// UpdatePaymentGroup handles PUT /admin/payment-groups/{id}.
+func (h *PaymentHandler) UpdatePaymentGroup(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	var body domain.UpdatePaymentGroupRequest
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, "invalid json request body", err))
+		return
+	}
+
+	group, err := h.paymentService.UpdatePaymentGroup(r.Context(), id, body)
+	if err != nil {
+		ResponseError(w, r, err)
+		return
+	}
+	ResponseOK(w, r, "Payment group updated successfully", group)
+}
+
+// DeletePaymentGroup handles DELETE /admin/payment-groups/{id}.
+func (h *PaymentHandler) DeletePaymentGroup(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	if err := h.paymentService.DeletePaymentGroup(r.Context(), id); err != nil {
+		ResponseError(w, r, err)
+		return
+	}
+	ResponseOK(w, r, "Payment group deleted successfully", nil)
+}
+
+// ReorderPaymentGroups handles PUT /admin/payment-groups/reorder.
+func (h *PaymentHandler) ReorderPaymentGroups(w http.ResponseWriter, r *http.Request) {
+	var body domain.ReorderPaymentGroupsRequest
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, "invalid json request body", err))
+		return
+	}
+
+	groups, err := h.paymentService.ReorderPaymentGroups(r.Context(), body.GroupIDs)
+	if err != nil {
+		ResponseError(w, r, err)
+		return
+	}
+	ResponseOK(w, r, "Payment groups reordered successfully", groups)
+}
+
+// SetGroupMinAmount handles PUT /admin/payment-groups/{id}/min-amount.
+func (h *PaymentHandler) SetGroupMinAmount(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	var body domain.SetGroupMinAmountRequest
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, "invalid json request body", err))
+		return
+	}
+
+	if err := h.paymentService.SetGroupMinAmount(r.Context(), id, body.MinAmount); err != nil {
+		ResponseError(w, r, err)
+		return
+	}
+	ResponseOK(w, r, "Group minimum payment updated successfully", nil)
+}

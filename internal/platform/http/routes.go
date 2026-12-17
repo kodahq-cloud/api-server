@@ -129,6 +129,13 @@ func RegisterRoutes(r chi.Router, d Deps) {
 			if paymentHandler != nil {
 				r.Get("/payments", paymentHandler.ListAdminPayments)
 				r.Put("/payments/active", paymentHandler.SetActivePayments)
+				r.Put("/payments/configs", paymentHandler.SaveAdminPaymentConfigs)
+				r.Get("/payment-groups", paymentHandler.ListPaymentGroups)
+				r.Post("/payment-groups", paymentHandler.CreatePaymentGroup)
+				r.Put("/payment-groups/reorder", paymentHandler.ReorderPaymentGroups)
+				r.Put("/payment-groups/{id}", paymentHandler.UpdatePaymentGroup)
+				r.Delete("/payment-groups/{id}", paymentHandler.DeletePaymentGroup)
+				r.Put("/payment-groups/{id}/min-amount", paymentHandler.SetGroupMinAmount)
 			}
 
 			if releaseHandler != nil {

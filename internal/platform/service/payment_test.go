@@ -206,6 +206,7 @@ func TestPaymentService_RequestTransactionAndStatus(t *testing.T) {
 
 type mockPaymentMethodConfigRepo struct {
 	configs []domain.PaymentMethodConfig
+	groups  []domain.PaymentGroup
 }
 
 func (m *mockPaymentMethodConfigRepo) ListPaymentMethodConfigs(ctx context.Context) ([]domain.PaymentMethodConfig, error) {
@@ -213,11 +214,79 @@ func (m *mockPaymentMethodConfigRepo) ListPaymentMethodConfigs(ctx context.Conte
 }
 
 func (m *mockPaymentMethodConfigRepo) UpsertPaymentMethodConfig(ctx context.Context, cfg *domain.PaymentMethodConfig) error {
+	for i := range m.configs {
+		if m.configs[i].Code == cfg.Code {
+			m.configs[i] = *cfg
+			return nil
+		}
+	}
 	m.configs = append(m.configs, *cfg)
 	return nil
 }
 
 func (m *mockPaymentMethodConfigRepo) DeletePaymentMethodConfig(ctx context.Context, code string) error {
+	return nil
+}
+
+func (m *mockPaymentMethodConfigRepo) ListPaymentGroups(ctx context.Context) ([]domain.PaymentGroup, error) {
+	return m.groups, nil
+}
+
+func (m *mockPaymentMethodConfigRepo) GetPaymentGroupByID(ctx context.Context, id string) (*domain.PaymentGroup, error) {
+	for i := range m.groups {
+		if m.groups[i].ID == id {
+			g := m.groups[i]
+			return &g, nil
+		}
+	}
+	return nil, domain.ErrNotFound
+}
+
+func (m *mockPaymentMethodConfigRepo) CreatePaymentGroup(ctx context.Context, group *domain.PaymentGroup) error {
+	if group.ID == "" {
+		group.ID = "group-" + group.Name
+	}
+	m.groups = append(m.groups, *group)
+	return nil
+}
+
+func (m *mockPaymentMethodConfigRepo) UpdatePaymentGroup(ctx context.Context, group *domain.PaymentGroup) error {
+	for i := range m.groups {
+		if m.groups[i].ID == group.ID {
+			m.groups[i] = *group
+			return nil
+		}
+	}
+	return domain.ErrNotFound
+}
+
+func (m *mockPaymentMethodConfigRepo) DeletePaymentGroup(ctx context.Context, id string) error {
+	for i := range m.groups {
+		if m.groups[i].ID == id {
+			m.groups = append(m.groups[:i], m.groups[i+1:]...)
+			return nil
+		}
+	}
+	return domain.ErrNotFound
+}
+
+func (m *mockPaymentMethodConfigRepo) ReorderPaymentGroups(ctx context.Context, groupIDs []string) error {
+	for idx, id := range groupIDs {
+		for i := range m.groups {
+			if m.groups[i].ID == id {
+				m.groups[i].SortOrder = idx + 1
+			}
+		}
+	}
+	return nil
+}
+
+func (m *mockPaymentMethodConfigRepo) SetGroupMinAmount(ctx context.Context, groupID string, minAmount int64) error {
+	for i := range m.configs {
+		if m.configs[i].GroupID != nil && *m.configs[i].GroupID == groupID {
+			m.configs[i].MinAmount = minAmount
+		}
+	}
 	return nil
 }
 
@@ -328,7 +397,11 @@ func TestAdminPaymentMethods_ListAndSetActive(t *testing.T) {
 	if len(items) != 3 {
 		t.Fatalf("expected 3 items, got %d", len(items))
 	}
-	if !items[0].IsActive || items[1].IsActive || items[2].IsActive {
+	activeByCode := make(map[string]bool, len(items))
+	for _, it := range items {
+		activeByCode[it.PaymentMethod] = it.IsActive
+	}
+	if !activeByCode["VC"] || activeByCode["BC"] || activeByCode["NQ"] {
 		t.Fatalf("expected only VC active initially, got %+v", items)
 	}
 
@@ -349,8 +422,86 @@ func TestAdminPaymentMethods_ListAndSetActive(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	if itemsAfter[0].IsActive || !itemsAfter[1].IsActive || !itemsAfter[2].IsActive {
+	activeAfter := make(map[string]bool, len(itemsAfter))
+	for _, it := range itemsAfter {
+		activeAfter[it.PaymentMethod] = it.IsActive
+	}
+	if activeAfter["VC"] || !activeAfter["BC"] || !activeAfter["NQ"] {
 		t.Fatalf("expected BC and NQ active and VC inactive, got %+v", itemsAfter)
+	}
+}
+
+func TestPaymentGroups_SortAndBatchMinAmount(t *testing.T) {
+	httpClient := &http.Client{
+		Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+			rec := httptest.NewRecorder()
+			rec.Header().Set("Content-Type", "application/json")
+			rec.WriteHeader(http.StatusOK)
+			_, _ = rec.Write([]byte(`{
+				"responseCode": "00",
+				"responseMessage": "SUCCESS",
+				"paymentFee": [
+					{"paymentMethod": "VC", "paymentName": "Credit Card", "totalFee": "2000"},
+					{"paymentMethod": "BC", "paymentName": "BCA Virtual Account", "totalFee": "4000"},
+					{"paymentMethod": "NQ", "paymentName": "Nobu QRIS", "totalFee": "0"},
+					{"paymentMethod": "OV", "paymentName": "OVO", "totalFee": "1000"}
+				]
+			}`))
+			return rec.Result(), nil
+		}),
+	}
+
+	qrisID := "grp-qris"
+	vaID := "grp-va"
+	repo := &mockPaymentMethodConfigRepo{
+		groups: []domain.PaymentGroup{
+			{ID: vaID, Name: "Virtual Account", SortOrder: 2},
+			{ID: qrisID, Name: "QRIS", SortOrder: 1},
+		},
+		configs: []domain.PaymentMethodConfig{
+			{Code: "BC", Name: "BCA VA", IsEnabled: true, MinAmount: 10000, SortOrder: 1, GroupID: &vaID},
+			{Code: "NQ", Name: "Nobu QRIS", IsEnabled: true, MinAmount: 1000, SortOrder: 1, GroupID: &qrisID},
+			{Code: "OV", Name: "OVO", IsEnabled: true, MinAmount: 5000, SortOrder: 1, GroupID: nil},
+			{Code: "VC", Name: "Credit Card", IsEnabled: false, MinAmount: 0, SortOrder: 1, GroupID: nil},
+		},
+	}
+
+	cfg := &config.Config{
+		DuitkuMerchantCode: "D12345",
+		DuitkuAPIKey:       "test-secret-key",
+		DuitkuSandbox:      true,
+	}
+
+	svc := service.NewPaymentServiceWithClient(cfg, httpClient, repo)
+
+	// 1. GetPaymentMethods sorts grouped (QRIS sort 1, VA sort 2) before ungrouped (OV)
+	resp, err := svc.GetPaymentMethods(context.Background(), 20000)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if len(resp.PaymentFee) != 3 {
+		t.Fatalf("expected 3 enabled methods, got %d", len(resp.PaymentFee))
+	}
+	if resp.PaymentFee[0].PaymentMethod != "NQ" || resp.PaymentFee[0].GroupName != "QRIS" {
+		t.Errorf("expected NQ in QRIS first, got %+v", resp.PaymentFee[0])
+	}
+	if resp.PaymentFee[1].PaymentMethod != "BC" || resp.PaymentFee[1].GroupName != "Virtual Account" {
+		t.Errorf("expected BC in Virtual Account second, got %+v", resp.PaymentFee[1])
+	}
+	if resp.PaymentFee[2].PaymentMethod != "OV" || resp.PaymentFee[2].GroupID != "" {
+		t.Errorf("expected OV ungrouped third, got %+v", resp.PaymentFee[2])
+	}
+
+	// 2. Batch set min amount for VA group to 100000 -> BC is filtered out at amount 50000
+	if err := svc.SetGroupMinAmount(context.Background(), vaID, 100000); err != nil {
+		t.Fatalf("SetGroupMinAmount failed: %v", err)
+	}
+	resp50k, err := svc.GetPaymentMethods(context.Background(), 50000)
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if len(resp50k.PaymentFee) != 2 {
+		t.Fatalf("expected 2 methods at 50k (BC excluded by min_amount), got %d", len(resp50k.PaymentFee))
 	}
 }
 
@@ -358,4 +509,105 @@ type roundTripperFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripperFunc) RoundTrip(req *http.Request) (*http.Response, error) {
 	return f(req)
+}
+
+type mockGateway struct {
+	provider string
+	methods  []domain.PaymentFeeItem
+	txResp   *domain.PaymentTransactionResponse
+	statResp *domain.PaymentStatusResponse
+}
+
+func (m *mockGateway) Provider() string  { return m.provider }
+func (m *mockGateway) IsConfigured() bool { return true }
+func (m *mockGateway) GetPaymentMethods(ctx context.Context, amount int64) ([]domain.PaymentFeeItem, error) {
+	return m.methods, nil
+}
+func (m *mockGateway) CreateTransaction(ctx context.Context, req domain.PaymentTransactionRequest) (*domain.PaymentTransactionResponse, error) {
+	return m.txResp, nil
+}
+func (m *mockGateway) CheckTransactionStatus(ctx context.Context, merchantOrderID string) (*domain.PaymentStatusResponse, error) {
+	return m.statResp, nil
+}
+
+func TestMultiGateway_StandardResponse(t *testing.T) {
+	duitkuGW := &mockGateway{
+		provider: "duitku",
+		methods: []domain.PaymentFeeItem{
+			{PaymentMethod: "NQ", PaymentName: "Nobu QRIS", TotalFee: "0"},
+		},
+		txResp: &domain.PaymentTransactionResponse{
+			Reference: "DTK-1",
+			Status:    "pending",
+			Amount:    "50000",
+		},
+	}
+	midtransGW := &mockGateway{
+		provider: "midtrans",
+		methods: []domain.PaymentFeeItem{
+			{PaymentMethod: "GOPAY", PaymentName: "GoPay", TotalFee: "1500"},
+		},
+		txResp: &domain.PaymentTransactionResponse{
+			Reference: "MID-1",
+			Status:    "pending",
+			Amount:    "50000",
+		},
+		statResp: &domain.PaymentStatusResponse{
+			MerchantOrderID: "INV-MID-1",
+			Status:          "paid",
+			IsPaid:          true,
+		},
+	}
+
+	qrisID := "grp-qris"
+	repo := &mockPaymentMethodConfigRepo{
+		groups: []domain.PaymentGroup{
+			{ID: qrisID, Name: "QRIS", SortOrder: 1},
+		},
+		configs: []domain.PaymentMethodConfig{
+			{Code: "NQ", Provider: "duitku", Name: "Nobu QRIS", IsEnabled: true, MinAmount: 1000, SortOrder: 1, GroupID: &qrisID},
+			{Code: "GOPAY", Provider: "midtrans", Name: "GoPay", IsEnabled: true, MinAmount: 5000, SortOrder: 1, GroupID: nil},
+		},
+	}
+
+	svc := service.NewPaymentServiceWithGateways(&config.Config{}, repo, duitkuGW, midtransGW)
+
+	resp, err := svc.GetPaymentMethods(context.Background(), 50000)
+	if err != nil {
+		t.Fatalf("GetPaymentMethods failed: %v", err)
+	}
+	if resp.Status != "ok" {
+		t.Errorf("expected status 'ok', got %q", resp.Status)
+	}
+	if len(resp.PaymentFee) != 2 {
+		t.Fatalf("expected 2 combined methods, got %d", len(resp.PaymentFee))
+	}
+	if resp.PaymentFee[0].Provider != "duitku" || resp.PaymentFee[1].Provider != "midtrans" {
+		t.Errorf("unexpected providers: %+v", resp.PaymentFee)
+	}
+	if len(resp.Groups) != 2 || resp.Groups[0].Name != "QRIS" || resp.Groups[1].Name != "Other" {
+		t.Errorf("expected [QRIS, Other] groups, got %+v", resp.Groups)
+	}
+
+	// CreateTransaction routes GOPAY to midtrans automatically based on config
+	tx, err := svc.CreateTransaction(context.Background(), domain.PaymentTransactionRequest{
+		PaymentAmount:   50000,
+		PaymentMethod:   "GOPAY",
+		MerchantOrderID: "INV-MID-1",
+	})
+	if err != nil {
+		t.Fatalf("CreateTransaction failed: %v", err)
+	}
+	if tx.Provider != "midtrans" || tx.Reference != "MID-1" {
+		t.Errorf("expected midtrans tx MID-1, got %+v", tx)
+	}
+
+	// CheckPaymentStatus for midtrans returns normalized IsPaid=true
+	st, err := svc.CheckPaymentStatus(context.Background(), "INV-MID-1", "midtrans")
+	if err != nil {
+		t.Fatalf("CheckPaymentStatus failed: %v", err)
+	}
+	if !st.IsPaid || st.Status != "paid" || st.Provider != "midtrans" {
+		t.Errorf("expected paid midtrans status, got %+v", st)
+	}
 }

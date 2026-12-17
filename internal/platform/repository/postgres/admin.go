@@ -409,9 +409,10 @@ func (r *adminRepository) GetDailyDownloads(ctx context.Context, start, end time
 }
 
 type adminPlanRow struct {
-	ID            string    `db:"id"`
-	Product       string    `db:"product"`
-	Name          string    `db:"name"`
+	ID            string             `db:"id"`
+	Product       string             `db:"product"`
+	Products      domain.ProductList `db:"products"`
+	Name          string             `db:"name"`
 	Type          string    `db:"type"`
 	MinSeats      int       `db:"min_seats"`
 	MaxSeats      int       `db:"max_seats"`
@@ -449,9 +450,11 @@ func (p *adminPlanRow) toDomain(pricings []domain.AdminPlanPricing) domain.Admin
 	if pricings == nil {
 		pricings = []domain.AdminPlanPricing{}
 	}
+	products := domain.NormalizeProducts(p.Products, p.Product)
 	return domain.AdminPlan{
 		ID:            p.ID,
-		Product:       domain.NormalizeProduct(p.Product),
+		Product:       products[0],
+		Products:      products,
 		Name:          p.Name,
 		Type:          p.Type,
 		MinSeats:      p.MinSeats,
@@ -485,7 +488,8 @@ func (pp *adminPlanPricingRow) toDomain() domain.AdminPlanPricing {
 
 func (r *adminRepository) ListPlans(ctx context.Context) ([]domain.AdminPlan, error) {
 	query := `
-		SELECT id, product, name, type, min_seats, max_seats, included_seats,
+		SELECT id, product, COALESCE(products, jsonb_build_array(COALESCE(NULLIF(product, ''), 'api'))) AS products,
+		       name, type, min_seats, max_seats, included_seats,
 		       features, is_active, sort_order, created_at, updated_at
 		FROM plans
 		ORDER BY product ASC, sort_order ASC, created_at ASC
@@ -523,7 +527,8 @@ func (r *adminRepository) ListPlans(ctx context.Context) ([]domain.AdminPlan, er
 
 func (r *adminRepository) GetPlanByID(ctx context.Context, id string) (*domain.AdminPlan, error) {
 	query := `
-		SELECT id, product, name, type, min_seats, max_seats, included_seats,
+		SELECT id, product, COALESCE(products, jsonb_build_array(COALESCE(NULLIF(product, ''), 'api'))) AS products,
+		       name, type, min_seats, max_seats, included_seats,
 		       features, is_active, sort_order, created_at, updated_at
 		FROM plans
 		WHERE id = $1
@@ -569,14 +574,17 @@ func (r *adminRepository) CreatePlan(ctx context.Context, plan domain.AdminPlan)
 		return nil, err
 	}
 
+	products := domain.NormalizeProducts(plan.Products, plan.Product)
+	primaryProduct := products[0]
+
 	query := `
 		INSERT INTO plans (
-			id, product, name, type, min_seats, max_seats, included_seats,
+			id, product, products, name, type, min_seats, max_seats, included_seats,
 			features, is_active, sort_order
 		) VALUES (
-			$1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10
+			$1, $2, $3::jsonb, $4, $5, $6, $7, $8, $9::jsonb, $10, $11
 		)
-		RETURNING id, product, name, type, min_seats, max_seats, included_seats,
+		RETURNING id, product, products, name, type, min_seats, max_seats, included_seats,
 		          features, is_active, sort_order, created_at, updated_at
 	`
 	var row adminPlanRow
@@ -585,7 +593,8 @@ func (r *adminRepository) CreatePlan(ctx context.Context, plan domain.AdminPlan)
 		&row,
 		query,
 		plan.ID,
-		domain.NormalizeProduct(plan.Product),
+		primaryProduct,
+		domain.ProductList(products),
 		plan.Name,
 		plan.Type,
 		plan.MinSeats,
@@ -615,20 +624,24 @@ func (r *adminRepository) UpdatePlan(ctx context.Context, plan domain.AdminPlan)
 		return nil, err
 	}
 
+	products := domain.NormalizeProducts(plan.Products, plan.Product)
+	primaryProduct := products[0]
+
 	query := `
 		UPDATE plans
 		SET product = $2,
-		    name = $3,
-		    type = $4,
-		    min_seats = $5,
-		    max_seats = $6,
-		    included_seats = $7,
-		    features = $8::jsonb,
-		    is_active = $9,
-		    sort_order = $10,
+		    products = $3::jsonb,
+		    name = $4,
+		    type = $5,
+		    min_seats = $6,
+		    max_seats = $7,
+		    included_seats = $8,
+		    features = $9::jsonb,
+		    is_active = $10,
+		    sort_order = $11,
 		    updated_at = CURRENT_TIMESTAMP
 		WHERE id = $1
-		RETURNING id, product, name, type, min_seats, max_seats, included_seats,
+		RETURNING id, product, products, name, type, min_seats, max_seats, included_seats,
 		          features, is_active, sort_order, created_at, updated_at
 	`
 	var row adminPlanRow
@@ -637,7 +650,8 @@ func (r *adminRepository) UpdatePlan(ctx context.Context, plan domain.AdminPlan)
 		&row,
 		query,
 		plan.ID,
-		domain.NormalizeProduct(plan.Product),
+		primaryProduct,
+		domain.ProductList(products),
 		plan.Name,
 		plan.Type,
 		plan.MinSeats,
@@ -837,8 +851,9 @@ func (r *adminRepository) ListInvoices(ctx context.Context, filter domain.AdminI
 	if t := strings.TrimSpace(filter.Type); t != "" {
 		where = append(where, sq.Eq{"i.type": t})
 	}
-	if p := strings.TrimSpace(filter.Product); p != "" {
-		where = append(where, sq.Eq{"i.product": domain.NormalizeProduct(p)})
+	if p := strings.TrimSpace(filter.Product); p != "" && !strings.EqualFold(p, "all") {
+		prodJSON := fmt.Sprintf("[%q]", domain.NormalizeProduct(p))
+		where = append(where, sq.Expr("COALESCE(i.products, jsonb_build_array(CASE WHEN LOWER(COALESCE(i.product, '')) IN ('db', 'koda-db', 'koda_db') THEN 'db' ELSE 'api' END)) @> ?::jsonb", prodJSON))
 	}
 	if search := strings.TrimSpace(filter.Search); search != "" {
 		pattern := "%" + search + "%"
@@ -880,7 +895,8 @@ func (r *adminRepository) ListInvoices(ctx context.Context, filter domain.AdminI
 			"COALESCE(i.plan_id, '') AS plan_id",
 			"COALESCE(i.plan_pricing_id, '') AS plan_pricing_id",
 			"COALESCE(i.billing_period, '') AS billing_period",
-			"COALESCE(i.product, 'koda-api') AS product",
+			"COALESCE(i.product, 'api') AS product",
+			"COALESCE(i.products, jsonb_build_array(COALESCE(NULLIF(i.product, ''), 'api'))) AS products",
 			"i.type",
 			"i.seats",
 			"i.price",
@@ -927,7 +943,8 @@ func (r *adminRepository) GetInvoiceByIDForAdmin(ctx context.Context, invoiceID 
 			"COALESCE(i.plan_id, '') AS plan_id",
 			"COALESCE(i.plan_pricing_id, '') AS plan_pricing_id",
 			"COALESCE(i.billing_period, '') AS billing_period",
-			"COALESCE(i.product, 'koda-api') AS product",
+			"COALESCE(i.product, 'api') AS product",
+			"COALESCE(i.products, jsonb_build_array(COALESCE(NULLIF(i.product, ''), 'api'))) AS products",
 			"i.type",
 			"i.seats",
 			"i.price",

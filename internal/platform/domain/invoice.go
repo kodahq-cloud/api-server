@@ -1,6 +1,9 @@
 package domain
 
 import (
+	"database/sql/driver"
+	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -18,6 +21,81 @@ func NormalizeProduct(product string) string {
 	default:
 		return ProductAPI
 	}
+}
+
+// NormalizeProducts canonicalizes a slice of product identifiers into a deduplicated,
+// canonically ordered list of supported products ("api", "db").
+func NormalizeProducts(products []string, fallbackProduct string) []string {
+	seen := make(map[string]bool)
+	for _, p := range products {
+		trimmed := strings.TrimSpace(p)
+		if trimmed == "" {
+			continue
+		}
+		seen[NormalizeProduct(trimmed)] = true
+	}
+	if len(seen) == 0 {
+		seen[NormalizeProduct(fallbackProduct)] = true
+	}
+	out := make([]string, 0, len(seen))
+	if seen[ProductAPI] {
+		out = append(out, ProductAPI)
+	}
+	if seen[ProductDB] {
+		out = append(out, ProductDB)
+	}
+	return out
+}
+
+// HasProduct reports whether targetProduct is included in products (or fallbackProduct).
+func HasProduct(products []string, fallbackProduct, targetProduct string) bool {
+	target := NormalizeProduct(targetProduct)
+	for _, p := range NormalizeProducts(products, fallbackProduct) {
+		if p == target {
+			return true
+		}
+	}
+	return false
+}
+
+// ProductList is a JSONB-backed []string for SQL scanning.
+type ProductList []string
+
+func (p *ProductList) Scan(src any) error {
+	if src == nil {
+		*p = nil
+		return nil
+	}
+	var data []byte
+	switch v := src.(type) {
+	case []byte:
+		data = v
+	case string:
+		data = []byte(v)
+	default:
+		return fmt.Errorf("unsupported type for ProductList: %T", src)
+	}
+	if len(data) == 0 {
+		*p = nil
+		return nil
+	}
+	var list []string
+	if err := json.Unmarshal(data, &list); err != nil {
+		return err
+	}
+	*p = list
+	return nil
+}
+
+func (p ProductList) Value() (driver.Value, error) {
+	if len(p) == 0 {
+		return "[]", nil
+	}
+	b, err := json.Marshal([]string(p))
+	if err != nil {
+		return nil, err
+	}
+	return string(b), nil
 }
 
 type InvoiceStatus string
@@ -45,6 +123,7 @@ type Invoice struct {
 	PlanPricingID string        `db:"plan_pricing_id" json:"plan_pricing_id,omitempty"`
 	BillingPeriod string        `db:"billing_period" json:"billing_period,omitempty"`
 	Product       string        `db:"product" json:"product,omitempty"`
+	Products      ProductList   `db:"products" json:"products,omitempty"`
 	Type          InvoiceType   `db:"type" json:"type"`
 	Seats         int           `db:"seats" json:"seats"`
 	Price         float64       `db:"price" json:"price"`
@@ -76,6 +155,7 @@ type PlanPricing struct {
 type Plan struct {
 	ID            string        `json:"id"`
 	Product       string        `json:"product,omitempty"`
+	Products      []string      `json:"products,omitempty"`
 	Name          string        `json:"name"`
 	Type          string        `json:"type"`
 	MinSeats      int           `json:"min_seats"`

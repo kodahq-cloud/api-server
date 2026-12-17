@@ -1,22 +1,19 @@
 package service
 
 import (
-	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/md5"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"sort"
 	"strings"
 	"time"
 
-	"github.com/kodahq-cloud/api-server/internal/platform/domain"
 	"github.com/kodahq-cloud/api-server/internal/infrastructure/config"
+	"github.com/kodahq-cloud/api-server/internal/platform/domain"
 	"github.com/kodahq-cloud/api-server/internal/platform/ports"
 	"github.com/kodahq-cloud/api-server/pkg/utils"
 
@@ -24,19 +21,16 @@ import (
 )
 
 type paymentService struct {
-	cfg        *config.Config
-	httpClient *http.Client
-	configRepo ports.PaymentMethodConfigRepository
+	cfg           *config.Config
+	httpClient    *http.Client
+	configRepo    ports.PaymentMethodConfigRepository
+	gateways      []ports.PaymentGateway
+	gatewayByName map[string]ports.PaymentGateway
 }
 
 func NewPaymentService(cfg *config.Config, configRepo ports.PaymentMethodConfigRepository) ports.PaymentService {
-	return &paymentService{
-		cfg: cfg,
-		httpClient: &http.Client{
-			Timeout: 15 * time.Second,
-		},
-		configRepo: configRepo,
-	}
+	httpClient := &http.Client{Timeout: 15 * time.Second}
+	return NewPaymentServiceWithGateways(cfg, configRepo, NewDuitkuGateway(cfg, httpClient))
 }
 
 func NewPaymentServiceWithClient(cfg *config.Config, httpClient *http.Client, configRepo ...ports.PaymentMethodConfigRepository) ports.PaymentService {
@@ -47,10 +41,32 @@ func NewPaymentServiceWithClient(cfg *config.Config, httpClient *http.Client, co
 	if len(configRepo) > 0 {
 		repo = configRepo[0]
 	}
+	return NewPaymentServiceWithGateways(cfg, repo, NewDuitkuGateway(cfg, httpClient))
+}
+
+// NewPaymentServiceWithGateways creates a PaymentService with one or more payment gateways (e.g. Duitku + Midtrans).
+func NewPaymentServiceWithGateways(cfg *config.Config, configRepo ports.PaymentMethodConfigRepository, gateways ...ports.PaymentGateway) ports.PaymentService {
+	gwMap := make(map[string]ports.PaymentGateway, len(gateways))
+	gwList := make([]ports.PaymentGateway, 0, len(gateways))
+	for _, gw := range gateways {
+		if gw == nil {
+			continue
+		}
+		name := strings.ToLower(strings.TrimSpace(gw.Provider()))
+		if name == "" {
+			continue
+		}
+		if _, exists := gwMap[name]; !exists {
+			gwMap[name] = gw
+			gwList = append(gwList, gw)
+		}
+	}
 	return &paymentService{
-		cfg:        cfg,
-		httpClient: httpClient,
-		configRepo: repo,
+		cfg:           cfg,
+		httpClient:    &http.Client{Timeout: 15 * time.Second},
+		configRepo:    configRepo,
+		gateways:      gwList,
+		gatewayByName: gwMap,
 	}
 }
 
@@ -67,210 +83,21 @@ type duitkuGetPaymentMethodReq struct {
 	Signature    string `json:"signature"`
 }
 
-func (s *paymentService) fetchDuitkuPaymentMethods(ctx context.Context, amount int64) (*domain.PaymentMethodResponse, error) {
-	if amount <= 0 {
-		amount = 10000
-	}
-
-	amountStr := fmt.Sprintf("%d", amount)
-	datetime := time.Now().Format("2006-01-02 15:04:05")
-
-	// Duitku v2.0 Get Payment Method Signature: HMAC_SHA256(merchantcode + amount + datetime, apiKey)
-	stringToSign := fmt.Sprintf("%s%s%s", s.cfg.DuitkuMerchantCode, amountStr, datetime)
-	signature := generateHmacSha256(stringToSign, s.cfg.DuitkuAPIKey)
-
-	reqBody := duitkuGetPaymentMethodReq{
-		MerchantCode: s.cfg.DuitkuMerchantCode,
-		Amount:       amountStr,
-		Datetime:     datetime,
-		Signature:    signature,
-	}
-
-	jsonData, err := json.Marshal(reqBody)
-	if err != nil {
-		log.Error().Err(err).Msg("Failed to serialize Duitku get payment method request")
-		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to prepare payment request", err)
-	}
-
-	url := fmt.Sprintf("%s/webapi/api/merchant/paymentmethod/getpaymentmethod", s.cfg.DuitkuBaseURL())
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewBuffer(jsonData))
-	if err != nil {
-		log.Error().Err(err).Str("url", url).Msg("Failed to create HTTP request for Duitku")
-		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to create payment request", err)
-	}
-
-	req.Header.Set("Content-Type", "application/json")
-
-	resp, err := s.httpClient.Do(req)
-	if err != nil {
-		log.Error().Err(err).Str("url", url).Msg("Failed to call Duitku get payment method API")
-		return nil, utils.NewAppError(http.StatusBadGateway, "failed to communicate with payment gateway", err)
-	}
-	defer resp.Body.Close()
-
-	bodyBytes, err := io.ReadAll(resp.Body)
-	if err != nil {
-		log.Error().Err(err).Msg("Failed to read response body from Duitku")
-		return nil, utils.NewAppError(http.StatusBadGateway, "failed to read payment gateway response", err)
-	}
-
-	if resp.StatusCode != http.StatusOK {
-		log.Error().Int("status_code", resp.StatusCode).Str("response_body", string(bodyBytes)).Msg("Duitku returned non-200 status code")
-		return nil, utils.NewAppError(http.StatusBadGateway, fmt.Sprintf("payment gateway returned status %d", resp.StatusCode), nil)
-	}
-
-	var paymentResp domain.PaymentMethodResponse
-	if err := json.Unmarshal(bodyBytes, &paymentResp); err != nil {
-		log.Error().Err(err).Str("response_body", string(bodyBytes)).Msg("Failed to parse Duitku payment response JSON")
-		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to parse payment gateway response", err)
-	}
-
-	return &paymentResp, nil
-}
-
-func (s *paymentService) GetPaymentMethods(ctx context.Context, amount int64) (*domain.PaymentMethodResponse, error) {
-	if amount <= 0 {
-		amount = 10000
-	}
-
-	paymentResp, err := s.fetchDuitkuPaymentMethods(ctx, amount)
-	if err != nil {
-		return nil, err
-	}
-
-	if filtered, applied, err := s.filterPaymentMethodsByDB(ctx, paymentResp.PaymentFee, amount); err != nil {
-		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to load payment method configs", err)
-	} else if applied {
-		paymentResp.PaymentFee = filtered
-		return paymentResp, nil
-	}
-
-	return paymentResp, nil
-}
-
 type duitkuInquiryPayload struct {
-	MerchantCode    string                    `json:"merchantCode"`
-	PaymentAmount   int64                     `json:"paymentAmount"`
-	PaymentMethod   string                    `json:"paymentMethod"`
-	MerchantOrderID string                    `json:"merchantOrderId"`
-	ProductDetails  string                    `json:"productDetails"`
-	Email           string                    `json:"email"`
-	PhoneNumber     string                    `json:"phoneNumber,omitempty"`
-	CustomerVaName  string                    `json:"customerVaName"`
-	CallbackURL     string                    `json:"callbackUrl"`
-	ReturnURL       string                    `json:"returnUrl"`
-	Signature       string                    `json:"signature"`
-	ExpiryPeriod    int                       `json:"expiryPeriod,omitempty"`
-	ItemDetails     []domain.DuitkuItemDetail `json:"itemDetails,omitempty"`
+	MerchantCode    string                      `json:"merchantCode"`
+	PaymentAmount   int64                       `json:"paymentAmount"`
+	PaymentMethod   string                      `json:"paymentMethod"`
+	MerchantOrderID string                      `json:"merchantOrderId"`
+	ProductDetails  string                      `json:"productDetails"`
+	Email           string                      `json:"email"`
+	PhoneNumber     string                      `json:"phoneNumber,omitempty"`
+	CustomerVaName  string                      `json:"customerVaName"`
+	CallbackURL     string                      `json:"callbackUrl"`
+	ReturnURL       string                      `json:"returnUrl"`
+	Signature       string                      `json:"signature"`
+	ExpiryPeriod    int                         `json:"expiryPeriod,omitempty"`
+	ItemDetails     []domain.DuitkuItemDetail   `json:"itemDetails,omitempty"`
 	CustomerDetail  domain.DuitkuCustomerDetail `json:"customerDetail"`
-}
-
-func (s *paymentService) RequestTransaction(ctx context.Context, req domain.DuitkuInquiryRequest) (*domain.DuitkuInquiryResponse, error) {
-	if req.PaymentAmount <= 0 || req.MerchantOrderID == "" || req.PaymentMethod == "" {
-		return nil, domain.ErrInvalidInput
-	}
-
-	if err := s.validatePaymentMethodAllowed(ctx, req.PaymentMethod, req.PaymentAmount); err != nil {
-		return nil, err
-	}
-
-	// Signature formula: HMAC_SHA256(merchantCode + merchantOrderId + paymentAmount, apiKey)
-	stringToSign := fmt.Sprintf("%s%s%d", s.cfg.DuitkuMerchantCode, req.MerchantOrderID, req.PaymentAmount)
-	signature := generateHmacSha256(stringToSign, s.cfg.DuitkuAPIKey)
-
-	callbackURL := s.cfg.DuitkuCallbackURL
-	if callbackURL == "" {
-		callbackURL = "https://api.kodahq.cloud/billing/duitku/callback"
-	}
-
-	returnURL := s.cfg.DuitkuReturnURL
-	if returnURL == "" {
-		returnURL = "https://kodahq.cloud/payment/return"
-	}
-
-	customerVaName := req.CustomerVaName
-	if customerVaName == "" {
-		customerVaName = "Koda API User"
-	}
-
-	firstName, lastName := req.FirstName, req.LastName
-	if firstName == "" {
-		parts := strings.Fields(customerVaName)
-		if len(parts) > 0 {
-			firstName = parts[0]
-			if lastName == "" && len(parts) > 1 {
-				lastName = strings.Join(parts[1:], " ")
-			}
-		}
-	}
-	if lastName == "" {
-		lastName = firstName
-	}
-
-	payload := duitkuInquiryPayload{
-		MerchantCode:    s.cfg.DuitkuMerchantCode,
-		PaymentAmount:   req.PaymentAmount,
-		PaymentMethod:   req.PaymentMethod,
-		MerchantOrderID: req.MerchantOrderID,
-		ProductDetails:  req.ProductDetails,
-		Email:           req.Email,
-		PhoneNumber:     req.PhoneNumber,
-		CustomerVaName:  customerVaName,
-		CallbackURL:     callbackURL,
-		ReturnURL:       returnURL,
-		Signature:       signature,
-		ExpiryPeriod:    1440, // 24 hours expiry in minutes
-		ItemDetails:     req.ItemDetails,
-		CustomerDetail: domain.DuitkuCustomerDetail{
-			FirstName:   firstName,
-			LastName:    lastName,
-			Email:       req.Email,
-			PhoneNumber: req.PhoneNumber,
-		},
-	}
-
-	jsonData, err := json.Marshal(payload)
-	if err != nil {
-		log.Error().Err(err).Msg("Failed to serialize Duitku inquiry request")
-		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to prepare inquiry request", err)
-	}
-
-	url := fmt.Sprintf("%s/webapi/api/merchant/v2/inquiry", s.cfg.DuitkuBaseURL())
-
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewBuffer(jsonData))
-	if err != nil {
-		log.Error().Err(err).Str("url", url).Msg("Failed to create HTTP inquiry request for Duitku")
-		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to create inquiry request", err)
-	}
-
-	httpReq.Header.Set("Content-Type", "application/json")
-
-	resp, err := s.httpClient.Do(httpReq)
-	if err != nil {
-		log.Error().Err(err).Str("url", url).Msg("Failed to call Duitku inquiry API")
-		return nil, utils.NewAppError(http.StatusBadGateway, "failed to communicate with payment gateway", err)
-	}
-	defer resp.Body.Close()
-
-	bodyBytes, err := io.ReadAll(resp.Body)
-	if err != nil {
-		log.Error().Err(err).Msg("Failed to read response body from Duitku inquiry")
-		return nil, utils.NewAppError(http.StatusBadGateway, "failed to read payment gateway response", err)
-	}
-
-	if resp.StatusCode != http.StatusOK {
-		log.Error().Int("status_code", resp.StatusCode).Str("response_body", string(bodyBytes)).Msg("Duitku inquiry returned non-200 status code")
-		return nil, utils.NewAppError(http.StatusBadGateway, fmt.Sprintf("payment gateway returned status %d: %s", resp.StatusCode, string(bodyBytes)), nil)
-	}
-
-	var inquiryResp domain.DuitkuInquiryResponse
-	if err := json.Unmarshal(bodyBytes, &inquiryResp); err != nil {
-		log.Error().Err(err).Str("response_body", string(bodyBytes)).Msg("Failed to parse Duitku inquiry response JSON")
-		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to parse payment gateway response", err)
-	}
-
-	return &inquiryResp, nil
 }
 
 type duitkuStatusReq struct {
@@ -279,62 +106,239 @@ type duitkuStatusReq struct {
 	Signature       string `json:"signature"`
 }
 
-func (s *paymentService) CheckTransactionStatus(ctx context.Context, merchantOrderID string) (*domain.DuitkuTransactionStatusResponse, error) {
+func (s *paymentService) fetchAllGatewayMethods(ctx context.Context, amount int64) ([]domain.PaymentFeeItem, error) {
+	if len(s.gateways) == 0 {
+		return nil, utils.NewAppError(http.StatusServiceUnavailable, "no payment gateway configured", nil)
+	}
+
+	var allItems []domain.PaymentFeeItem
+	var lastErr error
+	succeeded := 0
+
+	for _, gw := range s.gateways {
+		items, err := gw.GetPaymentMethods(ctx, amount)
+		if err != nil {
+			log.Warn().Err(err).Str("provider", gw.Provider()).Msg("Payment gateway GetPaymentMethods failed")
+			lastErr = err
+			continue
+		}
+		succeeded++
+		for _, item := range items {
+			if strings.TrimSpace(item.Provider) == "" {
+				item.Provider = gw.Provider()
+			}
+			allItems = append(allItems, item)
+		}
+	}
+
+	if succeeded == 0 && lastErr != nil {
+		return nil, lastErr
+	}
+	return allItems, nil
+}
+
+func buildPaymentMethodGroups(items []domain.PaymentFeeItem) []domain.PaymentMethodGroupView {
+	if len(items) == 0 {
+		return []domain.PaymentMethodGroupView{}
+	}
+
+	byGroup := make(map[string]*domain.PaymentMethodGroupView)
+	order := make([]string, 0)
+	var ungrouped []domain.PaymentFeeItem
+
+	for _, item := range items {
+		gid := strings.TrimSpace(item.GroupID)
+		if gid == "" {
+			ungrouped = append(ungrouped, item)
+			continue
+		}
+		grp, exists := byGroup[gid]
+		if !exists {
+			name := strings.TrimSpace(item.GroupName)
+			if name == "" {
+				name = "Other"
+			}
+			grp = &domain.PaymentMethodGroupView{
+				ID:        gid,
+				Name:      name,
+				SortOrder: item.GroupSortOrder,
+				Methods:   make([]domain.PaymentFeeItem, 0),
+			}
+			byGroup[gid] = grp
+			order = append(order, gid)
+		}
+		grp.Methods = append(grp.Methods, item)
+	}
+
+	groups := make([]domain.PaymentMethodGroupView, 0, len(order)+1)
+	for _, gid := range order {
+		groups = append(groups, *byGroup[gid])
+	}
+	sort.SliceStable(groups, func(i, j int) bool {
+		if groups[i].SortOrder != groups[j].SortOrder {
+			return groups[i].SortOrder < groups[j].SortOrder
+		}
+		return groups[i].Name < groups[j].Name
+	})
+
+	if len(ungrouped) > 0 {
+		groups = append(groups, domain.PaymentMethodGroupView{
+			ID:        "other",
+			Name:      "Other",
+			SortOrder: 999999,
+			Methods:   ungrouped,
+		})
+	}
+	return groups
+}
+
+func (s *paymentService) GetPaymentMethods(ctx context.Context, amount int64) (*domain.PaymentMethodResponse, error) {
+	if amount <= 0 {
+		amount = 10000
+	}
+
+	rawItems, err := s.fetchAllGatewayMethods(ctx, amount)
+	if err != nil {
+		return nil, err
+	}
+
+	items := rawItems
+	if filtered, applied, err := s.filterPaymentMethodsByDB(ctx, rawItems, amount); err != nil {
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to load payment method configs", err)
+	} else if applied {
+		items = filtered
+	}
+
+	return &domain.PaymentMethodResponse{
+		Status:          "ok",
+		ResponseCode:    "00",
+		ResponseMessage: "SUCCESS",
+		Groups:          buildPaymentMethodGroups(items),
+		PaymentFee:      items,
+	}, nil
+}
+
+func (s *paymentService) resolveGatewayForMethod(ctx context.Context, paymentMethod, explicitProvider string) (ports.PaymentGateway, error) {
+	provider := strings.ToLower(strings.TrimSpace(explicitProvider))
+	if provider == "" && s.configRepo != nil {
+		if configs, err := s.configRepo.ListPaymentMethodConfigs(ctx); err == nil {
+			code := strings.ToUpper(strings.TrimSpace(paymentMethod))
+			for _, c := range configs {
+				if strings.ToUpper(strings.TrimSpace(c.Code)) == code && strings.TrimSpace(c.Provider) != "" {
+					provider = strings.ToLower(strings.TrimSpace(c.Provider))
+					break
+				}
+			}
+		}
+	}
+	if provider != "" {
+		if gw, ok := s.gatewayByName[provider]; ok {
+			return gw, nil
+		}
+		return nil, utils.NewAppError(http.StatusBadRequest, fmt.Sprintf("payment gateway %q is not registered", provider), domain.ErrInvalidInput)
+	}
+	if len(s.gateways) > 0 {
+		return s.gateways[0], nil
+	}
+	return nil, utils.NewAppError(http.StatusServiceUnavailable, "no payment gateway configured", nil)
+}
+
+func (s *paymentService) CreateTransaction(ctx context.Context, req domain.PaymentTransactionRequest) (*domain.PaymentTransactionResponse, error) {
+	if req.PaymentAmount <= 0 || req.MerchantOrderID == "" || req.PaymentMethod == "" {
+		return nil, domain.ErrInvalidInput
+	}
+
+	if err := s.validatePaymentMethodAllowed(ctx, req.PaymentMethod, req.PaymentAmount); err != nil {
+		return nil, err
+	}
+
+	gw, err := s.resolveGatewayForMethod(ctx, req.PaymentMethod, req.Provider)
+	if err != nil {
+		return nil, err
+	}
+
+	resp, err := gw.CreateTransaction(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(resp.Provider) == "" {
+		resp.Provider = gw.Provider()
+	}
+	return resp, nil
+}
+
+func (s *paymentService) RequestTransaction(ctx context.Context, req domain.DuitkuInquiryRequest) (*domain.DuitkuInquiryResponse, error) {
+	items := make([]domain.PaymentItemDetail, 0, len(req.ItemDetails))
+	for _, it := range req.ItemDetails {
+		items = append(items, domain.PaymentItemDetail{
+			Name:     it.Name,
+			Price:    it.Price,
+			Quantity: it.Quantity,
+		})
+	}
+	resp, err := s.CreateTransaction(ctx, domain.PaymentTransactionRequest{
+		PaymentAmount:   req.PaymentAmount,
+		PaymentMethod:   req.PaymentMethod,
+		MerchantOrderID: req.MerchantOrderID,
+		ProductDetails:  req.ProductDetails,
+		Email:           req.Email,
+		PhoneNumber:     req.PhoneNumber,
+		CustomerName:    req.CustomerVaName,
+		FirstName:       req.FirstName,
+		LastName:        req.LastName,
+		ItemDetails:     items,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &domain.DuitkuInquiryResponse{
+		MerchantCode:  s.cfg.DuitkuMerchantCode,
+		Reference:     resp.Reference,
+		PaymentURL:    resp.PaymentURL,
+		VANumber:      resp.VANumber,
+		QRString:      resp.QRString,
+		Amount:        resp.Amount,
+		StatusCode:    resp.StatusCode,
+		StatusMessage: resp.StatusMessage,
+	}, nil
+}
+
+func (s *paymentService) CheckPaymentStatus(ctx context.Context, merchantOrderID string, provider ...string) (*domain.PaymentStatusResponse, error) {
 	if merchantOrderID == "" {
 		return nil, domain.ErrInvalidInput
 	}
 
-	// Signature formula: HMAC_SHA256(merchantCode + merchantOrderId, apiKey)
-	stringToSign := fmt.Sprintf("%s%s", s.cfg.DuitkuMerchantCode, merchantOrderID)
-	signature := generateHmacSha256(stringToSign, s.cfg.DuitkuAPIKey)
-
-	payload := duitkuStatusReq{
-		MerchantCode:    s.cfg.DuitkuMerchantCode,
-		MerchantOrderID: merchantOrderID,
-		Signature:       signature,
+	var explicitProvider string
+	if len(provider) > 0 {
+		explicitProvider = strings.ToLower(strings.TrimSpace(provider[0]))
 	}
-
-	jsonData, err := json.Marshal(payload)
+	gw, err := s.resolveGatewayForMethod(ctx, "", explicitProvider)
 	if err != nil {
-		log.Error().Err(err).Msg("Failed to serialize Duitku check transaction status request")
-		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to prepare status request", err)
+		return nil, err
 	}
-
-	url := fmt.Sprintf("%s/webapi/api/merchant/transactionStatus", s.cfg.DuitkuBaseURL())
-
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewBuffer(jsonData))
+	resp, err := gw.CheckTransactionStatus(ctx, merchantOrderID)
 	if err != nil {
-		log.Error().Err(err).Str("url", url).Msg("Failed to create HTTP status request for Duitku")
-		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to create status request", err)
+		return nil, err
 	}
+	if strings.TrimSpace(resp.Provider) == "" {
+		resp.Provider = gw.Provider()
+	}
+	return resp, nil
+}
 
-	httpReq.Header.Set("Content-Type", "application/json")
-
-	resp, err := s.httpClient.Do(httpReq)
+func (s *paymentService) CheckTransactionStatus(ctx context.Context, merchantOrderID string) (*domain.DuitkuTransactionStatusResponse, error) {
+	resp, err := s.CheckPaymentStatus(ctx, merchantOrderID, ProviderDuitku)
 	if err != nil {
-		log.Error().Err(err).Str("url", url).Msg("Failed to call Duitku transactionStatus API")
-		return nil, utils.NewAppError(http.StatusBadGateway, "failed to communicate with payment gateway", err)
+		return nil, err
 	}
-	defer resp.Body.Close()
-
-	bodyBytes, err := io.ReadAll(resp.Body)
-	if err != nil {
-		log.Error().Err(err).Msg("Failed to read response body from Duitku status check")
-		return nil, utils.NewAppError(http.StatusBadGateway, "failed to read payment gateway response", err)
-	}
-
-	if resp.StatusCode != http.StatusOK {
-		log.Error().Int("status_code", resp.StatusCode).Str("response_body", string(bodyBytes)).Msg("Duitku status check returned non-200 status code")
-		return nil, utils.NewAppError(http.StatusBadGateway, fmt.Sprintf("payment gateway returned status %d", resp.StatusCode), nil)
-	}
-
-	var statusResp domain.DuitkuTransactionStatusResponse
-	if err := json.Unmarshal(bodyBytes, &statusResp); err != nil {
-		log.Error().Err(err).Str("response_body", string(bodyBytes)).Msg("Failed to parse Duitku transaction status JSON")
-		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to parse payment gateway response", err)
-	}
-
-	return &statusResp, nil
+	return &domain.DuitkuTransactionStatusResponse{
+		MerchantOrderID: resp.MerchantOrderID,
+		Reference:       resp.Reference,
+		Amount:          resp.Amount,
+		Fee:             resp.Fee,
+		StatusCode:      resp.StatusCode,
+		StatusMessage:   resp.StatusMessage,
+	}, nil
 }
 
 func (s *paymentService) VerifyCallbackSignature(merchantCode, amountStr, merchantOrderID, receivedSignature string) bool {
@@ -401,17 +405,27 @@ func (s *paymentService) DeletePaymentMethodConfig(ctx context.Context, code str
 }
 
 func (s *paymentService) ListAdminPaymentMethods(ctx context.Context, amount int64) ([]domain.AdminPaymentMethodItem, error) {
-	paymentResp, err := s.fetchDuitkuPaymentMethods(ctx, amount)
+	gatewayItems, err := s.fetchAllGatewayMethods(ctx, amount)
 	if err != nil {
 		return nil, err
 	}
 
 	var configs []domain.PaymentMethodConfig
+	var groups []domain.PaymentGroup
 	if s.configRepo != nil {
 		configs, err = s.configRepo.ListPaymentMethodConfigs(ctx)
 		if err != nil {
 			return nil, utils.NewAppError(http.StatusInternalServerError, "failed to load payment method configs", err)
 		}
+		groups, err = s.configRepo.ListPaymentGroups(ctx)
+		if err != nil {
+			return nil, utils.NewAppError(http.StatusInternalServerError, "failed to load payment groups", err)
+		}
+	}
+
+	groupByID := make(map[string]domain.PaymentGroup, len(groups))
+	for _, g := range groups {
+		groupByID[g.ID] = g
 	}
 
 	byCode := make(map[string]domain.PaymentMethodConfig, len(configs))
@@ -419,23 +433,81 @@ func (s *paymentService) ListAdminPaymentMethods(ctx context.Context, amount int
 		byCode[strings.ToUpper(strings.TrimSpace(c.Code))] = c
 	}
 
-	items := make([]domain.AdminPaymentMethodItem, 0, len(paymentResp.PaymentFee))
-	for _, fee := range paymentResp.PaymentFee {
+	items := make([]domain.AdminPaymentMethodItem, 0, len(gatewayItems))
+	for _, fee := range gatewayItems {
 		code := strings.ToUpper(strings.TrimSpace(fee.PaymentMethod))
+		provider := strings.ToLower(strings.TrimSpace(fee.Provider))
+		if provider == "" {
+			provider = ProviderDuitku
+		}
 		isActive := true
+		var minAmount int64
+		var sortOrder int
+		var groupID *string
+		var groupName string
+
 		if len(configs) > 0 {
 			cfg, ok := byCode[code]
 			isActive = ok && cfg.IsEnabled
+			if ok {
+				if strings.TrimSpace(cfg.Provider) != "" {
+					provider = strings.ToLower(strings.TrimSpace(cfg.Provider))
+				}
+				minAmount = cfg.MinAmount
+				sortOrder = cfg.SortOrder
+				if cfg.GroupID != nil && *cfg.GroupID != "" {
+					if g, gOk := groupByID[*cfg.GroupID]; gOk {
+						gid := g.ID
+						groupID = &gid
+						groupName = g.Name
+					}
+				}
+			}
 		}
+
 		items = append(items, domain.AdminPaymentMethodItem{
+			Provider:      provider,
 			PaymentMethod: fee.PaymentMethod,
 			PaymentName:   fee.PaymentName,
 			PaymentImage:  fee.PaymentImage,
 			TotalFee:      fee.TotalFee,
 			IsActive:      isActive,
+			MinAmount:     minAmount,
+			SortOrder:     sortOrder,
+			GroupID:       groupID,
+			GroupName:     groupName,
 		})
 	}
+
+	sort.SliceStable(items, func(i, j int) bool {
+		gi, gOkI := getGroupSortRank(items[i].GroupID, groupByID)
+		gj, gOkJ := getGroupSortRank(items[j].GroupID, groupByID)
+		if gOkI != gOkJ {
+			return gOkI
+		}
+		if gi != gj {
+			return gi < gj
+		}
+		if items[i].GroupName != items[j].GroupName {
+			return items[i].GroupName < items[j].GroupName
+		}
+		if items[i].SortOrder != items[j].SortOrder {
+			return items[i].SortOrder < items[j].SortOrder
+		}
+		return items[i].PaymentName < items[j].PaymentName
+	})
+
 	return items, nil
+}
+
+func getGroupSortRank(groupID *string, groupByID map[string]domain.PaymentGroup) (int, bool) {
+	if groupID == nil || *groupID == "" {
+		return 0, false
+	}
+	if g, ok := groupByID[*groupID]; ok {
+		return g.SortOrder, true
+	}
+	return 0, false
 }
 
 func (s *paymentService) SetActivePaymentMethods(ctx context.Context, codes []string) ([]domain.PaymentMethodConfig, error) {
@@ -470,13 +542,13 @@ func (s *paymentService) SetActivePaymentMethods(ctx context.Context, codes []st
 		existingByCode[strings.ToUpper(strings.TrimSpace(c.Code))] = c
 	}
 
-	// Best-effort lookup of display names from Duitku for newly activated codes
-	duitkuNames := make(map[string]string)
-	if s.cfg != nil && s.cfg.DuitkuMerchantCode != "" && s.cfg.DuitkuAPIKey != "" {
-		if resp, err := s.fetchDuitkuPaymentMethods(ctx, 10000); err == nil && resp != nil {
-			for _, item := range resp.PaymentFee {
-				duitkuNames[strings.ToUpper(strings.TrimSpace(item.PaymentMethod))] = item.PaymentName
-			}
+	gatewayNames := make(map[string]string)
+	gatewayProviders := make(map[string]string)
+	if items, err := s.fetchAllGatewayMethods(ctx, 10000); err == nil {
+		for _, item := range items {
+			code := strings.ToUpper(strings.TrimSpace(item.PaymentMethod))
+			gatewayNames[code] = item.PaymentName
+			gatewayProviders[code] = item.Provider
 		}
 	}
 
@@ -495,6 +567,7 @@ func (s *paymentService) SetActivePaymentMethods(ctx context.Context, codes []st
 	for i, code := range normalizedCodes {
 		cfg := domain.PaymentMethodConfig{
 			Code:      code,
+			Provider:  ProviderDuitku,
 			Name:      code,
 			IsEnabled: true,
 			SortOrder: i + 1,
@@ -503,10 +576,17 @@ func (s *paymentService) SetActivePaymentMethods(ctx context.Context, codes []st
 			if prev.Name != "" {
 				cfg.Name = prev.Name
 			}
+			if prev.Provider != "" {
+				cfg.Provider = prev.Provider
+			}
 			cfg.MinAmount = prev.MinAmount
+			cfg.GroupID = prev.GroupID
 		}
-		if name, ok := duitkuNames[code]; ok && name != "" {
+		if name, ok := gatewayNames[code]; ok && name != "" {
 			cfg.Name = name
+		}
+		if prov, ok := gatewayProviders[code]; ok && prov != "" {
+			cfg.Provider = prov
 		}
 		if err := s.configRepo.UpsertPaymentMethodConfig(ctx, &cfg); err != nil {
 			return nil, utils.NewAppError(http.StatusInternalServerError, "failed to save active payment method", err)
@@ -515,6 +595,182 @@ func (s *paymentService) SetActivePaymentMethods(ctx context.Context, codes []st
 	}
 
 	return result, nil
+}
+
+func (s *paymentService) SaveAdminPaymentMethodConfigs(ctx context.Context, items []domain.SavePaymentMethodConfigItem) ([]domain.AdminPaymentMethodItem, error) {
+	if s.configRepo == nil {
+		return nil, utils.NewAppError(http.StatusServiceUnavailable, "payment method config repository unavailable", nil)
+	}
+	if len(items) == 0 {
+		return nil, utils.NewAppError(http.StatusBadRequest, "methods list cannot be empty", domain.ErrInvalidInput)
+	}
+
+	existingConfigs, err := s.configRepo.ListPaymentMethodConfigs(ctx)
+	if err != nil {
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to load existing payment method configs", err)
+	}
+	existingByCode := make(map[string]domain.PaymentMethodConfig, len(existingConfigs))
+	for _, c := range existingConfigs {
+		existingByCode[strings.ToUpper(strings.TrimSpace(c.Code))] = c
+	}
+
+	for _, item := range items {
+		code := strings.ToUpper(strings.TrimSpace(item.Code))
+		if code == "" || item.MinAmount < 0 {
+			return nil, utils.NewAppError(http.StatusBadRequest, "invalid payment method config", domain.ErrInvalidInput)
+		}
+		name := strings.TrimSpace(item.Name)
+		provider := strings.ToLower(strings.TrimSpace(item.Provider))
+		if prev, ok := existingByCode[code]; ok {
+			if name == "" && prev.Name != "" {
+				name = prev.Name
+			}
+			if provider == "" && prev.Provider != "" {
+				provider = prev.Provider
+			}
+		}
+		if name == "" {
+			name = code
+		}
+		if provider == "" {
+			provider = ProviderDuitku
+		}
+		var groupID *string
+		if item.GroupID != nil && strings.TrimSpace(*item.GroupID) != "" {
+			gid := strings.TrimSpace(*item.GroupID)
+			groupID = &gid
+		}
+
+		cfg := domain.PaymentMethodConfig{
+			Code:      code,
+			Provider:  provider,
+			Name:      name,
+			IsEnabled: item.IsEnabled,
+			MinAmount: item.MinAmount,
+			SortOrder: item.SortOrder,
+			GroupID:   groupID,
+		}
+		if err := s.configRepo.UpsertPaymentMethodConfig(ctx, &cfg); err != nil {
+			return nil, utils.NewAppError(http.StatusInternalServerError, "failed to save payment method config", err)
+		}
+	}
+
+	return s.ListAdminPaymentMethods(ctx, 10000)
+}
+
+func (s *paymentService) ListPaymentGroups(ctx context.Context) ([]domain.PaymentGroup, error) {
+	if s.configRepo == nil {
+		return []domain.PaymentGroup{}, nil
+	}
+	groups, err := s.configRepo.ListPaymentGroups(ctx)
+	if err != nil {
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to list payment groups", err)
+	}
+	return groups, nil
+}
+
+func (s *paymentService) CreatePaymentGroup(ctx context.Context, req domain.CreatePaymentGroupRequest) (*domain.PaymentGroup, error) {
+	if s.configRepo == nil {
+		return nil, utils.NewAppError(http.StatusServiceUnavailable, "payment method config repository unavailable", nil)
+	}
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		return nil, utils.NewAppError(http.StatusBadRequest, "group name is required", domain.ErrInvalidInput)
+	}
+
+	sortOrder := req.SortOrder
+	if sortOrder <= 0 {
+		existing, err := s.configRepo.ListPaymentGroups(ctx)
+		if err == nil {
+			sortOrder = len(existing) + 1
+		} else {
+			sortOrder = 1
+		}
+	}
+
+	group := &domain.PaymentGroup{
+		Name:      name,
+		SortOrder: sortOrder,
+	}
+	if err := s.configRepo.CreatePaymentGroup(ctx, group); err != nil {
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to create payment group", err)
+	}
+	return group, nil
+}
+
+func (s *paymentService) UpdatePaymentGroup(ctx context.Context, id string, req domain.UpdatePaymentGroupRequest) (*domain.PaymentGroup, error) {
+	if s.configRepo == nil {
+		return nil, utils.NewAppError(http.StatusServiceUnavailable, "payment method config repository unavailable", nil)
+	}
+	name := strings.TrimSpace(req.Name)
+	if strings.TrimSpace(id) == "" || name == "" {
+		return nil, utils.NewAppError(http.StatusBadRequest, "group id and name are required", domain.ErrInvalidInput)
+	}
+
+	existing, err := s.configRepo.GetPaymentGroupByID(ctx, id)
+	if err != nil {
+		if err == domain.ErrNotFound {
+			return nil, utils.NewAppError(http.StatusNotFound, "payment group not found", err)
+		}
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to load payment group", err)
+	}
+
+	existing.Name = name
+	if req.SortOrder > 0 {
+		existing.SortOrder = req.SortOrder
+	}
+	if err := s.configRepo.UpdatePaymentGroup(ctx, existing); err != nil {
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to update payment group", err)
+	}
+	return existing, nil
+}
+
+func (s *paymentService) DeletePaymentGroup(ctx context.Context, id string) error {
+	if s.configRepo == nil {
+		return utils.NewAppError(http.StatusServiceUnavailable, "payment method config repository unavailable", nil)
+	}
+	if strings.TrimSpace(id) == "" {
+		return utils.NewAppError(http.StatusBadRequest, "group id is required", domain.ErrInvalidInput)
+	}
+	if err := s.configRepo.DeletePaymentGroup(ctx, id); err != nil {
+		if err == domain.ErrNotFound {
+			return utils.NewAppError(http.StatusNotFound, "payment group not found", err)
+		}
+		return utils.NewAppError(http.StatusInternalServerError, "failed to delete payment group", err)
+	}
+	return nil
+}
+
+func (s *paymentService) ReorderPaymentGroups(ctx context.Context, groupIDs []string) ([]domain.PaymentGroup, error) {
+	if s.configRepo == nil {
+		return nil, utils.NewAppError(http.StatusServiceUnavailable, "payment method config repository unavailable", nil)
+	}
+	if len(groupIDs) == 0 {
+		return nil, utils.NewAppError(http.StatusBadRequest, "group_ids is required", domain.ErrInvalidInput)
+	}
+	if err := s.configRepo.ReorderPaymentGroups(ctx, groupIDs); err != nil {
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to reorder payment groups", err)
+	}
+	return s.ListPaymentGroups(ctx)
+}
+
+func (s *paymentService) SetGroupMinAmount(ctx context.Context, groupID string, minAmount int64) error {
+	if s.configRepo == nil {
+		return utils.NewAppError(http.StatusServiceUnavailable, "payment method config repository unavailable", nil)
+	}
+	if strings.TrimSpace(groupID) == "" || minAmount < 0 {
+		return utils.NewAppError(http.StatusBadRequest, "invalid group id or min_amount", domain.ErrInvalidInput)
+	}
+	if _, err := s.configRepo.GetPaymentGroupByID(ctx, groupID); err != nil {
+		if err == domain.ErrNotFound {
+			return utils.NewAppError(http.StatusNotFound, "payment group not found", err)
+		}
+		return utils.NewAppError(http.StatusInternalServerError, "failed to verify payment group", err)
+	}
+	if err := s.configRepo.SetGroupMinAmount(ctx, groupID, minAmount); err != nil {
+		return utils.NewAppError(http.StatusInternalServerError, "failed to update group min amount", err)
+	}
+	return nil
 }
 
 func (s *paymentService) filterPaymentMethodsByDB(ctx context.Context, items []domain.PaymentFeeItem, amount int64) ([]domain.PaymentFeeItem, bool, error) {
@@ -527,6 +783,15 @@ func (s *paymentService) filterPaymentMethodsByDB(ctx context.Context, items []d
 	}
 	if len(configs) == 0 {
 		return nil, false, nil
+	}
+
+	groups, err := s.configRepo.ListPaymentGroups(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	groupByID := make(map[string]domain.PaymentGroup, len(groups))
+	for _, g := range groups {
+		groupByID[g.ID] = g
 	}
 
 	byCode := make(map[string]domain.PaymentMethodConfig, len(configs))
@@ -544,10 +809,39 @@ func (s *paymentService) filterPaymentMethodsByDB(ctx context.Context, items []d
 		if !ok || !cfg.IsEnabled || amount < cfg.MinAmount {
 			continue
 		}
+		if strings.TrimSpace(cfg.Provider) != "" && strings.TrimSpace(item.Provider) != "" &&
+			!strings.EqualFold(strings.TrimSpace(cfg.Provider), strings.TrimSpace(item.Provider)) {
+			continue
+		}
+		item.MinAmount = cfg.MinAmount
+		item.SortOrder = cfg.SortOrder
+		if cfg.GroupID != nil && *cfg.GroupID != "" {
+			if g, gOk := groupByID[*cfg.GroupID]; gOk {
+				item.GroupID = g.ID
+				item.GroupName = g.Name
+				item.GroupSortOrder = g.SortOrder
+			}
+		}
 		filtered = append(filtered, item)
 	}
 
 	sort.SliceStable(filtered, func(i, j int) bool {
+		hasGroupI := filtered[i].GroupID != ""
+		hasGroupJ := filtered[j].GroupID != ""
+		if hasGroupI != hasGroupJ {
+			return hasGroupI
+		}
+		if hasGroupI && hasGroupJ {
+			if filtered[i].GroupSortOrder != filtered[j].GroupSortOrder {
+				return filtered[i].GroupSortOrder < filtered[j].GroupSortOrder
+			}
+			if filtered[i].GroupName != filtered[j].GroupName {
+				return filtered[i].GroupName < filtered[j].GroupName
+			}
+		}
+		if filtered[i].SortOrder != filtered[j].SortOrder {
+			return filtered[i].SortOrder < filtered[j].SortOrder
+		}
 		ci := strings.ToUpper(strings.TrimSpace(filtered[i].PaymentMethod))
 		cj := strings.ToUpper(strings.TrimSpace(filtered[j].PaymentMethod))
 		return orderIdx[ci] < orderIdx[cj]

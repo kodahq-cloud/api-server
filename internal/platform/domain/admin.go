@@ -142,6 +142,7 @@ type AdminPlanPricing struct {
 type AdminPlan struct {
 	ID            string             `json:"id"`
 	Product       string             `json:"product"`
+	Products      []string           `json:"products"`
 	Name          string             `json:"name"`
 	Type          string             `json:"type"`
 	MinSeats      int                `json:"min_seats"`
@@ -158,6 +159,7 @@ type AdminPlan struct {
 type AdminCreatePlanRequest struct {
 	ID            string   `json:"id" validate:"omitempty,max=50"`
 	Product       string   `json:"product" validate:"omitempty,max=20"`
+	Products      []string `json:"products"`
 	Name          string   `json:"name" validate:"required,min=1,max=100"`
 	Type          string   `json:"type" validate:"required,min=1,max=50"`
 	MinSeats      int      `json:"min_seats" validate:"min=0"`
@@ -170,6 +172,7 @@ type AdminCreatePlanRequest struct {
 
 type AdminUpdatePlanRequest struct {
 	Product       *string   `json:"product" validate:"omitempty,max=20"`
+	Products      *[]string `json:"products"`
 	Name          *string   `json:"name" validate:"omitempty,min=1,max=100"`
 	Type          *string   `json:"type" validate:"omitempty,min=1,max=50"`
 	MinSeats      *int      `json:"min_seats" validate:"omitempty,min=0"`
@@ -216,9 +219,10 @@ type AdminInvoiceSummary struct {
 	WorkspaceName  string     `db:"workspace_name" json:"workspace_name"`
 	PlanID         string     `db:"plan_id" json:"plan_id"`
 	PlanPricingID  string     `db:"plan_pricing_id" json:"plan_pricing_id,omitempty"`
-	BillingPeriod  string     `db:"billing_period" json:"billing_period,omitempty"`
-	Product        string     `db:"product" json:"product"`
-	Type           string     `db:"type" json:"type"`
+	BillingPeriod  string      `db:"billing_period" json:"billing_period,omitempty"`
+	Product        string      `db:"product" json:"product"`
+	Products       ProductList `db:"products" json:"products"`
+	Type           string      `db:"type" json:"type"`
 	Seats          int        `db:"seats" json:"seats"`
 	Price          float64    `db:"price" json:"price"`
 	TotalAmount    float64    `db:"total_amount" json:"total_amount"`
