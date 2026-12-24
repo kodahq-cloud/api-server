@@ -19,6 +19,7 @@ type Deps struct {
 	AdminHandler    *handler.AdminHandler
 	FeedbackHandler *handler.FeedbackHandler
 	VoucherHandler   *handler.VoucherHandler
+	BlogHandler      *handler.BlogHandler
 	TokenMaker       ports.TokenMaker
 	SessionValidator ports.SessionValidator
 }
@@ -27,6 +28,7 @@ type Deps struct {
 func RegisterRoutes(r chi.Router, d Deps) {
 	paymentHandler, adminHandler, releaseHandler := d.PaymentHandler, d.AdminHandler, d.ReleaseHandler
 	invoiceHandler, feedbackHandler, voucherHandler := d.InvoiceHandler, d.FeedbackHandler, d.VoucherHandler
+	blogHandler := d.BlogHandler
 	authHandler, userHandler, tokenMaker := d.AuthHandler, d.UserHandler, d.TokenMaker
 
 	// Payment Endpoints
@@ -57,6 +59,16 @@ func RegisterRoutes(r chi.Router, d Deps) {
 	// Public Pricing Plans Endpoint
 	if invoiceHandler != nil {
 		r.Get("/plans", invoiceHandler.GetPlans)
+	}
+
+	// Public Blog Endpoints
+	if blogHandler != nil {
+		r.Route("/blog", func(r chi.Router) {
+			r.Get("/", blogHandler.ListPublishedPosts)
+			r.Get("/tags", blogHandler.ListPublishedTags)
+			r.Get("/media/{id}", blogHandler.GetMedia)
+			r.Get("/{slug}", blogHandler.GetPublishedPostBySlug)
+		})
 	}
 
 	r.Route("/auth", func(r chi.Router) {
@@ -160,6 +172,15 @@ func RegisterRoutes(r chi.Router, d Deps) {
 				r.Get("/vouchers/{id}", voucherHandler.AdminGetVoucher)
 				r.Put("/vouchers/{id}", voucherHandler.AdminUpdateVoucher)
 				r.Delete("/vouchers/{id}", voucherHandler.AdminDeleteVoucher)
+			}
+
+			if blogHandler != nil {
+				r.Get("/blog", blogHandler.AdminListPosts)
+				r.Post("/blog", blogHandler.AdminCreatePost)
+				r.Post("/blog/media", blogHandler.AdminUploadMedia)
+				r.Get("/blog/{id}", blogHandler.AdminGetPost)
+				r.Put("/blog/{id}", blogHandler.AdminUpdatePost)
+				r.Delete("/blog/{id}", blogHandler.AdminDeletePost)
 			}
 		})
 	})

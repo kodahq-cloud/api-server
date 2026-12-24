@@ -35,6 +35,7 @@ func NewRouter(
 	adminHandler *platformhandler.AdminHandler,
 	feedbackHandler *platformhandler.FeedbackHandler,
 	voucherHandler *platformhandler.VoucherHandler,
+	blogHandler *platformhandler.BlogHandler,
 	tokenMaker ports.TokenMaker,
 	sessionValidators ...ports.SessionValidator,
 ) *chi.Mux {
@@ -80,6 +81,7 @@ func NewRouter(
 		AdminHandler:    adminHandler,
 		FeedbackHandler:  feedbackHandler,
 		VoucherHandler:   voucherHandler,
+		BlogHandler:      blogHandler,
 		TokenMaker:       tokenMaker,
 		SessionValidator: sessionValidator,
 	}

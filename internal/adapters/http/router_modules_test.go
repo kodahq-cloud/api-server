@@ -21,7 +21,7 @@ func TestRouterModulePrefixes(t *testing.T) {
 	wsH := kodaapihandler.NewWorkspaceHandler(&dummyWorkspaceService{})
 	projH := kodaapihandler.NewProjectHandler(&dummyProjectService{})
 	tm, _ := security.NewPasetoMaker(&config.Config{TokenSymmetricKey: "12345678901234567890123456789012"})
-	r := httpAdapter.NewRouter(userH, authH, wsH, projH, nil, nil, nil, nil, nil, nil, tm)
+	r := httpAdapter.NewRouter(userH, authH, wsH, projH, nil, nil, nil, nil, nil, nil, nil, tm)
 
 	// Protected routes: 401 (not 404) proves the route exists.
 	for _, p := range []string{

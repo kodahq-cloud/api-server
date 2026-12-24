@@ -81,8 +81,11 @@ func InitializeServer(cfg *config.Config) (*chi.Mux, error) {
 	feedbackService := service.NewFeedbackService(feedbackRepository, userRepository, adminRepository)
 	feedbackHandler := handler.NewFeedbackHandler(feedbackService, validate)
 	voucherHandler := handler.NewVoucherHandler(voucherService, invoiceService, validate)
+	blogRepository := postgres.NewBlogRepository(db)
+	blogService := service.NewBlogService(blogRepository, adminRepository)
+	blogHandler := handler.NewBlogHandler(blogService, validate)
 	sessionValidator := customMiddleware.NewSessionValidator(cacheStore, sessionRepository)
-	mux := http.NewRouter(userHandler, authHandler, workspaceHandler, projectHandler, invoiceHandler, releaseHandler, paymentHandler, adminHandler, feedbackHandler, voucherHandler, tokenMaker, sessionValidator)
+	mux := http.NewRouter(userHandler, authHandler, workspaceHandler, projectHandler, invoiceHandler, releaseHandler, paymentHandler, adminHandler, feedbackHandler, voucherHandler, blogHandler, tokenMaker, sessionValidator)
 	return mux, nil
 }
 
@@ -135,8 +138,11 @@ func InitializeApplication(cfg *config.Config) (*Application, error) {
 	feedbackService := service.NewFeedbackService(feedbackRepository, userRepository, adminRepository)
 	feedbackHandler := handler.NewFeedbackHandler(feedbackService, validate)
 	voucherHandler := handler.NewVoucherHandler(voucherService, invoiceService, validate)
+	blogRepository := postgres.NewBlogRepository(db)
+	blogService := service.NewBlogService(blogRepository, adminRepository)
+	blogHandler := handler.NewBlogHandler(blogService, validate)
 	sessionValidator := customMiddleware.NewSessionValidator(cacheStore, sessionRepository)
-	mux := http.NewRouter(userHandler, authHandler, workspaceHandler, projectHandler, invoiceHandler, releaseHandler, paymentHandler, adminHandler, feedbackHandler, voucherHandler, tokenMaker, sessionValidator)
+	mux := http.NewRouter(userHandler, authHandler, workspaceHandler, projectHandler, invoiceHandler, releaseHandler, paymentHandler, adminHandler, feedbackHandler, voucherHandler, blogHandler, tokenMaker, sessionValidator)
 	grpcAuthHandler := grpc.NewAuthHandler(authService, userService, validate)
 	activityRepository := postgres2.NewActivityRepository(db)
 	activityService := service2.NewActivityService(activityRepository, projectRepository, workspaceRepository, userRepository)

@@ -48,6 +48,7 @@ var PlatformSet = wire.NewSet(
 	platformrepo.NewReleaseRepository,
 	platformrepo.NewFeedbackRepository,
 	platformrepo.NewVoucherRepository,
+	platformrepo.NewBlogRepository,
 	platformrepo.NewUserIdentityRepository,
 	platformrepo.NewDeviceApprovalRepository,
 	platformservice.NewUserService,
@@ -59,6 +60,7 @@ var PlatformSet = wire.NewSet(
 	platformservice.NewAdminServiceFull,
 	customMiddleware.NewSessionValidator,
 	platformservice.NewFeedbackService,
+	platformservice.NewBlogService,
 	platformhandler.NewUserHandler,
 	platformhandler.NewAuthHandler,
 	platformhandler.NewInvoiceHandler,
@@ -67,6 +69,7 @@ var PlatformSet = wire.NewSet(
 	platformhandler.NewAdminHandler,
 	platformhandler.NewFeedbackHandler,
 	platformhandler.NewVoucherHandler,
+	platformhandler.NewBlogHandler,
 )
 
 // PlatformGRPCSet provides gRPC handlers for the global platform module.
