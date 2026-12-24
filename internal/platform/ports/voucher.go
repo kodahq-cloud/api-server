@@ -14,7 +14,7 @@ type VoucherRepository interface {
 	GetByCode(ctx context.Context, code string) (*domain.Voucher, error)
 	List(ctx context.Context, filter domain.VoucherListFilter) ([]domain.Voucher, int64, error)
 	CountUserRedemptions(ctx context.Context, voucherID, userID string) (int, error)
-	ReserveVoucher(ctx context.Context, code, planID, userID, invoiceID string) (*domain.Voucher, error)
+	ReserveVoucher(ctx context.Context, code, planID, planPricingID, productCode, userID, invoiceID string) (*domain.Voucher, error)
 	ReleaseVoucherReservation(ctx context.Context, invoiceID string) error
 }
 

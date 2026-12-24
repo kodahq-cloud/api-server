@@ -28,6 +28,22 @@ type VoucherPlanSummary struct {
 	Type    string `db:"type" json:"type"`
 }
 
+type VoucherProductSummary struct {
+	Code string `db:"code" json:"code"`
+	Name string `db:"name" json:"name"`
+}
+
+type VoucherPricingSummary struct {
+	ID                     string  `db:"id" json:"id"`
+	PlanID                 string  `db:"plan_id" json:"plan_id"`
+	PlanName               string  `db:"plan_name" json:"plan_name"`
+	Product                string  `db:"product" json:"product"`
+	BillingPeriod          string  `db:"billing_period" json:"billing_period"`
+	DurationDays           int     `db:"duration_days" json:"duration_days"`
+	DiscountedPricePerSeat float64 `db:"discounted_price_per_seat" json:"discounted_price_per_seat"`
+	Currency               string  `db:"currency" json:"currency"`
+}
+
 type VoucherUserSummary struct {
 	ID    string `db:"id" json:"id"`
 	Name  string `db:"name" json:"name"`
@@ -62,8 +78,12 @@ type Voucher struct {
 	StartDate      time.Time            `db:"start_date" json:"start_date"`
 	EndDate        time.Time            `db:"end_date" json:"end_date"`
 	IsActive       bool                 `db:"is_active" json:"is_active"`
-	PlanIDs        []string             `json:"plan_ids"`
-	Plans          []VoucherPlanSummary `json:"plans,omitempty"`
+	PlanIDs        []string                   `json:"plan_ids"`
+	Plans          []VoucherPlanSummary       `json:"plans,omitempty"`
+	ProductCodes   []string                   `json:"product_codes"`
+	Products       []VoucherProductSummary    `json:"products,omitempty"`
+	PricingIDs     []string                   `json:"pricing_ids"`
+	Pricings       []VoucherPricingSummary    `json:"pricings,omitempty"`
 	UserIDs        []string                   `json:"user_ids"`
 	Users          []VoucherUserSummary       `json:"users,omitempty"`
 	Redemptions    []VoucherRedemptionSummary `json:"redemptions,omitempty"`
@@ -83,6 +103,8 @@ type CreateVoucherRequest struct {
 	EndDate        time.Time           `json:"end_date" validate:"required"`
 	IsActive       *bool               `json:"is_active"`
 	PlanIDs        []string            `json:"plan_ids"`
+	ProductCodes   []string            `json:"product_codes"`
+	PricingIDs     []string            `json:"pricing_ids"`
 	UserIDs        []string            `json:"user_ids"`
 }
 
@@ -98,6 +120,8 @@ type UpdateVoucherRequest struct {
 	EndDate        time.Time           `json:"end_date" validate:"required"`
 	IsActive       bool                `json:"is_active"`
 	PlanIDs        []string            `json:"plan_ids"`
+	ProductCodes   []string            `json:"product_codes"`
+	PricingIDs     []string            `json:"pricing_ids"`
 	UserIDs        []string            `json:"user_ids"`
 }
 

@@ -101,7 +101,7 @@ func (m *mockVoucherRepo) CountUserRedemptions(ctx context.Context, voucherID, u
 	return count, nil
 }
 
-func (m *mockVoucherRepo) ReserveVoucher(ctx context.Context, code, planID, userID, invoiceID string) (*domain.Voucher, error) {
+func (m *mockVoucherRepo) ReserveVoucher(ctx context.Context, code, planID, planPricingID, productCode, userID, invoiceID string) (*domain.Voucher, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

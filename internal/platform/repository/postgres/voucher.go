@@ -58,7 +58,7 @@ func (r *voucherRepository) Create(ctx context.Context, voucher *domain.Voucher)
 		return fmt.Errorf("failed to insert voucher: %w", err)
 	}
 
-	if err := r.replaceRelations(ctx, tx, voucher.ID, voucher.PlanIDs, voucher.UserIDs); err != nil {
+	if err := r.replaceRelations(ctx, tx, voucher.ID, voucher.PlanIDs, voucher.ProductCodes, voucher.PricingIDs, voucher.UserIDs); err != nil {
 		return err
 	}
 
@@ -106,7 +106,7 @@ func (r *voucherRepository) Update(ctx context.Context, voucher *domain.Voucher)
 		return domain.ErrNotFound
 	}
 
-	if err := r.replaceRelations(ctx, tx, voucher.ID, voucher.PlanIDs, voucher.UserIDs); err != nil {
+	if err := r.replaceRelations(ctx, tx, voucher.ID, voucher.PlanIDs, voucher.ProductCodes, voucher.PricingIDs, voucher.UserIDs); err != nil {
 		return err
 	}
 
@@ -116,13 +116,31 @@ func (r *voucherRepository) Update(ctx context.Context, voucher *domain.Voucher)
 	return nil
 }
 
-func (r *voucherRepository) replaceRelations(ctx context.Context, tx *sqlx.Tx, voucherID string, planIDs, userIDs []string) error {
+func (r *voucherRepository) replaceRelations(ctx context.Context, tx *sqlx.Tx, voucherID string, planIDs, productCodes, pricingIDs, userIDs []string) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM voucher_plans WHERE voucher_id = $1`, voucherID); err != nil {
 		return fmt.Errorf("failed to clear voucher plans: %w", err)
 	}
 	for _, pid := range uniqueNonEmpty(planIDs) {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO voucher_plans (voucher_id, plan_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, voucherID, pid); err != nil {
 			return fmt.Errorf("failed to insert voucher plan: %w", err)
+		}
+	}
+
+	if _, err := tx.ExecContext(ctx, `DELETE FROM voucher_products WHERE voucher_id = $1`, voucherID); err != nil {
+		return fmt.Errorf("failed to clear voucher products: %w", err)
+	}
+	for _, pcode := range uniqueNonEmpty(productCodes) {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO voucher_products (voucher_id, product_code) VALUES ($1, $2) ON CONFLICT DO NOTHING`, voucherID, strings.ToLower(pcode)); err != nil {
+			return fmt.Errorf("failed to insert voucher product: %w", err)
+		}
+	}
+
+	if _, err := tx.ExecContext(ctx, `DELETE FROM voucher_pricings WHERE voucher_id = $1`, voucherID); err != nil {
+		return fmt.Errorf("failed to clear voucher pricings: %w", err)
+	}
+	for _, prid := range uniqueNonEmpty(pricingIDs) {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO voucher_pricings (voucher_id, plan_pricing_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, voucherID, prid); err != nil {
+			return fmt.Errorf("failed to insert voucher pricing: %w", err)
 		}
 	}
 
@@ -301,7 +319,7 @@ func (r *voucherRepository) CountUserRedemptions(ctx context.Context, voucherID,
 	return count, nil
 }
 
-func (r *voucherRepository) ReserveVoucher(ctx context.Context, code, planID, userID, invoiceID string) (*domain.Voucher, error) {
+func (r *voucherRepository) ReserveVoucher(ctx context.Context, code, planID, planPricingID, productCode, userID, invoiceID string) (*domain.Voucher, error) {
 	tx, err := r.db.BeginTxx(ctx, nil)
 	if err != nil {
 		return nil, fmt.Errorf("failed to begin transaction: %w", err)
@@ -355,7 +373,29 @@ func (r *voucherRepository) ReserveVoucher(ctx context.Context, code, planID, us
 		return nil, err
 	}
 
-	if len(v.PlanIDs) > 0 {
+	if v.DiscountType == domain.VoucherDiscountTypeFreeTrial && len(v.ProductCodes) > 0 {
+		allowed := false
+		for _, pcode := range v.ProductCodes {
+			if strings.EqualFold(pcode, productCode) || (productCode == "" && strings.EqualFold(pcode, "all")) {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			return nil, &domain.VoucherError{Message: "Voucher is not valid for the selected product"}
+		}
+	} else if v.DiscountType != domain.VoucherDiscountTypeFreeTrial && len(v.PricingIDs) > 0 {
+		allowed := false
+		for _, prid := range v.PricingIDs {
+			if prid == planPricingID {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			return nil, &domain.VoucherError{Message: "Voucher is not valid for the selected pricing"}
+		}
+	} else if len(v.PlanIDs) > 0 {
 		allowed := false
 		for _, pid := range v.PlanIDs {
 			if pid == planID {
@@ -470,6 +510,47 @@ func (r *voucherRepository) hydrateRelations(ctx context.Context, q sqlx.Queryer
 	v.PlanIDs = make([]string, 0, len(plans))
 	for _, p := range plans {
 		v.PlanIDs = append(v.PlanIDs, p.ID)
+	}
+
+	var products []domain.VoucherProductSummary
+	if err := sqlx.SelectContext(ctx, q, &products, `
+		SELECT pr.code, pr.name
+		FROM voucher_products vp
+		JOIN products pr ON pr.code = vp.product_code
+		WHERE vp.voucher_id = $1
+		ORDER BY pr.sort_order ASC, pr.name ASC
+	`, v.ID); err != nil {
+		return fmt.Errorf("failed to load voucher products: %w", err)
+	}
+	v.Products = products
+	v.ProductCodes = make([]string, 0, len(products))
+	for _, p := range products {
+		v.ProductCodes = append(v.ProductCodes, p.Code)
+	}
+
+	var pricings []domain.VoucherPricingSummary
+	if err := sqlx.SelectContext(ctx, q, &pricings, `
+		SELECT
+			pp.id,
+			pp.plan_id,
+			p.name AS plan_name,
+			COALESCE(p.product_id, '') AS product,
+			pp.billing_period,
+			pp.duration_days,
+			pp.discounted_price_per_seat,
+			pp.currency
+		FROM voucher_pricings vp
+		JOIN plan_pricings pp ON pp.id = vp.plan_pricing_id
+		JOIN plans p ON p.id = pp.plan_id
+		WHERE vp.voucher_id = $1
+		ORDER BY p.sort_order ASC, pp.sort_order ASC
+	`, v.ID); err != nil {
+		return fmt.Errorf("failed to load voucher pricings: %w", err)
+	}
+	v.Pricings = pricings
+	v.PricingIDs = make([]string, 0, len(pricings))
+	for _, pr := range pricings {
+		v.PricingIDs = append(v.PricingIDs, pr.ID)
 	}
 
 	var users []domain.VoucherUserSummary

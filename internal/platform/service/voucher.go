@@ -91,6 +91,16 @@ func (s *voucherService) CreateVoucher(ctx context.Context, req domain.CreateVou
 		id = uuid.Must(uuid.NewRandom())
 	}
 
+	var planIDs, productCodes, pricingIDs []string
+	if req.DiscountType == domain.VoucherDiscountTypeFreeTrial {
+		productCodes = req.ProductCodes
+	} else {
+		pricingIDs = req.PricingIDs
+		if len(pricingIDs) == 0 {
+			planIDs = req.PlanIDs
+		}
+	}
+
 	v := &domain.Voucher{
 		ID:             id.String(),
 		Code:           code,
@@ -104,7 +114,9 @@ func (s *voucherService) CreateVoucher(ctx context.Context, req domain.CreateVou
 		StartDate:      req.StartDate.UTC(),
 		EndDate:        req.EndDate.UTC(),
 		IsActive:       isActive,
-		PlanIDs:        req.PlanIDs,
+		PlanIDs:        planIDs,
+		ProductCodes:   productCodes,
+		PricingIDs:     pricingIDs,
 		UserIDs:        req.UserIDs,
 		CreatedAt:      now,
 		UpdatedAt:      now,
@@ -160,7 +172,19 @@ func (s *voucherService) UpdateVoucher(ctx context.Context, id string, req domai
 	existing.StartDate = req.StartDate.UTC()
 	existing.EndDate = req.EndDate.UTC()
 	existing.IsActive = req.IsActive
-	existing.PlanIDs = req.PlanIDs
+	if req.DiscountType == domain.VoucherDiscountTypeFreeTrial {
+		existing.ProductCodes = req.ProductCodes
+		existing.PricingIDs = nil
+		existing.PlanIDs = nil
+	} else {
+		existing.ProductCodes = nil
+		existing.PricingIDs = req.PricingIDs
+		if len(req.PricingIDs) == 0 {
+			existing.PlanIDs = req.PlanIDs
+		} else {
+			existing.PlanIDs = nil
+		}
+	}
 	existing.UserIDs = req.UserIDs
 	existing.UpdatedAt = time.Now().UTC()
 
@@ -238,7 +262,7 @@ func (s *voucherService) ValidateVoucher(ctx context.Context, code, planID, plan
 		}, nil
 	}
 
-	resolvedPlanID, planPrice, err := s.resolvePlanPrice(ctx, planID, planPricingID)
+	resolvedPlanID, resolvedPricingID, resolvedProduct, planPrice, err := s.resolvePlanPrice(ctx, planID, planPricingID)
 	if err != nil || planPrice <= 0 {
 		return &domain.ValidateVoucherResult{
 			Valid:   false,
@@ -286,7 +310,25 @@ func (s *voucherService) ValidateVoucher(ctx context.Context, code, planID, plan
 		}, nil
 	}
 
-	if len(v.PlanIDs) > 0 && !containsString(v.PlanIDs, resolvedPlanID) {
+	if v.DiscountType == domain.VoucherDiscountTypeFreeTrial && len(v.ProductCodes) > 0 {
+		if !containsStringFold(v.ProductCodes, resolvedProduct) {
+			return &domain.ValidateVoucherResult{
+				Valid:          false,
+				Message:        "Voucher is not valid for the selected product",
+				OriginalAmount: planPrice,
+				FinalAmount:    planPrice,
+			}, nil
+		}
+	} else if v.DiscountType != domain.VoucherDiscountTypeFreeTrial && len(v.PricingIDs) > 0 {
+		if !containsString(v.PricingIDs, resolvedPricingID) {
+			return &domain.ValidateVoucherResult{
+				Valid:          false,
+				Message:        "Voucher is not valid for the selected pricing",
+				OriginalAmount: planPrice,
+				FinalAmount:    planPrice,
+			}, nil
+		}
+	} else if len(v.PlanIDs) > 0 && !containsString(v.PlanIDs, resolvedPlanID) {
 		return &domain.ValidateVoucherResult{
 			Valid:          false,
 			Message:        "Voucher is not valid for the selected plan",
@@ -345,7 +387,7 @@ func (s *voucherService) ReserveVoucher(ctx context.Context, code, planID, planP
 		}, nil
 	}
 
-	resolvedPlanID, planPrice, err := s.resolvePlanPrice(ctx, planID, planPricingID)
+	resolvedPlanID, resolvedPricingID, resolvedProduct, planPrice, err := s.resolvePlanPrice(ctx, planID, planPricingID)
 	if err != nil || planPrice <= 0 {
 		return &domain.ValidateVoucherResult{
 			Valid:   false,
@@ -353,7 +395,7 @@ func (s *voucherService) ReserveVoucher(ctx context.Context, code, planID, planP
 		}, nil
 	}
 
-	v, err := s.voucherRepo.ReserveVoucher(ctx, code, resolvedPlanID, userID, invoiceID)
+	v, err := s.voucherRepo.ReserveVoucher(ctx, code, resolvedPlanID, resolvedPricingID, resolvedProduct, userID, invoiceID)
 	if err != nil {
 		var ve *domain.VoucherError
 		if errors.As(err, &ve) {
@@ -410,7 +452,7 @@ func buildValidVoucherResult(v *domain.Voucher, planPrice float64) *domain.Valid
 	}
 }
 
-func (s *voucherService) resolvePlanPrice(ctx context.Context, planID, planPricingID string) (string, float64, error) {
+func (s *voucherService) resolvePlanPrice(ctx context.Context, planID, planPricingID string) (string, string, string, float64, error) {
 	var plans []*domain.Plan
 	if s.invoiceRepo != nil {
 		if dbPlans, err := s.invoiceRepo.GetPlans(ctx); err == nil && len(dbPlans) > 0 {
@@ -424,24 +466,37 @@ func (s *voucherService) resolvePlanPrice(ctx context.Context, planID, planPrici
 		if p == nil {
 			continue
 		}
+		prod := ""
+		if p.ProductID != nil {
+			prod = *p.ProductID
+		}
 		for _, pr := range p.Pricings {
 			if planPricingID != "" && pr.ID == planPricingID {
-				return p.ID, pr.DiscountedPricePerSeat, nil
+				return p.ID, pr.ID, prod, pr.DiscountedPricePerSeat, nil
 			}
 			if planID != "" && pr.ID == planID {
-				return p.ID, pr.DiscountedPricePerSeat, nil
+				return p.ID, pr.ID, prod, pr.DiscountedPricePerSeat, nil
 			}
 		}
 		if planID != "" && p.ID == planID && len(p.Pricings) > 0 {
-			return p.ID, p.Pricings[0].DiscountedPricePerSeat, nil
+			return p.ID, p.Pricings[0].ID, prod, p.Pricings[0].DiscountedPricePerSeat, nil
 		}
 	}
-	return "", 0, domain.ErrNotFound
+	return "", "", "", 0, domain.ErrNotFound
 }
 
 func containsString(list []string, target string) bool {
 	for _, item := range list {
 		if item == target {
+			return true
+		}
+	}
+	return false
+}
+
+func containsStringFold(list []string, target string) bool {
+	for _, item := range list {
+		if strings.EqualFold(item, target) {
 			return true
 		}
 	}
