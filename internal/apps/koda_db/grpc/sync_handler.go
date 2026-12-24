@@ -41,11 +41,11 @@ func (h *SyncHandler) PushConfig(ctx context.Context, req *kodadbv1.PushConfigRe
 	var revision int64
 	var updatedAt time.Time
 	err := h.db.QueryRowContext(ctx, `
-		INSERT INTO koda_db_sync_configs (user_id, encrypted_payload, revision, updated_at)
+		INSERT INTO db.sync_config (user_id, encrypted_payload, revision, updated_at)
 		VALUES ($1, $2, 1, $3)
 		ON CONFLICT (user_id) DO UPDATE SET
 			encrypted_payload = EXCLUDED.encrypted_payload,
-			revision = koda_db_sync_configs.revision + 1,
+			revision = db.sync_config.revision + 1,
 			updated_at = EXCLUDED.updated_at
 		RETURNING revision, updated_at
 	`, payload.UserID, req.GetEncryptedPayload(), now).Scan(&revision, &updatedAt)
@@ -70,7 +70,7 @@ func (h *SyncHandler) PullConfig(ctx context.Context, _ *kodadbv1.PullConfigRequ
 	var updatedAt time.Time
 	err := h.db.QueryRowContext(ctx, `
 		SELECT encrypted_payload, revision, updated_at
-		FROM koda_db_sync_configs
+		FROM db.sync_config
 		WHERE user_id = $1
 	`, payload.UserID).Scan(&encPayload, &revision, &updatedAt)
 	if err != nil {

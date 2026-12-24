@@ -38,7 +38,7 @@ func (r *projectRepository) CreateProject(ctx context.Context, project *domain.P
 	}
 
 	query, args, err := r.builder.
-		Insert("projects").
+		Insert("api.projects").
 		Columns("id", "workspace_id", "name", "description", "status", "created_at", "updated_at").
 		Values(project.ID, project.WorkspaceID, project.Name, project.Description, project.Status, project.CreatedAt, project.UpdatedAt).
 		ToSql()
@@ -58,7 +58,7 @@ func (r *projectRepository) CreateProject(ctx context.Context, project *domain.P
 func (r *projectRepository) GetProjectByID(ctx context.Context, id string) (*domain.Project, error) {
 	query, args, err := r.builder.
 		Select("id", "workspace_id", "name", "COALESCE(description, '') as description", "status", "created_at", "updated_at").
-		From("projects").
+		From("api.projects").
 		Where(sq.Eq{"id": id}).
 		ToSql()
 
@@ -79,7 +79,7 @@ func (r *projectRepository) GetProjectByID(ctx context.Context, id string) (*dom
 
 func (r *projectRepository) UpdateProject(ctx context.Context, project *domain.Project) error {
 	query, args, err := r.builder.
-		Update("projects").
+		Update("api.projects").
 		Set("name", project.Name).
 		Set("description", project.Description).
 		Set("status", project.Status).
@@ -101,7 +101,7 @@ func (r *projectRepository) UpdateProject(ctx context.Context, project *domain.P
 
 func (r *projectRepository) DeleteProject(ctx context.Context, id string) error {
 	query, args, err := r.builder.
-		Update("projects").
+		Update("api.projects").
 		Set("status", "deleted").
 		Set("updated_at", time.Now().UTC()).
 		Where(sq.Eq{"id": id}).
@@ -129,7 +129,7 @@ func (r *projectRepository) CreateProjectUser(ctx context.Context, pu *domain.Pr
 	}
 
 	query, args, err := r.builder.
-		Insert("project_users").
+		Insert("api.project_users").
 		Columns("id", "project_id", "user_id", "role", "created_at", "updated_at").
 		Values(pu.ID, pu.ProjectID, pu.UserID, pu.Role, pu.CreatedAt, pu.UpdatedAt).
 		ToSql()
@@ -149,7 +149,7 @@ func (r *projectRepository) CreateProjectUser(ctx context.Context, pu *domain.Pr
 func (r *projectRepository) GetProjectUser(ctx context.Context, projectID, userID string) (*domain.ProjectUser, error) {
 	query, args, err := r.builder.
 		Select("id", "project_id", "user_id", "role", "created_at", "updated_at").
-		From("project_users").
+		From("api.project_users").
 		Where(sq.Eq{"project_id": projectID, "user_id": userID}).
 		ToSql()
 
@@ -179,8 +179,8 @@ func (r *projectRepository) ListProjectsForUserInWorkspace(ctx context.Context, 
 					p.id, p.workspace_id, p.name, COALESCE(p.description, '') as description,
 					COALESCE(pu.role, 'owner') as role,
 					p.status, p.created_at, p.updated_at
-				FROM projects p
-				LEFT JOIN project_users pu ON p.id = pu.project_id AND pu.user_id = $2
+				FROM api.projects p
+				LEFT JOIN api.project_users pu ON p.id = pu.project_id AND pu.user_id = $2
 				WHERE p.workspace_id = $1 AND p.updated_at > $3
 				ORDER BY p.created_at ASC
 			`
@@ -190,8 +190,8 @@ func (r *projectRepository) ListProjectsForUserInWorkspace(ctx context.Context, 
 					p.id, p.workspace_id, p.name, COALESCE(p.description, '') as description,
 					pu.role,
 					p.status, p.created_at, p.updated_at
-				FROM projects p
-				JOIN project_users pu ON p.id = pu.project_id AND pu.user_id = $2
+				FROM api.projects p
+				JOIN api.project_users pu ON p.id = pu.project_id AND pu.user_id = $2
 				WHERE p.workspace_id = $1 AND p.updated_at > $3
 				ORDER BY p.created_at ASC
 			`
@@ -204,8 +204,8 @@ func (r *projectRepository) ListProjectsForUserInWorkspace(ctx context.Context, 
 					p.id, p.workspace_id, p.name, COALESCE(p.description, '') as description,
 					COALESCE(pu.role, 'owner') as role,
 					p.status, p.created_at, p.updated_at
-				FROM projects p
-				LEFT JOIN project_users pu ON p.id = pu.project_id AND pu.user_id = $2
+				FROM api.projects p
+				LEFT JOIN api.project_users pu ON p.id = pu.project_id AND pu.user_id = $2
 				WHERE p.workspace_id = $1 AND p.status != 'deleted'
 				ORDER BY p.created_at ASC
 			`
@@ -215,8 +215,8 @@ func (r *projectRepository) ListProjectsForUserInWorkspace(ctx context.Context, 
 					p.id, p.workspace_id, p.name, COALESCE(p.description, '') as description,
 					pu.role,
 					p.status, p.created_at, p.updated_at
-				FROM projects p
-				JOIN project_users pu ON p.id = pu.project_id AND pu.user_id = $2
+				FROM api.projects p
+				JOIN api.project_users pu ON p.id = pu.project_id AND pu.user_id = $2
 				WHERE p.workspace_id = $1 AND p.status != 'deleted'
 				ORDER BY p.created_at ASC
 			`
@@ -258,7 +258,7 @@ func (r *projectRepository) ListProjectsForUserInWorkspace(ctx context.Context, 
 func (r *projectRepository) ListWorkspaceProjects(ctx context.Context, workspaceID string) ([]*domain.Project, error) {
 	query := `
 		SELECT id, workspace_id, name, COALESCE(description, '') as description, status, created_at, updated_at
-		FROM projects
+		FROM api.projects
 		WHERE workspace_id = $1 AND status != 'deleted'
 		ORDER BY created_at ASC
 	`
@@ -296,8 +296,8 @@ func (r *projectRepository) ListWorkspaceProjects(ctx context.Context, workspace
 func (r *projectRepository) ListUserProjectUsersInWorkspace(ctx context.Context, workspaceID, userID string) ([]*domain.ProjectUser, error) {
 	query := `
 		SELECT pu.id, pu.project_id, pu.user_id, pu.role, pu.created_at, pu.updated_at
-		FROM project_users pu
-		JOIN projects p ON p.id = pu.project_id
+		FROM api.project_users pu
+		JOIN api.projects p ON p.id = pu.project_id
 		WHERE p.workspace_id = $1 AND pu.user_id = $2 AND p.status != 'deleted'
 	`
 
@@ -340,7 +340,7 @@ func (r *projectRepository) UpsertProjectUser(ctx context.Context, pu *domain.Pr
 	}
 
 	query := `
-		INSERT INTO project_users (id, project_id, user_id, role, created_at, updated_at)
+		INSERT INTO api.project_users (id, project_id, user_id, role, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, $6)
 		ON CONFLICT (project_id, user_id)
 		DO UPDATE SET role = EXCLUDED.role, updated_at = EXCLUDED.updated_at
@@ -363,7 +363,7 @@ func (r *projectRepository) UpsertProjectUser(ctx context.Context, pu *domain.Pr
 func (r *projectRepository) ListProjectUsers(ctx context.Context, projectID string) ([]*domain.ProjectUser, error) {
 	query, args, err := r.builder.
 		Select("id", "project_id", "user_id", "role", "created_at", "updated_at").
-		From("project_users").
+		From("api.project_users").
 		Where(sq.Eq{"project_id": projectID}).
 		OrderBy("created_at ASC").
 		ToSql()
@@ -395,7 +395,7 @@ func (r *projectRepository) ListProjectUsers(ctx context.Context, projectID stri
 }
 
 func (r *projectRepository) DeleteProjectUser(ctx context.Context, projectID, userID string) error {
-	query := `DELETE FROM project_users WHERE project_id = $1 AND user_id = $2`
+	query := `DELETE FROM api.project_users WHERE project_id = $1 AND user_id = $2`
 	_, err := r.db.ExecContext(ctx, query, projectID, userID)
 	if err != nil {
 		return fmt.Errorf("failed to delete project user: %w", err)
@@ -406,7 +406,7 @@ func (r *projectRepository) DeleteProjectUser(ctx context.Context, projectID, us
 func (r *projectRepository) GetEnvironmentsByProject(ctx context.Context, projectID string) ([]*domain.Environment, error) {
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT id, project_id, name, color, created_at, updated_at
-		FROM environments
+		FROM api.environments
 		WHERE project_id = $1
 		ORDER BY created_at ASC
 	`, projectID)
@@ -435,8 +435,8 @@ func (r *projectRepository) GetEnvironmentsByProject(ctx context.Context, projec
 	// Fetch all environment values for these environments
 	valRows, err := r.db.QueryContext(ctx, `
 		SELECT ev.id, ev.env_id, ev.name, ev.value, ev.created_at, ev.updated_at
-		FROM environment_values ev
-		INNER JOIN environments e ON ev.env_id = e.id
+		FROM api.environment_values ev
+		INNER JOIN api.environments e ON ev.env_id = e.id
 		WHERE e.project_id = $1
 		ORDER BY ev.created_at ASC
 	`, projectID)
@@ -461,7 +461,7 @@ func (r *projectRepository) GetEnvironmentsByProject(ctx context.Context, projec
 func (r *projectRepository) GetEnvironmentByID(ctx context.Context, id string) (*domain.Environment, error) {
 	row := r.db.QueryRowContext(ctx, `
 		SELECT id, project_id, name, color, created_at, updated_at
-		FROM environments
+		FROM api.environments
 		WHERE id = $1
 	`, id)
 
@@ -475,7 +475,7 @@ func (r *projectRepository) GetEnvironmentByID(ctx context.Context, id string) (
 
 	valRows, err := r.db.QueryContext(ctx, `
 		SELECT id, env_id, name, value, created_at, updated_at
-		FROM environment_values
+		FROM api.environment_values
 		WHERE env_id = $1
 		ORDER BY created_at ASC
 	`, id)
@@ -514,7 +514,7 @@ func (r *projectRepository) UpsertEnvironment(ctx context.Context, env *domain.E
 	}()
 
 	res, err := tx.ExecContext(ctx, `
-		INSERT INTO environments (id, project_id, name, color, created_at, updated_at)
+		INSERT INTO api.environments (id, project_id, name, color, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
 		ON CONFLICT (id) DO UPDATE SET
 			name = EXCLUDED.name,
@@ -531,9 +531,9 @@ func (r *projectRepository) UpsertEnvironment(ctx context.Context, env *domain.E
 
 	// Delete existing values for this environment and re-insert
 	_, err = tx.ExecContext(ctx, `
-		DELETE FROM environment_values
+		DELETE FROM api.environment_values
 		WHERE env_id = $1
-		  AND EXISTS (SELECT 1 FROM environments WHERE id = $1 AND project_id = $2)
+		  AND EXISTS (SELECT 1 FROM api.environments WHERE id = $1 AND project_id = $2)
 	`, env.ID, env.ProjectID)
 	if err != nil {
 		return fmt.Errorf("failed to clean environment values: %w", err)
@@ -550,7 +550,7 @@ func (r *projectRepository) UpsertEnvironment(ctx context.Context, env *domain.E
 		val.EnvID = env.ID
 
 		_, err = tx.ExecContext(ctx, `
-			INSERT INTO environment_values (id, env_id, name, value, created_at, updated_at)
+			INSERT INTO api.environment_values (id, env_id, name, value, created_at, updated_at)
 			VALUES ($1, $2, $3, $4, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
 		`, val.ID, val.EnvID, val.Name, val.Value)
 		if err != nil {
@@ -566,7 +566,7 @@ func (r *projectRepository) UpsertEnvironment(ctx context.Context, env *domain.E
 }
 
 func (r *projectRepository) DeleteEnvironment(ctx context.Context, projectID, id string) error {
-	_, err := r.db.ExecContext(ctx, `DELETE FROM environments WHERE id = $1 AND project_id = $2`, id, projectID)
+	_, err := r.db.ExecContext(ctx, `DELETE FROM api.environments WHERE id = $1 AND project_id = $2`, id, projectID)
 	if err != nil {
 		return fmt.Errorf("failed to delete environment: %w", err)
 	}
@@ -605,7 +605,7 @@ func (r *projectRepository) SyncEnvironments(ctx context.Context, projectID stri
 	}()
 
 	envInsert := r.builder.
-		Insert("environments").
+		Insert("api.environments").
 		Columns("id", "project_id", "name", "color", "created_at", "updated_at")
 	envIDs := make([]string, 0, len(order))
 	var allValues []*domain.EnvironmentValue
@@ -646,7 +646,7 @@ func (r *projectRepository) SyncEnvironments(ctx context.Context, projectID stri
 
 	ownedQuery, ownedArgs, err := r.builder.
 		Select("id").
-		From("environments").
+		From("api.environments").
 		Where(sq.And{sq.Eq{"project_id": projectID}, sq.Eq{"id": envIDs}}).
 		ToSql()
 	if err != nil {
@@ -671,7 +671,7 @@ func (r *projectRepository) SyncEnvironments(ctx context.Context, projectID stri
 	}
 
 	if len(ownedEnvIDs) > 0 {
-		delQuery, delArgs, err := r.builder.Delete("environment_values").Where(sq.Eq{"env_id": ownedEnvIDs}).ToSql()
+		delQuery, delArgs, err := r.builder.Delete("api.environment_values").Where(sq.Eq{"env_id": ownedEnvIDs}).ToSql()
 		if err != nil {
 			return fmt.Errorf("failed to build clear values query for sync: %w", err)
 		}
@@ -692,7 +692,7 @@ func (r *projectRepository) SyncEnvironments(ctx context.Context, projectID stri
 	for start := 0; start < len(allValues); start += maxValuesPerInsert {
 		end := min(start+maxValuesPerInsert, len(allValues))
 		valInsert := r.builder.
-			Insert("environment_values").
+			Insert("api.environment_values").
 			Columns("id", "env_id", "name", "value", "created_at", "updated_at")
 		for _, val := range allValues[start:end] {
 			valInsert = valInsert.Values(
@@ -719,7 +719,7 @@ func (r *projectRepository) SyncEnvironments(ctx context.Context, projectID stri
 func (r *projectRepository) GetFoldersByProject(ctx context.Context, projectID string) ([]*domain.Folder, error) {
 	query := `
 		SELECT id, parent_id, project_id, name, sort, created_at, updated_at
-		FROM folders
+		FROM api.folders
 		WHERE project_id = $1
 		ORDER BY sort ASC, created_at ASC
 	`
@@ -761,7 +761,7 @@ func (r *projectRepository) GetFoldersByProject(ctx context.Context, projectID s
 func (r *projectRepository) GetFolderByID(ctx context.Context, id string) (*domain.Folder, error) {
 	query := `
 		SELECT id, parent_id, project_id, name, sort, created_at, updated_at
-		FROM folders
+		FROM api.folders
 		WHERE id = $1
 	`
 	row := r.db.QueryRowContext(ctx, query, id)
@@ -805,7 +805,7 @@ func (r *projectRepository) UpsertFolder(ctx context.Context, folder *domain.Fol
 		pID := strings.TrimPrefix(*folder.ParentID, "folder-")
 		if _, err := uuid.Parse(pID); err == nil {
 			var exists bool
-			_ = r.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM folders WHERE id = $1 AND project_id = $2)`, pID, folder.ProjectID).Scan(&exists)
+			_ = r.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM api.folders WHERE id = $1 AND project_id = $2)`, pID, folder.ProjectID).Scan(&exists)
 			if exists {
 				parentID = pID
 			}
@@ -813,7 +813,7 @@ func (r *projectRepository) UpsertFolder(ctx context.Context, folder *domain.Fol
 	}
 
 	query := `
-		INSERT INTO folders (id, parent_id, project_id, name, sort, created_at, updated_at)
+		INSERT INTO api.folders (id, parent_id, project_id, name, sort, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
 		ON CONFLICT (id) DO UPDATE SET
 			parent_id = EXCLUDED.parent_id,
@@ -834,7 +834,7 @@ func (r *projectRepository) UpsertFolder(ctx context.Context, folder *domain.Fol
 }
 
 func (r *projectRepository) DeleteFolder(ctx context.Context, projectID, id string) error {
-	_, err := r.db.ExecContext(ctx, `DELETE FROM folders WHERE id = $1 AND project_id = $2`, id, projectID)
+	_, err := r.db.ExecContext(ctx, `DELETE FROM api.folders WHERE id = $1 AND project_id = $2`, id, projectID)
 	if err != nil {
 		return fmt.Errorf("failed to delete folder: %w", err)
 	}
@@ -875,7 +875,7 @@ func (r *projectRepository) SyncFolders(ctx context.Context, projectID string, f
 	for start := 0; start < len(order); start += maxFoldersPerInsert {
 		end := min(start+maxFoldersPerInsert, len(order))
 		insert := r.builder.
-			Insert("folders").
+			Insert("api.folders").
 			Columns("id", "parent_id", "project_id", "name", "sort", "created_at", "updated_at")
 		for _, id := range order[start:end] {
 			folder := dedup[id]
@@ -917,7 +917,7 @@ func (r *projectRepository) SyncFolders(ctx context.Context, projectID string, f
 func (r *projectRepository) GetRequestsByProject(ctx context.Context, projectID string) ([]*domain.Request, error) {
 	query := `
 		SELECT id, folder_id, project_id, name, type, config, sort, created_at, updated_at
-		FROM requests
+		FROM api.requests
 		WHERE project_id = $1
 		ORDER BY sort ASC, created_at ASC
 	`
@@ -965,7 +965,7 @@ func (r *projectRepository) GetRequestsByProject(ctx context.Context, projectID 
 func (r *projectRepository) GetRequestByID(ctx context.Context, id string) (*domain.Request, error) {
 	query := `
 		SELECT id, folder_id, project_id, name, type, config, sort, created_at, updated_at
-		FROM requests
+		FROM api.requests
 		WHERE id = $1
 	`
 	row := r.db.QueryRowContext(ctx, query, id)
@@ -1021,7 +1021,7 @@ func (r *projectRepository) UpsertRequest(ctx context.Context, req *domain.Reque
 		fID := strings.TrimPrefix(*req.FolderID, "folder-")
 		if _, err := uuid.Parse(fID); err == nil {
 			var exists bool
-			_ = r.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM folders WHERE id = $1 AND project_id = $2)`, fID, req.ProjectID).Scan(&exists)
+			_ = r.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM api.folders WHERE id = $1 AND project_id = $2)`, fID, req.ProjectID).Scan(&exists)
 			if exists {
 				folderID = fID
 			}
@@ -1029,7 +1029,7 @@ func (r *projectRepository) UpsertRequest(ctx context.Context, req *domain.Reque
 	}
 
 	query := `
-		INSERT INTO requests (id, folder_id, project_id, name, type, config, sort, created_at, updated_at)
+		INSERT INTO api.requests (id, folder_id, project_id, name, type, config, sort, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
 		ON CONFLICT (id) DO UPDATE SET
 			folder_id = EXCLUDED.folder_id,
@@ -1052,7 +1052,7 @@ func (r *projectRepository) UpsertRequest(ctx context.Context, req *domain.Reque
 }
 
 func (r *projectRepository) DeleteRequest(ctx context.Context, projectID, id string) error {
-	_, err := r.db.ExecContext(ctx, `DELETE FROM requests WHERE id = $1 AND project_id = $2`, id, projectID)
+	_, err := r.db.ExecContext(ctx, `DELETE FROM api.requests WHERE id = $1 AND project_id = $2`, id, projectID)
 	if err != nil {
 		return fmt.Errorf("failed to delete request: %w", err)
 	}
@@ -1098,7 +1098,7 @@ func (r *projectRepository) SyncRequests(ctx context.Context, projectID string, 
 
 	// 1. Prefetch all valid folder IDs for this project in 1 single query (eliminating N+1 query loop)
 	validFolderIDs := make(map[string]bool)
-	folderRows, err := tx.QueryContext(ctx, `SELECT id FROM folders WHERE project_id = $1`, projectID)
+	folderRows, err := tx.QueryContext(ctx, `SELECT id FROM api.folders WHERE project_id = $1`, projectID)
 	if err == nil {
 		for folderRows.Next() {
 			var fID string
@@ -1113,7 +1113,7 @@ func (r *projectRepository) SyncRequests(ctx context.Context, projectID string, 
 	for start := 0; start < len(order); start += maxRequestsPerInsert {
 		end := min(start+maxRequestsPerInsert, len(order))
 		insert := r.builder.
-			Insert("requests").
+			Insert("api.requests").
 			Columns("id", "folder_id", "project_id", "name", "type", "config", "sort", "created_at", "updated_at")
 		for _, id := range order[start:end] {
 			req := dedup[id]
@@ -1159,7 +1159,7 @@ func (r *projectRepository) SyncRequests(ctx context.Context, projectID string, 
 func (r *projectRepository) GetTestSuitesByProject(ctx context.Context, projectID string) ([]*domain.TestSuite, error) {
 	query := `
 		SELECT id, project_id, name, config, sort, created_at, updated_at
-		FROM test_suites
+		FROM api.test_suites
 		WHERE project_id = $1
 		ORDER BY sort ASC, created_at ASC
 	`
@@ -1201,7 +1201,7 @@ func (r *projectRepository) GetTestSuitesByProject(ctx context.Context, projectI
 func (r *projectRepository) GetTestSuiteByID(ctx context.Context, id string) (*domain.TestSuite, error) {
 	query := `
 		SELECT id, project_id, name, config, sort, created_at, updated_at
-		FROM test_suites
+		FROM api.test_suites
 		WHERE id = $1
 	`
 	row := r.db.QueryRowContext(ctx, query, id)
@@ -1241,7 +1241,7 @@ func (r *projectRepository) UpsertTestSuite(ctx context.Context, suite *domain.T
 	}
 
 	query := `
-		INSERT INTO test_suites (id, project_id, name, config, sort, created_at, updated_at)
+		INSERT INTO api.test_suites (id, project_id, name, config, sort, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
 		ON CONFLICT (id) DO UPDATE SET
 			name = EXCLUDED.name,
@@ -1262,7 +1262,7 @@ func (r *projectRepository) UpsertTestSuite(ctx context.Context, suite *domain.T
 }
 
 func (r *projectRepository) DeleteTestSuite(ctx context.Context, projectID, id string) error {
-	_, err := r.db.ExecContext(ctx, `DELETE FROM test_suites WHERE id = $1 AND project_id = $2`, id, projectID)
+	_, err := r.db.ExecContext(ctx, `DELETE FROM api.test_suites WHERE id = $1 AND project_id = $2`, id, projectID)
 	if err != nil {
 		return fmt.Errorf("failed to delete test suite: %w", err)
 	}
@@ -1303,7 +1303,7 @@ func (r *projectRepository) SyncTestSuites(ctx context.Context, projectID string
 	for start := 0; start < len(order); start += maxSuitesPerInsert {
 		end := min(start+maxSuitesPerInsert, len(order))
 		insert := r.builder.
-			Insert("test_suites").
+			Insert("api.test_suites").
 			Columns("id", "project_id", "name", "config", "sort", "created_at", "updated_at")
 		for _, id := range order[start:end] {
 			suite := dedup[id]

@@ -581,8 +581,8 @@ func TestAdminService_Plans(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create plan failed: %v", err)
 	}
-	if created.ID != "plan_team" {
-		t.Errorf("expected generated id plan_team, got %s", created.ID)
+	if len(created.ID) != 36 {
+		t.Errorf("expected generated UUID id, got %s", created.ID)
 	}
 	if len(created.Features) != 1 {
 		t.Errorf("expected sanitized 1 feature, got %v", created.Features)
@@ -590,7 +590,7 @@ func TestAdminService_Plans(t *testing.T) {
 
 	// Create plan pricing with discount percentage auto-calculates discounted price
 	discPct := 25.0
-	createdPricing, err := svc.CreatePlanPricing(context.Background(), "plan_team", domain.AdminCreatePlanPricingRequest{
+	createdPricing, err := svc.CreatePlanPricing(context.Background(), created.ID, domain.AdminCreatePlanPricingRequest{
 		BillingPeriod:        "monthly",
 		DurationDays:         30,
 		OriginalPricePerSeat: 100000,
@@ -600,8 +600,8 @@ func TestAdminService_Plans(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create plan pricing failed: %v", err)
 	}
-	if createdPricing.ID != "plan_team_monthly" {
-		t.Errorf("expected generated id plan_team_monthly, got %s", createdPricing.ID)
+	if len(createdPricing.ID) != 36 {
+		t.Errorf("expected generated UUID pricing id, got %s", createdPricing.ID)
 	}
 	if createdPricing.DiscountedPricePerSeat != 75000 {
 		t.Errorf("expected discounted price 75000, got %v", createdPricing.DiscountedPricePerSeat)

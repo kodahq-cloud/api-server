@@ -149,8 +149,12 @@ func (h *workspaceSubscriptionHook) OnSubscriptionChanged(ctx context.Context, u
 		"subscription_end_at": subscriptionEndAt,
 	})
 	for _, ws := range workspaces {
+		eventID, err := uuid.NewV7()
+		if err != nil {
+			eventID = uuid.Must(uuid.NewRandom())
+		}
 		_ = h.eventBus.PublishWorkspaceEvent(ctx, ws.ID, &pb.WorkspaceEvent{
-			EventId:     uuid.NewString(),
+			EventId:     eventID.String(),
 			Type:        pb.EventType_EVENT_TYPE_SUBSCRIPTION_CHANGED,
 			WorkspaceId: ws.ID,
 			UserId:      userID,

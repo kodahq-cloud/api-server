@@ -542,18 +542,20 @@ func (s *adminService) CreatePlan(ctx context.Context, req domain.AdminCreatePla
 		return nil, utils.NewAppError(http.StatusBadRequest, "min_seats cannot exceed max_seats", domain.ErrInvalidInput)
 	}
 
-	products := domain.NormalizeProducts(req.Products, req.Product)
-	product := products[0]
+	var productID *string
+	if planType != "all" {
+		if req.ProductID != nil && strings.TrimSpace(*req.ProductID) != "" {
+			v := domain.NormalizeProduct(*req.ProductID)
+			productID = &v
+		} else {
+			v := domain.ProductAPI
+			productID = &v
+		}
+	}
 
 	id := strings.TrimSpace(req.ID)
 	if id == "" {
-		if len(products) > 1 {
-			id = generatePlanID(strings.Join(products, "_")+"_"+planType, "")
-		} else if product != domain.ProductAPI {
-			id = generatePlanID(product+"_"+planType, "")
-		} else {
-			id = generatePlanID(planType, "")
-		}
+		id = newUUIDv7()
 	}
 
 	isActive := true
@@ -563,8 +565,7 @@ func (s *adminService) CreatePlan(ctx context.Context, req domain.AdminCreatePla
 
 	plan := domain.AdminPlan{
 		ID:            id,
-		Product:       product,
-		Products:      products,
+		ProductID:     productID,
 		Name:          name,
 		Type:          planType,
 		MinSeats:      req.MinSeats,
@@ -600,15 +601,6 @@ func (s *adminService) UpdatePlan(ctx context.Context, id string, req domain.Adm
 	}
 
 	updated := *existing
-	if req.Products != nil {
-		products := domain.NormalizeProducts(*req.Products, updated.Product)
-		updated.Products = products
-		updated.Product = products[0]
-	} else if req.Product != nil {
-		products := domain.NormalizeProducts(nil, *req.Product)
-		updated.Products = products
-		updated.Product = products[0]
-	}
 	if req.Name != nil {
 		trimmed := strings.TrimSpace(*req.Name)
 		if trimmed == "" {
@@ -622,6 +614,17 @@ func (s *adminService) UpdatePlan(ctx context.Context, id string, req domain.Adm
 			return nil, utils.NewAppError(http.StatusBadRequest, "type cannot be empty", domain.ErrInvalidInput)
 		}
 		updated.Type = trimmed
+	}
+	if updated.Type == "all" {
+		updated.ProductID = nil
+	} else if req.ProductID != nil {
+		trimmed := strings.TrimSpace(*req.ProductID)
+		if trimmed == "" {
+			updated.ProductID = nil
+		} else {
+			v := domain.NormalizeProduct(trimmed)
+			updated.ProductID = &v
+		}
 	}
 	if req.MinSeats != nil {
 		updated.MinSeats = *req.MinSeats
@@ -720,7 +723,7 @@ func (s *adminService) CreatePlanPricing(ctx context.Context, planID string, req
 
 	id := strings.TrimSpace(req.ID)
 	if id == "" {
-		id = generatePlanID(strings.TrimPrefix(planID, "plan_"), billingPeriod)
+		id = newUUIDv7()
 	}
 
 	isActive := true
@@ -947,32 +950,12 @@ func sanitizeFeatures(features []string) []string {
 	return out
 }
 
-func generatePlanID(planType, billingPeriod string) string {
-	clean := func(s string) string {
-		var b strings.Builder
-		for _, r := range strings.ToLower(s) {
-			if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
-				b.WriteRune(r)
-			} else if r == '-' || r == '_' || r == ' ' {
-				b.WriteRune('_')
-			}
-		}
-		return strings.Trim(b.String(), "_")
+func newUUIDv7() string {
+	id, err := uuid.NewV7()
+	if err != nil {
+		return uuid.NewString()
 	}
-	t := clean(planType)
-	p := clean(billingPeriod)
-	if t != "" && p != "" {
-		candidate := "plan_" + t + "_" + p
-		if len(candidate) <= 50 {
-			return candidate
-		}
-	} else if t != "" {
-		candidate := "plan_" + t
-		if len(candidate) <= 50 {
-			return candidate
-		}
-	}
-	return "plan_" + strings.ReplaceAll(uuid.NewString(), "-", "")[:12]
+	return id.String()
 }
 
 func (s *adminService) ListInvoices(ctx context.Context, filter domain.AdminInvoiceListFilter) (*domain.AdminInvoiceListResponse, error) {

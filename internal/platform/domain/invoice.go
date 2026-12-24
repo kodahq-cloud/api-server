@@ -174,8 +174,7 @@ type PlanPricing struct {
 
 type Plan struct {
 	ID            string        `json:"id"`
-	Product       string        `json:"product,omitempty"`
-	Products      []string      `json:"products,omitempty"`
+	ProductID     *string       `json:"product_id,omitempty"`
 	Name          string        `json:"name"`
 	Type          string        `json:"type"`
 	MinSeats      int           `json:"min_seats"`
@@ -183,4 +182,28 @@ type Plan struct {
 	IncludedSeats int           `json:"included_seats"`
 	Features      []string      `json:"features"`
 	Pricings      []PlanPricing `json:"pricings"`
+}
+
+func (p *Plan) MatchesProduct(targetProduct string) bool {
+	if p == nil {
+		return false
+	}
+	if strings.EqualFold(p.Type, "all") || p.ProductID == nil || strings.TrimSpace(*p.ProductID) == "" {
+		return true
+	}
+	return NormalizeProduct(*p.ProductID) == NormalizeProduct(targetProduct)
+}
+
+func (p *Plan) EffectiveProducts() []string {
+	if p == nil {
+		return nil
+	}
+	if strings.EqualFold(p.Type, "all") || p.ProductID == nil || strings.TrimSpace(*p.ProductID) == "" {
+		order := RegisteredProductOrder()
+		if len(order) > 0 {
+			return order
+		}
+		return []string{ProductAPI, ProductDB, ProductTerm}
+	}
+	return []string{NormalizeProduct(*p.ProductID)}
 }

@@ -89,8 +89,12 @@ func (h *ProjectHandler) PushProjectActivities(ctx context.Context, req *pb.Push
 	if h.eventBus != nil && workspaceID != "" && len(accepted) > 0 && !isWriteBehindActive(h.activityService) {
 		// The event only carries the project ID: it reaches every workspace member, but entries are pulled with an access check.
 		eventPayload, _ := json.Marshal(map[string]string{"project_id": req.GetProjectId()})
+		eventID, err := uuid.NewV7()
+		if err != nil {
+			eventID = uuid.Must(uuid.NewRandom())
+		}
 		_ = h.eventBus.PublishWorkspaceEvent(ctx, workspaceID, &pb.WorkspaceEvent{
-			EventId:     uuid.NewString(),
+			EventId:     eventID.String(),
 			Type:        pb.EventType_EVENT_TYPE_PROJECT_ACTIVITY,
 			WorkspaceId: workspaceID,
 			UserId:      payload.UserID,

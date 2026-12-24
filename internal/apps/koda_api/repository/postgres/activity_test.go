@@ -34,7 +34,7 @@ func TestActivityRepository_Insert(t *testing.T) {
 		t.Fatalf("empty insert failed: %v", err)
 	}
 
-	mock.ExpectExec(`INSERT INTO project_activities \(id,workspace_id,project_id,entity_type,entity_id,action,entity_name,details,actor_id,actor_name,occurred_at\) VALUES \(\$1,\$2,\$3,\$4,\$5,\$6,\$7,\$8,\$9,\$10,\$11\),\(\$12,\$13,\$14,\$15,\$16,\$17,\$18,\$19,\$20,\$21,\$22\) ON CONFLICT \(id\) DO NOTHING`).
+	mock.ExpectExec(`INSERT INTO api.project_activities \(id,workspace_id,project_id,entity_type,entity_id,action,entity_name,details,actor_id,actor_name,occurred_at\) VALUES \(\$1,\$2,\$3,\$4,\$5,\$6,\$7,\$8,\$9,\$10,\$11\),\(\$12,\$13,\$14,\$15,\$16,\$17,\$18,\$19,\$20,\$21,\$22\) ON CONFLICT \(id\) DO NOTHING`).
 		WithArgs(
 			"a1", "ws-1", "proj-1", "request", "e1", "updated", "name1", "details1", "usr-1", "Olivia", at,
 			"a2", "ws-1", "proj-1", "collection", nil, "imported", "", "", "usr-1", "Olivia", at,
@@ -49,7 +49,7 @@ func TestActivityRepository_Insert(t *testing.T) {
 		t.Fatalf("insert failed: %v", err)
 	}
 
-	mock.ExpectExec(`INSERT INTO project_activities`).WillReturnError(errors.New("db down"))
+	mock.ExpectExec(`INSERT INTO api.project_activities`).WillReturnError(errors.New("db down"))
 	if err := repo.InsertProjectActivities(ctx, []*domain.ProjectActivity{{ID: "a3", WorkspaceID: "ws-1", ProjectID: "proj-1", EntityType: domain.ActivityEntityFolder, Action: domain.ActivityActionDeleted, ActorID: "usr-1", ActorName: "O", OccurredAt: at}}); err == nil {
 		t.Fatal("expected the database error to be returned")
 	}
@@ -72,7 +72,7 @@ func TestActivityRepository_List(t *testing.T) {
 	at := time.Date(2026, 9, 1, 10, 0, 0, 0, time.UTC)
 
 	// Without a cursor: filtered by project and cutoff, ordered by (created_at, id).
-	mock.ExpectQuery(`SELECT id, workspace_id, project_id, entity_type, COALESCE\(entity_id::text, ''\) AS entity_id, action, COALESCE\(entity_name, ''\) AS entity_name, COALESCE\(details, ''\) AS details, actor_id, actor_name, occurred_at, created_at FROM project_activities WHERE project_id = \$1 AND occurred_at >= \$2 ORDER BY created_at ASC, id ASC LIMIT 3`).
+	mock.ExpectQuery(`SELECT id, workspace_id, project_id, entity_type, COALESCE\(entity_id::text, ''\) AS entity_id, action, COALESCE\(entity_name, ''\) AS entity_name, COALESCE\(details, ''\) AS details, actor_id, actor_name, occurred_at, created_at FROM api.project_activities WHERE project_id = \$1 AND occurred_at >= \$2 ORDER BY created_at ASC, id ASC LIMIT 3`).
 		WithArgs("proj-1", cutoff).
 		WillReturnRows(activityRows().AddRow("a1", "ws-1", "proj-1", "request", "", "created", "n", "d", "usr-1", "Olivia", at, at))
 
@@ -113,11 +113,11 @@ func TestActivityRepository_Purge(t *testing.T) {
 	pro := domain.ActivityRetentionPro.Seconds()
 
 	// Runs in batches until a batch is not full: 2 + 2 + 1 rows with a batch size of 2.
-	mock.ExpectExec(`DELETE FROM project_activities WHERE id IN`).
+	mock.ExpectExec(`DELETE FROM api.project_activities WHERE id IN`).
 		WithArgs(nil, sqlmock.AnyArg(), pro, 2).WillReturnResult(sqlmock.NewResult(0, 2))
-	mock.ExpectExec(`DELETE FROM project_activities WHERE id IN`).
+	mock.ExpectExec(`DELETE FROM api.project_activities WHERE id IN`).
 		WithArgs(nil, sqlmock.AnyArg(), pro, 2).WillReturnResult(sqlmock.NewResult(0, 2))
-	mock.ExpectExec(`DELETE FROM project_activities WHERE id IN`).
+	mock.ExpectExec(`DELETE FROM api.project_activities WHERE id IN`).
 		WithArgs(nil, sqlmock.AnyArg(), pro, 2).WillReturnResult(sqlmock.NewResult(0, 1))
 
 	n, err := repo.PurgeExpiredProjectActivities(ctx, "", 2)
@@ -126,13 +126,13 @@ func TestActivityRepository_Purge(t *testing.T) {
 	}
 
 	// A single workspace is targeted by ID.
-	mock.ExpectExec(`DELETE FROM project_activities WHERE id IN`).
+	mock.ExpectExec(`DELETE FROM api.project_activities WHERE id IN`).
 		WithArgs("ws-1", sqlmock.AnyArg(), pro, 1000).WillReturnResult(sqlmock.NewResult(0, 0))
 	if n, err := repo.PurgeExpiredProjectActivities(ctx, "ws-1", 0); err != nil || n != 0 {
 		t.Fatalf("expected 0 purged rows, got %d err=%v", n, err)
 	}
 
-	mock.ExpectExec(`DELETE FROM project_activities`).WillReturnError(errors.New("db down"))
+	mock.ExpectExec(`DELETE FROM api.project_activities`).WillReturnError(errors.New("db down"))
 	if _, err := repo.PurgeExpiredProjectActivities(ctx, "", 10); err == nil {
 		t.Fatal("expected the database error to be returned")
 	}

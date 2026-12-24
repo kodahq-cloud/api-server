@@ -238,17 +238,16 @@ func (r *invoiceRepository) ClaimInvoicePaid(ctx context.Context, inv *domain.In
 }
 
 type planDB struct {
-	ID            string             `db:"id"`
-	Product       string             `db:"product"`
-	Products      domain.ProductList `db:"products"`
-	Name          string             `db:"name"`
-	Type          string `db:"type"`
-	MinSeats      int    `db:"min_seats"`
-	MaxSeats      int    `db:"max_seats"`
-	IncludedSeats int    `db:"included_seats"`
-	Features      string `db:"features"`
-	IsActive      bool   `db:"is_active"`
-	SortOrder     int    `db:"sort_order"`
+	ID            string         `db:"id"`
+	ProductID     sql.NullString `db:"product_id"`
+	Name          string         `db:"name"`
+	Type          string         `db:"type"`
+	MinSeats      int            `db:"min_seats"`
+	MaxSeats      int            `db:"max_seats"`
+	IncludedSeats int            `db:"included_seats"`
+	Features      string         `db:"features"`
+	IsActive      bool           `db:"is_active"`
+	SortOrder     int            `db:"sort_order"`
 }
 
 type planPricingDB struct {
@@ -275,11 +274,14 @@ func (p *planDB) toDomain(pricings []domain.PlanPricing) *domain.Plan {
 	if pricings == nil {
 		pricings = []domain.PlanPricing{}
 	}
-	products := domain.NormalizeProducts(p.Products, p.Product)
+	var productID *string
+	if p.ProductID.Valid && strings.TrimSpace(p.ProductID.String) != "" {
+		v := strings.TrimSpace(p.ProductID.String)
+		productID = &v
+	}
 	return &domain.Plan{
 		ID:            p.ID,
-		Product:       products[0],
-		Products:      products,
+		ProductID:     productID,
 		Name:          p.Name,
 		Type:          p.Type,
 		MinSeats:      p.MinSeats,
@@ -305,7 +307,7 @@ func (pp *planPricingDB) toDomain() domain.PlanPricing {
 
 func (r *invoiceRepository) GetPlans(ctx context.Context) ([]*domain.Plan, error) {
 	query, args, err := r.builder.
-		Select("id", "COALESCE(product, 'api') as product", "COALESCE(products, jsonb_build_array(COALESCE(NULLIF(product, ''), 'api'))) as products", "name", "type", "min_seats", "max_seats", "included_seats", "features", "is_active", "sort_order").
+		Select("id", "product_id", "name", "type", "min_seats", "max_seats", "included_seats", "features", "is_active", "sort_order").
 		From("plans").
 		Where(sq.Eq{"is_active": true}).
 		OrderBy("sort_order ASC").
@@ -350,7 +352,7 @@ func (r *invoiceRepository) GetPlans(ctx context.Context) ([]*domain.Plan, error
 
 func (r *invoiceRepository) GetPlanByType(ctx context.Context, planType string) (*domain.Plan, error) {
 	query, args, err := r.builder.
-		Select("id", "COALESCE(product, 'api') as product", "COALESCE(products, jsonb_build_array(COALESCE(NULLIF(product, ''), 'api'))) as products", "name", "type", "min_seats", "max_seats", "included_seats", "features", "is_active", "sort_order").
+		Select("id", "product_id", "name", "type", "min_seats", "max_seats", "included_seats", "features", "is_active", "sort_order").
 		From("plans").
 		Where(sq.Eq{"type": planType, "is_active": true}).
 		OrderBy("sort_order ASC").

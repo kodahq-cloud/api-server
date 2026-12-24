@@ -162,8 +162,8 @@ func (r *adminRepository) GetUserDetail(ctx context.Context, userID string) (*do
 	var workspaceCount int64
 	wsCountQuery := `
 		SELECT COUNT(*)
-		FROM workspaces w
-		INNER JOIN workspace_users wu ON wu.workspace_id = w.id
+		FROM api.workspaces w
+		INNER JOIN api.workspace_users wu ON wu.workspace_id = w.id
 		WHERE wu.user_id = $1 AND w.deleted_at IS NULL
 	`
 	if err := r.db.GetContext(ctx, &workspaceCount, wsCountQuery, userID); err != nil {
@@ -175,7 +175,7 @@ func (r *adminRepository) GetUserDetail(ctx context.Context, userID string) (*do
 		SELECT id, COALESCE(user_id::text, '') AS user_id, COALESCE(workspace_id::text, '') AS workspace_id, COALESCE(plan_id, '') AS plan_id, COALESCE(plan_pricing_id, '') AS plan_pricing_id, COALESCE(billing_period, '') AS billing_period, COALESCE(product, 'api') AS product, COALESCE(products, '["api"]'::jsonb) AS products, type, seats, price, total_amount, period_start, period_end, status, COALESCE(payment_method, '') AS payment_method, COALESCE(note, '') AS note, paid_at, created_at, updated_at
 		FROM invoices
 		WHERE user_id = $1
-		   OR workspace_id IN (SELECT workspace_id FROM workspace_users WHERE user_id = $1)
+		   OR workspace_id IN (SELECT workspace_id FROM api.workspace_users WHERE user_id = $1)
 		ORDER BY created_at DESC
 		LIMIT 50
 	`
@@ -376,7 +376,7 @@ func (r *adminRepository) GetDashboardSummary(ctx context.Context, product strin
 				(SELECT COUNT(*) FROM users) AS total_users,
 				(SELECT COUNT(*) FROM users WHERE plan = 'pro' AND (subscription_end_at IS NULL OR subscription_end_at > NOW())) AS pro_users,
 				(SELECT COUNT(*) FROM users WHERE plan != 'pro' OR (subscription_end_at IS NOT NULL AND subscription_end_at <= NOW())) AS free_users,
-				(SELECT COUNT(*) FROM workspaces WHERE deleted_at IS NULL) AS total_workspaces,
+				(SELECT COUNT(*) FROM api.workspaces WHERE deleted_at IS NULL) AS total_workspaces,
 				(SELECT COUNT(DISTINCT session_id) FROM web_visitor_sessions WHERE last_seen_at >= NOW() - INTERVAL '5 minutes') AS online_visitors,
 				(SELECT COUNT(*) FROM web_visitor_sessions WHERE visit_date = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date) AS today_visitors,
 				(SELECT COUNT(DISTINCT client_id) FROM desktop_active_sessions WHERE last_seen_at >= NOW() - INTERVAL '5 minutes') AS online_desktop,
@@ -395,7 +395,7 @@ func (r *adminRepository) GetDashboardSummary(ctx context.Context, product strin
 			(SELECT COUNT(*) FROM users) AS total_users,
 			(SELECT COUNT(*) FROM user_subscriptions WHERE product = $1 AND plan = 'pro' AND (subscription_end_at IS NULL OR subscription_end_at > NOW())) AS pro_users,
 			GREATEST(0, (SELECT COUNT(*) FROM users) - (SELECT COUNT(*) FROM user_subscriptions WHERE product = $1 AND plan = 'pro' AND (subscription_end_at IS NULL OR subscription_end_at > NOW()))) AS free_users,
-			(SELECT COUNT(*) FROM workspaces WHERE deleted_at IS NULL) AS total_workspaces,
+			(SELECT COUNT(*) FROM api.workspaces WHERE deleted_at IS NULL) AS total_workspaces,
 			(SELECT COUNT(DISTINCT session_id) FROM web_visitor_sessions WHERE last_seen_at >= NOW() - INTERVAL '5 minutes') AS online_visitors,
 			(SELECT COUNT(*) FROM web_visitor_sessions WHERE visit_date = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date) AS today_visitors,
 			(SELECT COUNT(DISTINCT client_id) FROM desktop_active_sessions WHERE last_seen_at >= NOW() - INTERVAL '5 minutes') AS online_desktop,
@@ -476,7 +476,7 @@ func (r *adminRepository) RecordVisit(ctx context.Context, sessionID, path, user
 			user_agent = CASE WHEN EXCLUDED.user_agent != '' THEN EXCLUDED.user_agent ELSE web_visitor_sessions.user_agent END,
 			last_seen_at = CURRENT_TIMESTAMP
 	`
-	_, err := r.db.ExecContext(ctx, query, uuid.NewString(), sessionID, path, userAgent)
+	_, err := r.db.ExecContext(ctx, query, newUUID(), sessionID, path, userAgent)
 	return err
 }
 
@@ -544,19 +544,18 @@ func (r *adminRepository) GetDailyDownloads(ctx context.Context, product string,
 }
 
 type adminPlanRow struct {
-	ID            string             `db:"id"`
-	Product       string             `db:"product"`
-	Products      domain.ProductList `db:"products"`
-	Name          string             `db:"name"`
-	Type          string    `db:"type"`
-	MinSeats      int       `db:"min_seats"`
-	MaxSeats      int       `db:"max_seats"`
-	IncludedSeats int       `db:"included_seats"`
-	Features      string    `db:"features"`
-	IsActive      bool      `db:"is_active"`
-	SortOrder     int       `db:"sort_order"`
-	CreatedAt     time.Time `db:"created_at"`
-	UpdatedAt     time.Time `db:"updated_at"`
+	ID            string         `db:"id"`
+	ProductID     sql.NullString `db:"product_id"`
+	Name          string         `db:"name"`
+	Type          string         `db:"type"`
+	MinSeats      int            `db:"min_seats"`
+	MaxSeats      int            `db:"max_seats"`
+	IncludedSeats int            `db:"included_seats"`
+	Features      string         `db:"features"`
+	IsActive      bool           `db:"is_active"`
+	SortOrder     int            `db:"sort_order"`
+	CreatedAt     time.Time      `db:"created_at"`
+	UpdatedAt     time.Time      `db:"updated_at"`
 }
 
 type adminPlanPricingRow struct {
@@ -585,11 +584,14 @@ func (p *adminPlanRow) toDomain(pricings []domain.AdminPlanPricing) domain.Admin
 	if pricings == nil {
 		pricings = []domain.AdminPlanPricing{}
 	}
-	products := domain.NormalizeProducts(p.Products, p.Product)
+	var productID *string
+	if p.ProductID.Valid && strings.TrimSpace(p.ProductID.String) != "" {
+		v := strings.TrimSpace(p.ProductID.String)
+		productID = &v
+	}
 	return domain.AdminPlan{
 		ID:            p.ID,
-		Product:       products[0],
-		Products:      products,
+		ProductID:     productID,
 		Name:          p.Name,
 		Type:          p.Type,
 		MinSeats:      p.MinSeats,
@@ -623,11 +625,10 @@ func (pp *adminPlanPricingRow) toDomain() domain.AdminPlanPricing {
 
 func (r *adminRepository) ListPlans(ctx context.Context) ([]domain.AdminPlan, error) {
 	query := `
-		SELECT id, product, COALESCE(products, jsonb_build_array(COALESCE(NULLIF(product, ''), 'api'))) AS products,
-		       name, type, min_seats, max_seats, included_seats,
+		SELECT id, product_id, name, type, min_seats, max_seats, included_seats,
 		       features, is_active, sort_order, created_at, updated_at
 		FROM plans
-		ORDER BY product ASC, sort_order ASC, created_at ASC
+		ORDER BY product_id ASC NULLS LAST, sort_order ASC, created_at ASC
 	`
 	var rows []adminPlanRow
 	if err := r.db.SelectContext(ctx, &rows, query); err != nil {
@@ -662,8 +663,7 @@ func (r *adminRepository) ListPlans(ctx context.Context) ([]domain.AdminPlan, er
 
 func (r *adminRepository) GetPlanByID(ctx context.Context, id string) (*domain.AdminPlan, error) {
 	query := `
-		SELECT id, product, COALESCE(products, jsonb_build_array(COALESCE(NULLIF(product, ''), 'api'))) AS products,
-		       name, type, min_seats, max_seats, included_seats,
+		SELECT id, product_id, name, type, min_seats, max_seats, included_seats,
 		       features, is_active, sort_order, created_at, updated_at
 		FROM plans
 		WHERE id = $1
@@ -709,17 +709,19 @@ func (r *adminRepository) CreatePlan(ctx context.Context, plan domain.AdminPlan)
 		return nil, err
 	}
 
-	products := domain.NormalizeProducts(plan.Products, plan.Product)
-	primaryProduct := products[0]
+	var productID sql.NullString
+	if plan.ProductID != nil && strings.TrimSpace(*plan.ProductID) != "" {
+		productID = sql.NullString{String: strings.TrimSpace(*plan.ProductID), Valid: true}
+	}
 
 	query := `
 		INSERT INTO plans (
-			id, product, products, name, type, min_seats, max_seats, included_seats,
+			id, product_id, name, type, min_seats, max_seats, included_seats,
 			features, is_active, sort_order
 		) VALUES (
-			$1, $2, $3::jsonb, $4, $5, $6, $7, $8, $9::jsonb, $10, $11
+			$1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10
 		)
-		RETURNING id, product, products, name, type, min_seats, max_seats, included_seats,
+		RETURNING id, product_id, name, type, min_seats, max_seats, included_seats,
 		          features, is_active, sort_order, created_at, updated_at
 	`
 	var row adminPlanRow
@@ -728,8 +730,7 @@ func (r *adminRepository) CreatePlan(ctx context.Context, plan domain.AdminPlan)
 		&row,
 		query,
 		plan.ID,
-		primaryProduct,
-		domain.ProductList(products),
+		productID,
 		plan.Name,
 		plan.Type,
 		plan.MinSeats,
@@ -759,24 +760,25 @@ func (r *adminRepository) UpdatePlan(ctx context.Context, plan domain.AdminPlan)
 		return nil, err
 	}
 
-	products := domain.NormalizeProducts(plan.Products, plan.Product)
-	primaryProduct := products[0]
+	var productID sql.NullString
+	if plan.ProductID != nil && strings.TrimSpace(*plan.ProductID) != "" {
+		productID = sql.NullString{String: strings.TrimSpace(*plan.ProductID), Valid: true}
+	}
 
 	query := `
 		UPDATE plans
-		SET product = $2,
-		    products = $3::jsonb,
-		    name = $4,
-		    type = $5,
-		    min_seats = $6,
-		    max_seats = $7,
-		    included_seats = $8,
-		    features = $9::jsonb,
-		    is_active = $10,
-		    sort_order = $11,
+		SET product_id = $2,
+		    name = $3,
+		    type = $4,
+		    min_seats = $5,
+		    max_seats = $6,
+		    included_seats = $7,
+		    features = $8::jsonb,
+		    is_active = $9,
+		    sort_order = $10,
 		    updated_at = CURRENT_TIMESTAMP
 		WHERE id = $1
-		RETURNING id, product, products, name, type, min_seats, max_seats, included_seats,
+		RETURNING id, product_id, name, type, min_seats, max_seats, included_seats,
 		          features, is_active, sort_order, created_at, updated_at
 	`
 	var row adminPlanRow
@@ -785,8 +787,7 @@ func (r *adminRepository) UpdatePlan(ctx context.Context, plan domain.AdminPlan)
 		&row,
 		query,
 		plan.ID,
-		primaryProduct,
-		domain.ProductList(products),
+		productID,
 		plan.Name,
 		plan.Type,
 		plan.MinSeats,

@@ -251,7 +251,7 @@ func (r *releaseRepository) IncrementDownloadCount(ctx context.Context, download
 		_, _ = r.db.ExecContext(
 			ctx,
 			`INSERT INTO app_release_download_events (id, download_id, created_at) VALUES ($1, $2, CURRENT_TIMESTAMP)`,
-			uuid.NewString(),
+			newUUID(),
 			downloadID,
 		)
 	}
@@ -269,7 +269,7 @@ func (r *releaseRepository) RecordDesktopHeartbeat(ctx context.Context, clientID
 			platform = CASE WHEN EXCLUDED.platform != '' THEN EXCLUDED.platform ELSE desktop_active_sessions.platform END,
 			last_seen_at = CURRENT_TIMESTAMP
 	`
-	_, err := r.db.ExecContext(ctx, query, uuid.NewString(), clientID, appVersion, platform)
+	_, err := r.db.ExecContext(ctx, query, newUUID(), clientID, appVersion, platform)
 	return err
 }
 

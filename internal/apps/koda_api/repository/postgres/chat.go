@@ -53,7 +53,7 @@ func (r *chatRepository) CreateMessage(ctx context.Context, msg *domain.ChatMess
 	}()
 
 	insertMsgQuery, args, err := r.builder.
-		Insert("chat_messages").
+		Insert("api.chat_messages").
 		Columns("id", "project_id", "sender_id", "sender_name", "encrypted_content", "created_at").
 		Values(msg.ID, msg.ProjectID, msg.SenderID, msg.SenderName, msg.EncryptedContent, msg.CreatedAt).
 		ToSql()
@@ -67,7 +67,7 @@ func (r *chatRepository) CreateMessage(ctx context.Context, msg *domain.ChatMess
 
 	if len(mentions) > 0 {
 		insertMentionBuilder := r.builder.
-			Insert("chat_mentions").
+			Insert("api.chat_mentions").
 			Columns("id", "message_id", "mention_type", "target_id", "target_name", "display")
 
 		for _, m := range mentions {
@@ -109,7 +109,7 @@ func (r *chatRepository) GetMessages(ctx context.Context, projectID, cursor stri
 
 	queryBuilder := r.builder.
 		Select("id", "project_id", "sender_id", "sender_name", "encrypted_content", "created_at").
-		From("chat_messages").
+		From("api.chat_messages").
 		Where(sq.Eq{"project_id": projectID}).
 		OrderBy("created_at DESC", "id DESC").
 		Limit(uint64(limit + 1))
@@ -175,7 +175,7 @@ func (r *chatRepository) GetMessages(ctx context.Context, projectID, cursor stri
 
 		mentionQuery, mentionArgs, err := r.builder.
 			Select("id", "message_id", "mention_type", "target_id", "target_name", "display").
-			From("chat_mentions").
+			From("api.chat_mentions").
 			Where(sq.Eq{"message_id": msgIDs}).
 			ToSql()
 

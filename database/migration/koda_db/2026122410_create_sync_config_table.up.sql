@@ -1,0 +1,6 @@
+CREATE TABLE IF NOT EXISTS db.sync_config (
+    user_id UUID PRIMARY KEY REFERENCES public.users(id) ON DELETE CASCADE,
+    encrypted_payload TEXT NOT NULL DEFAULT '',
+    revision BIGINT NOT NULL DEFAULT 1,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);

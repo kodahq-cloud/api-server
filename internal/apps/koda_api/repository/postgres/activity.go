@@ -37,7 +37,7 @@ func (r *activityRepository) InsertProjectActivities(ctx context.Context, activi
 	}
 
 	insert := r.builder.
-		Insert("project_activities").
+		Insert("api.project_activities").
 		Columns("id", "workspace_id", "project_id", "entity_type", "entity_id", "action", "entity_name", "details", "actor_id", "actor_name", "occurred_at")
 	for _, a := range activities {
 		insert = insert.Values(
@@ -63,7 +63,7 @@ func (r *activityRepository) ListProjectActivities(ctx context.Context, projectI
 			"COALESCE(entity_name, '') AS entity_name", "COALESCE(details, '') AS details",
 			"actor_id", "actor_name", "occurred_at", "created_at",
 		).
-		From("project_activities").
+		From("api.project_activities").
 		Where(sq.Eq{"project_id": projectID}).
 		Where(sq.GtOrEq{"occurred_at": cutoff})
 	if after != nil {
@@ -86,9 +86,9 @@ func (r *activityRepository) PurgeExpiredProjectActivities(ctx context.Context, 
 		batchSize = 1000
 	}
 	const query = `
-		DELETE FROM project_activities WHERE id IN (
+		DELETE FROM api.project_activities WHERE id IN (
 			SELECT pa.id
-			FROM project_activities pa
+			FROM api.project_activities pa
 			WHERE ($1::uuid IS NULL OR pa.workspace_id = $1::uuid)
 			  AND pa.occurred_at < $2::timestamptz - ($3::double precision * interval '1 second')
 			LIMIT $4

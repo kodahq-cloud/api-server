@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/kodahq-cloud/api-server/internal/platform/domain"
 	"github.com/kodahq-cloud/api-server/internal/platform/ports"
 	"github.com/kodahq-cloud/api-server/pkg/utils"
@@ -50,7 +49,7 @@ func (s *feedbackService) CreateFeedback(ctx context.Context, userID string, req
 	}
 
 	now := time.Now().UTC()
-	feedbackID := uuid.NewString()
+	feedbackID := newUUIDv7()
 	feedback := &domain.Feedback{
 		ID:           feedbackID,
 		UserID:       userID,
@@ -70,7 +69,7 @@ func (s *feedbackService) CreateFeedback(ctx context.Context, userID string, req
 	}
 
 	initialMsg := &domain.FeedbackMessage{
-		ID:         uuid.NewString(),
+		ID:         newUUIDv7(),
 		FeedbackID: feedbackID,
 		SenderType: domain.FeedbackSenderUser,
 		SenderID:   userID,
@@ -139,7 +138,7 @@ func (s *feedbackService) ReplyUserFeedback(ctx context.Context, userID, feedbac
 	}
 
 	msg := &domain.FeedbackMessage{
-		ID:         uuid.NewString(),
+		ID:         newUUIDv7(),
 		FeedbackID: feedbackID,
 		SenderType: domain.FeedbackSenderUser,
 		SenderID:   userID,
@@ -219,7 +218,7 @@ func (s *feedbackService) AdminReplyFeedback(ctx context.Context, adminID, feedb
 	}
 
 	msg := &domain.FeedbackMessage{
-		ID:         uuid.NewString(),
+		ID:         newUUIDv7(),
 		FeedbackID: feedbackID,
 		SenderType: domain.FeedbackSenderAdmin,
 		SenderID:   adminID,

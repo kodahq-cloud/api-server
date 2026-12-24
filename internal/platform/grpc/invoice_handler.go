@@ -159,10 +159,10 @@ func (h *InvoiceHandler) GetPlans(ctx context.Context, req *pb.GetPlansRequest) 
 		if p == nil {
 			continue
 		}
-		if filterProduct != "" && !domain.HasProduct(p.Products, p.Product, filterProduct) {
+		if filterProduct != "" && !p.MatchesProduct(filterProduct) {
 			continue
 		}
-		planProducts := domain.NormalizeProducts(p.Products, p.Product)
+		planProducts := p.EffectiveProducts()
 		pbPricings := make([]*pb.PlanPricing, 0, len(p.Pricings))
 		for _, pr := range p.Pricings {
 			pbPricings = append(pbPricings, &pb.PlanPricing{

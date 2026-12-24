@@ -458,7 +458,7 @@ func (r *voucherRepository) ReleaseVoucherReservation(ctx context.Context, invoi
 func (r *voucherRepository) hydrateRelations(ctx context.Context, q sqlx.QueryerContext, v *domain.Voucher) error {
 	var plans []domain.VoucherPlanSummary
 	if err := sqlx.SelectContext(ctx, q, &plans, `
-		SELECT p.id, p.product, p.name, p.type
+		SELECT p.id, COALESCE(p.product_id, '') AS product, p.name, p.type
 		FROM voucher_plans vp
 		JOIN plans p ON p.id = vp.plan_id
 		WHERE vp.voucher_id = $1

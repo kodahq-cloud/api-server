@@ -28,7 +28,7 @@ func TestWorkspaceRepository_All(t *testing.T) {
 	now := time.Now().UTC()
 
 	// 1. CreateWorkspace (Success & Error)
-	mock.ExpectExec(regexp.QuoteMeta(`INSERT INTO workspaces (id,name,current_period_start,subscription_end_at,status,deleted_at,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`)).
+	mock.ExpectExec(regexp.QuoteMeta(`INSERT INTO api.workspaces (id,name,current_period_start,subscription_end_at,status,deleted_at,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`)).
 		WithArgs("ws-1", "My Workspace", nil, nil, domain.WorkspaceStatusActive, nil, now, now).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
@@ -40,7 +40,7 @@ func TestWorkspaceRepository_All(t *testing.T) {
 		UpdatedAt: now,
 	})
 	// Auto-generate Workspace ID
-	mock.ExpectExec(regexp.QuoteMeta(`INSERT INTO workspaces`)).
+	mock.ExpectExec(regexp.QuoteMeta(`INSERT INTO api.workspaces`)).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 	_ = repo.CreateWorkspace(ctx, &domain.Workspace{Name: "Auto WS"})
 
@@ -48,7 +48,7 @@ func TestWorkspaceRepository_All(t *testing.T) {
 	rows := sqlmock.NewRows([]string{"id", "name", "current_period_start", "subscription_end_at", "status", "deleted_at", "created_at", "updated_at"}).
 		AddRow("ws-1", "My Workspace", nil, nil, domain.WorkspaceStatusActive, nil, now, now)
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, current_period_start, subscription_end_at, status, deleted_at, created_at, updated_at FROM workspaces WHERE id = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, current_period_start, subscription_end_at, status, deleted_at, created_at, updated_at FROM api.workspaces WHERE id = $1`)).
 		WithArgs("ws-1").
 		WillReturnRows(rows)
 
@@ -57,7 +57,7 @@ func TestWorkspaceRepository_All(t *testing.T) {
 		t.Errorf("GetWorkspaceByID failed: %v", err)
 	}
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, current_period_start, subscription_end_at, status, deleted_at, created_at, updated_at FROM workspaces WHERE id = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, current_period_start, subscription_end_at, status, deleted_at, created_at, updated_at FROM api.workspaces WHERE id = $1`)).
 		WithArgs("non-existent").
 		WillReturnError(sql.ErrNoRows)
 
@@ -66,13 +66,13 @@ func TestWorkspaceRepository_All(t *testing.T) {
 		t.Errorf("expected ErrNotFound, got %v", err)
 	}
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, current_period_start, subscription_end_at, status, deleted_at, created_at, updated_at FROM workspaces WHERE id = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, name, current_period_start, subscription_end_at, status, deleted_at, created_at, updated_at FROM api.workspaces WHERE id = $1`)).
 		WithArgs("ws-err").
 		WillReturnError(errors.New("db error"))
 	_, _ = repo.GetWorkspaceByID(ctx, "ws-err")
 
 	// 3. UpdateWorkspace (Success & Error)
-	mock.ExpectExec(regexp.QuoteMeta(`UPDATE workspaces SET name = $1, current_period_start = $2, subscription_end_at = $3, status = $4, deleted_at = $5, updated_at = $6 WHERE id = $7`)).
+	mock.ExpectExec(regexp.QuoteMeta(`UPDATE api.workspaces SET name = $1, current_period_start = $2, subscription_end_at = $3, status = $4, deleted_at = $5, updated_at = $6 WHERE id = $7`)).
 		WithArgs("Renamed Workspace", nil, nil, domain.WorkspaceStatusActive, nil, now, "ws-1").
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
@@ -86,12 +86,12 @@ func TestWorkspaceRepository_All(t *testing.T) {
 		t.Errorf("UpdateWorkspace failed: %v", err)
 	}
 
-	mock.ExpectExec(regexp.QuoteMeta(`UPDATE workspaces`)).
+	mock.ExpectExec(regexp.QuoteMeta(`UPDATE api.workspaces`)).
 		WillReturnError(errors.New("update ws error"))
 	_ = repo.UpdateWorkspace(ctx, &domain.Workspace{ID: "ws-err"})
 
 	// 4. CreateWorkspaceUser (Success & Error)
-	mock.ExpectExec(regexp.QuoteMeta(`INSERT INTO workspace_users (id,workspace_id,user_id,role,invite_key,dek_encrypted,status,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`)).
+	mock.ExpectExec(regexp.QuoteMeta(`INSERT INTO api.workspace_users (id,workspace_id,user_id,role,invite_key,dek_encrypted,status,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`)).
 		WithArgs("wm-1", "ws-1", "usr-1", domain.WorkspaceRoleOwner, "inv-1", "enc-dek", domain.WorkspaceStatusActive, now, now).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
@@ -110,12 +110,12 @@ func TestWorkspaceRepository_All(t *testing.T) {
 		t.Errorf("CreateWorkspaceUser failed: %v", err)
 	}
 
-	mock.ExpectExec(regexp.QuoteMeta(`INSERT INTO workspace_users`)).
+	mock.ExpectExec(regexp.QuoteMeta(`INSERT INTO api.workspace_users`)).
 		WillReturnError(errors.New("create user error"))
 	_ = repo.CreateWorkspaceUser(ctx, &domain.WorkspaceUser{ID: "wm-err"})
 
 	// Auto-generate WorkspaceUser ID
-	mock.ExpectExec(regexp.QuoteMeta(`INSERT INTO workspace_users`)).
+	mock.ExpectExec(regexp.QuoteMeta(`INSERT INTO api.workspace_users`)).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 	_ = repo.CreateWorkspaceUser(ctx, &domain.WorkspaceUser{WorkspaceID: "ws-1", UserID: "usr-1"})
 
@@ -123,7 +123,7 @@ func TestWorkspaceRepository_All(t *testing.T) {
 	memberRows := sqlmock.NewRows([]string{"id", "workspace_id", "user_id", "role", "invite_key", "dek_encrypted", "status", "created_at", "updated_at"}).
 		AddRow("wm-1", "ws-1", "usr-1", domain.WorkspaceRoleOwner, "inv-1", "enc-dek", domain.WorkspaceStatusActive, now, now)
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, workspace_id, user_id, role, invite_key, dek_encrypted, status, created_at, updated_at FROM workspace_users WHERE user_id = $1 AND workspace_id = $2`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, workspace_id, user_id, role, invite_key, dek_encrypted, status, created_at, updated_at FROM api.workspace_users WHERE user_id = $1 AND workspace_id = $2`)).
 		WithArgs("usr-1", "ws-1").
 		WillReturnRows(memberRows)
 
@@ -132,7 +132,7 @@ func TestWorkspaceRepository_All(t *testing.T) {
 		t.Errorf("GetWorkspaceUser failed: %v", err)
 	}
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, workspace_id, user_id, role, invite_key, dek_encrypted, status, created_at, updated_at FROM workspace_users WHERE user_id = $1 AND workspace_id = $2`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, workspace_id, user_id, role, invite_key, dek_encrypted, status, created_at, updated_at FROM api.workspace_users WHERE user_id = $1 AND workspace_id = $2`)).
 		WithArgs("usr-2", "ws-1").
 		WillReturnError(sql.ErrNoRows)
 
@@ -141,7 +141,7 @@ func TestWorkspaceRepository_All(t *testing.T) {
 		t.Errorf("expected ErrNotFound, got %v", err)
 	}
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, workspace_id, user_id, role, invite_key, dek_encrypted, status, created_at, updated_at FROM workspace_users WHERE user_id = $1 AND workspace_id = $2`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, workspace_id, user_id, role, invite_key, dek_encrypted, status, created_at, updated_at FROM api.workspace_users WHERE user_id = $1 AND workspace_id = $2`)).
 		WithArgs("usr-3", "ws-1").
 		WillReturnError(errors.New("get member err"))
 	_, _ = repo.GetWorkspaceUser(ctx, "ws-1", "usr-3")
@@ -153,8 +153,8 @@ func TestWorkspaceRepository_All(t *testing.T) {
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT 
 				w.id, w.name, w.current_period_start, w.subscription_end_at, w.status, w.deleted_at, w.created_at, w.updated_at,
 				wu.role, wu.dek_encrypted, wu.status AS member_status
-			FROM workspaces w
-			JOIN workspace_users wu ON w.id = wu.workspace_id
+			FROM api.workspaces w
+			JOIN api.workspace_users wu ON w.id = wu.workspace_id
 			WHERE wu.user_id = $1 
 			  AND ((w.status = 'active' AND wu.status = 'active') OR (w.status = 'inactive' AND wu.role = 'owner'))
 			ORDER BY w.created_at ASC`)).
@@ -173,8 +173,8 @@ func TestWorkspaceRepository_All(t *testing.T) {
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT 
 				w.id, w.name, w.current_period_start, w.subscription_end_at, w.status, w.deleted_at, w.created_at, w.updated_at,
 				wu.role, wu.dek_encrypted, wu.status AS member_status
-			FROM workspaces w
-			JOIN workspace_users wu ON w.id = wu.workspace_id
+			FROM api.workspaces w
+			JOIN api.workspace_users wu ON w.id = wu.workspace_id
 			WHERE wu.user_id = $1 
 			  AND ((w.status = 'active' AND wu.status = 'active') OR (w.status = 'inactive' AND wu.role = 'owner'))
 			  AND (w.updated_at > $2 OR wu.updated_at > $2)
@@ -190,8 +190,8 @@ func TestWorkspaceRepository_All(t *testing.T) {
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT 
 				w.id, w.name, w.current_period_start, w.subscription_end_at, w.status, w.deleted_at, w.created_at, w.updated_at,
 				wu.role, wu.dek_encrypted, wu.status AS member_status
-			FROM workspaces w
-			JOIN workspace_users wu ON w.id = wu.workspace_id
+			FROM api.workspaces w
+			JOIN api.workspace_users wu ON w.id = wu.workspace_id
 			WHERE wu.user_id = $1 
 			  AND ((w.status = 'active' AND wu.status = 'active') OR (w.status = 'inactive' AND wu.role = 'owner'))
 			ORDER BY w.created_at ASC`)).
@@ -212,8 +212,8 @@ func TestWorkspaceRepository_All(t *testing.T) {
 			wu.role,
 			wu.status,
 			wu.updated_at
-		FROM workspaces w
-		JOIN workspace_users wu ON w.id = wu.workspace_id AND wu.status != 'deleted'
+		FROM api.workspaces w
+		JOIN api.workspace_users wu ON w.id = wu.workspace_id AND wu.status != 'deleted'
 		JOIN users u ON u.id = wu.user_id
 		WHERE w.id = $1 AND w.status != 'deleted'`)).
 		WithArgs("ws-1").
@@ -226,8 +226,8 @@ func TestWorkspaceRepository_All(t *testing.T) {
 	mock.ExpectQuery(regexp.QuoteMeta(`SELECT 
 			pu.user_id,
 			p.name
-		FROM project_users pu
-		JOIN projects p ON p.id = pu.project_id
+		FROM api.project_users pu
+		JOIN api.projects p ON p.id = pu.project_id
 		WHERE p.workspace_id = $1 AND p.status != 'deleted'
 		ORDER BY p.name ASC`)).
 		WithArgs("ws-1").
@@ -302,7 +302,7 @@ func TestProjectRepository_All(t *testing.T) {
 	now := time.Now().UTC()
 
 	// 1. CreateProject (Success & Error)
-	mock.ExpectExec(regexp.QuoteMeta(`INSERT INTO projects (id,workspace_id,name,description,status,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7)`)).
+	mock.ExpectExec(regexp.QuoteMeta(`INSERT INTO api.projects (id,workspace_id,name,description,status,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,$6,$7)`)).
 		WithArgs("p-1", "ws-1", "API Project", "Project Desc", domain.ProjectStatusActive, now, now).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
@@ -320,7 +320,7 @@ func TestProjectRepository_All(t *testing.T) {
 	}
 
 	// Auto-generate Project ID
-	mock.ExpectExec(regexp.QuoteMeta(`INSERT INTO projects`)).
+	mock.ExpectExec(regexp.QuoteMeta(`INSERT INTO api.projects`)).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 	_ = repo.CreateProject(ctx, &domain.Project{WorkspaceID: "ws-1", Name: "Auto Proj"})
 
@@ -328,7 +328,7 @@ func TestProjectRepository_All(t *testing.T) {
 	rows := sqlmock.NewRows([]string{"id", "workspace_id", "name", "description", "status", "created_at", "updated_at"}).
 		AddRow("p-1", "ws-1", "API Project", "Project Desc", domain.ProjectStatusActive, now, now)
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, workspace_id, name, COALESCE(description, '') as description, status, created_at, updated_at FROM projects WHERE id = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, workspace_id, name, COALESCE(description, '') as description, status, created_at, updated_at FROM api.projects WHERE id = $1`)).
 		WithArgs("p-1").
 		WillReturnRows(rows)
 
@@ -337,7 +337,7 @@ func TestProjectRepository_All(t *testing.T) {
 		t.Errorf("GetProjectByID failed: %v", err)
 	}
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, workspace_id, name, COALESCE(description, '') as description, status, created_at, updated_at FROM projects WHERE id = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, workspace_id, name, COALESCE(description, '') as description, status, created_at, updated_at FROM api.projects WHERE id = $1`)).
 		WithArgs("missing-project").
 		WillReturnError(sql.ErrNoRows)
 
@@ -346,13 +346,13 @@ func TestProjectRepository_All(t *testing.T) {
 		t.Errorf("expected ErrNotFound, got %v", err)
 	}
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, workspace_id, name, COALESCE(description, '') as description, status, created_at, updated_at FROM projects WHERE id = $1`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, workspace_id, name, COALESCE(description, '') as description, status, created_at, updated_at FROM api.projects WHERE id = $1`)).
 		WithArgs("p-err").
 		WillReturnError(errors.New("get proj err"))
 	_, _ = repo.GetProjectByID(ctx, "p-err")
 
 	// 3. UpdateProject (Success & Error)
-	mock.ExpectExec(regexp.QuoteMeta(`UPDATE projects SET name = $1, description = $2, status = $3, updated_at = $4 WHERE id = $5`)).
+	mock.ExpectExec(regexp.QuoteMeta(`UPDATE api.projects SET name = $1, description = $2, status = $3, updated_at = $4 WHERE id = $5`)).
 		WithArgs("Updated Name", "Updated Desc", domain.ProjectStatusActive, now, "p-1").
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
@@ -367,12 +367,12 @@ func TestProjectRepository_All(t *testing.T) {
 		t.Errorf("UpdateProject failed: %v", err)
 	}
 
-	mock.ExpectExec(regexp.QuoteMeta(`UPDATE projects`)).
+	mock.ExpectExec(regexp.QuoteMeta(`UPDATE api.projects`)).
 		WillReturnError(errors.New("update proj err"))
 	_ = repo.UpdateProject(ctx, &domain.Project{ID: "p-err"})
 
 	// 4. CreateProjectUser (Success & Error)
-	mock.ExpectExec(regexp.QuoteMeta(`INSERT INTO project_users (id,project_id,user_id,role,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,$6)`)).
+	mock.ExpectExec(regexp.QuoteMeta(`INSERT INTO api.project_users (id,project_id,user_id,role,created_at,updated_at) VALUES ($1,$2,$3,$4,$5,$6)`)).
 		WithArgs("pu-1", "p-1", "usr-1", domain.ProjectRoleAdmin, now, now).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 
@@ -389,7 +389,7 @@ func TestProjectRepository_All(t *testing.T) {
 	}
 
 	// Auto-generate ProjectUser ID
-	mock.ExpectExec(regexp.QuoteMeta(`INSERT INTO project_users`)).
+	mock.ExpectExec(regexp.QuoteMeta(`INSERT INTO api.project_users`)).
 		WillReturnResult(sqlmock.NewResult(1, 1))
 	_ = repo.CreateProjectUser(ctx, &domain.ProjectUser{ProjectID: "p-1", UserID: "usr-1"})
 
@@ -397,7 +397,7 @@ func TestProjectRepository_All(t *testing.T) {
 	puRows := sqlmock.NewRows([]string{"id", "project_id", "user_id", "role", "created_at", "updated_at"}).
 		AddRow("pu-1", "p-1", "usr-1", domain.ProjectRoleAdmin, now, now)
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, project_id, user_id, role, created_at, updated_at FROM project_users WHERE project_id = $1 AND user_id = $2`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, project_id, user_id, role, created_at, updated_at FROM api.project_users WHERE project_id = $1 AND user_id = $2`)).
 		WithArgs("p-1", "usr-1").
 		WillReturnRows(puRows)
 
@@ -406,7 +406,7 @@ func TestProjectRepository_All(t *testing.T) {
 		t.Errorf("GetProjectUser failed: %v", err)
 	}
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, project_id, user_id, role, created_at, updated_at FROM project_users WHERE project_id = $1 AND user_id = $2`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, project_id, user_id, role, created_at, updated_at FROM api.project_users WHERE project_id = $1 AND user_id = $2`)).
 		WithArgs("p-1", "usr-unknown").
 		WillReturnError(sql.ErrNoRows)
 
@@ -415,7 +415,7 @@ func TestProjectRepository_All(t *testing.T) {
 		t.Errorf("expected ErrNotFound, got %v", err)
 	}
 
-	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, project_id, user_id, role, created_at, updated_at FROM project_users WHERE project_id = $1 AND user_id = $2`)).
+	mock.ExpectQuery(regexp.QuoteMeta(`SELECT id, project_id, user_id, role, created_at, updated_at FROM api.project_users WHERE project_id = $1 AND user_id = $2`)).
 		WithArgs("p-1", "usr-err").
 		WillReturnError(errors.New("get pu err"))
 	_, _ = repo.GetProjectUser(ctx, "p-1", "usr-err")
@@ -428,8 +428,8 @@ func TestProjectRepository_All(t *testing.T) {
 				p.id, p.workspace_id, p.name, COALESCE(p.description, '') as description,
 				COALESCE(pu.role, 'owner') as role,
 				p.status, p.created_at, p.updated_at
-			FROM projects p
-			LEFT JOIN project_users pu ON p.id = pu.project_id AND pu.user_id = $2
+			FROM api.projects p
+			LEFT JOIN api.project_users pu ON p.id = pu.project_id AND pu.user_id = $2
 			WHERE p.workspace_id = $1 AND p.status != 'deleted'
 			ORDER BY p.created_at ASC`)).
 		WithArgs("ws-1", "usr-1").
@@ -448,8 +448,8 @@ func TestProjectRepository_All(t *testing.T) {
 				p.id, p.workspace_id, p.name, COALESCE(p.description, '') as description,
 				COALESCE(pu.role, 'owner') as role,
 				p.status, p.created_at, p.updated_at
-			FROM projects p
-			LEFT JOIN project_users pu ON p.id = pu.project_id AND pu.user_id = $2
+			FROM api.projects p
+			LEFT JOIN api.project_users pu ON p.id = pu.project_id AND pu.user_id = $2
 			WHERE p.workspace_id = $1 AND p.updated_at > $3
 			ORDER BY p.created_at ASC`)).
 		WithArgs("ws-1", "usr-1", now).
@@ -468,8 +468,8 @@ func TestProjectRepository_All(t *testing.T) {
 				p.id, p.workspace_id, p.name, COALESCE(p.description, '') as description,
 				pu.role,
 				p.status, p.created_at, p.updated_at
-			FROM projects p
-			JOIN project_users pu ON p.id = pu.project_id AND pu.user_id = $2
+			FROM api.projects p
+			JOIN api.project_users pu ON p.id = pu.project_id AND pu.user_id = $2
 			WHERE p.workspace_id = $1 AND p.status != 'deleted'
 			ORDER BY p.created_at ASC`)).
 		WithArgs("ws-1", "usr-1").
@@ -488,8 +488,8 @@ func TestProjectRepository_All(t *testing.T) {
 				p.id, p.workspace_id, p.name, COALESCE(p.description, '') as description,
 				pu.role,
 				p.status, p.created_at, p.updated_at
-			FROM projects p
-			JOIN project_users pu ON p.id = pu.project_id AND pu.user_id = $2
+			FROM api.projects p
+			JOIN api.project_users pu ON p.id = pu.project_id AND pu.user_id = $2
 			WHERE p.workspace_id = $1 AND p.updated_at > $3
 			ORDER BY p.created_at ASC`)).
 		WithArgs("ws-1", "usr-1", now).

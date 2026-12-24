@@ -63,8 +63,8 @@ func (h *SyncHandler) requireActiveProMember(ctx context.Context, workspaceID st
 	var exists int
 	err := h.db.QueryRowContext(ctx, `
 		SELECT 1
-		FROM workspace_users wu
-		JOIN workspaces w ON w.id = wu.workspace_id
+		FROM api.workspace_users wu
+		JOIN api.workspaces w ON w.id = wu.workspace_id
 		WHERE wu.workspace_id = $1
 		  AND wu.user_id = $2
 		  AND wu.status = 'active'
@@ -82,59 +82,10 @@ func (h *SyncHandler) requireActiveProMember(ctx context.Context, workspaceID st
 
 func (h *SyncHandler) PushWorkspaceSnapshot(ctx context.Context, req *kodatermv1.PushWorkspaceSnapshotRequest) (*kodatermv1.PushWorkspaceSnapshotResponse, error) {
 	workspaceID := strings.TrimSpace(req.GetWorkspaceId())
-	userID, err := h.requireActiveProMember(ctx, workspaceID)
-	if err != nil {
+	if _, err := h.requireActiveProMember(ctx, workspaceID); err != nil {
 		return nil, err
 	}
-
-	tx, err := h.db.BeginTxx(ctx, nil)
-	if err != nil {
-		return nil, status.Errorf(codes.Internal, "failed to start sync transaction: %v", err)
-	}
-	defer tx.Rollback()
-
-	var currentRev int64
-	err = tx.QueryRowContext(ctx, `
-		SELECT revision
-		FROM koda_term_sync_snapshots
-		WHERE workspace_id = $1
-		FOR UPDATE
-	`, workspaceID).Scan(&currentRev)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return nil, status.Errorf(codes.Internal, "failed to check current snapshot revision: %v", err)
-	}
-
-	exists := err == nil
-	if exists && req.GetBaseRevision() > 0 && currentRev != req.GetBaseRevision() {
-		return nil, status.Errorf(codes.Aborted, "snapshot revision conflict: server=%d base=%d", currentRev, req.GetBaseRevision())
-	}
-
-	now := time.Now().UTC()
-	var revision int64
-	var updatedAt time.Time
-	err = tx.QueryRowContext(ctx, `
-		INSERT INTO koda_term_sync_snapshots (workspace_id, encrypted_payload, revision, updated_by, updated_at)
-		VALUES ($1, $2, 1, $3, $4)
-		ON CONFLICT (workspace_id) DO UPDATE SET
-			encrypted_payload = EXCLUDED.encrypted_payload,
-			revision = koda_term_sync_snapshots.revision + 1,
-			updated_by = EXCLUDED.updated_by,
-			updated_at = EXCLUDED.updated_at
-		RETURNING revision, updated_at
-	`, workspaceID, req.GetEncryptedPayload(), userID, now).Scan(&revision, &updatedAt)
-	if err != nil {
-		return nil, status.Errorf(codes.Internal, "failed to save workspace snapshot: %v", err)
-	}
-
-	if err := tx.Commit(); err != nil {
-		return nil, status.Errorf(codes.Internal, "failed to commit workspace snapshot: %v", err)
-	}
-
-	return &kodatermv1.PushWorkspaceSnapshotResponse{
-		WorkspaceId: workspaceID,
-		Revision:    revision,
-		UpdatedAt:   updatedAt.UTC().Format(time.RFC3339),
-	}, nil
+	return nil, status.Errorf(codes.Unimplemented, "snapshot sync has been replaced by per-entity term sync (term.sync_state, term.folders, term.keychain_items, term.hosts, term.snippets)")
 }
 
 func (h *SyncHandler) PullWorkspaceSnapshot(ctx context.Context, req *kodatermv1.PullWorkspaceSnapshotRequest) (*kodatermv1.PullWorkspaceSnapshotResponse, error) {
@@ -142,28 +93,24 @@ func (h *SyncHandler) PullWorkspaceSnapshot(ctx context.Context, req *kodatermv1
 	if _, err := h.requireActiveProMember(ctx, workspaceID); err != nil {
 		return nil, err
 	}
-
-	var encPayload string
 	var revision int64
 	var updatedAt time.Time
 	err := h.db.QueryRowContext(ctx, `
-		SELECT encrypted_payload, revision, updated_at
-		FROM koda_term_sync_snapshots
+		SELECT revision, updated_at
+		FROM term.sync_state
 		WHERE workspace_id = $1
-	`, workspaceID).Scan(&encPayload, &revision, &updatedAt)
+	`, workspaceID).Scan(&revision, &updatedAt)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return &kodatermv1.PullWorkspaceSnapshotResponse{
 				WorkspaceId: workspaceID,
 			}, nil
 		}
-		return nil, status.Errorf(codes.Internal, "failed to load workspace snapshot: %v", err)
+		return nil, status.Errorf(codes.Internal, "failed to load workspace sync state: %v", err)
 	}
-
 	return &kodatermv1.PullWorkspaceSnapshotResponse{
-		WorkspaceId:      workspaceID,
-		EncryptedPayload: encPayload,
-		Revision:         revision,
-		UpdatedAt:        updatedAt.UTC().Format(time.RFC3339),
+		WorkspaceId: workspaceID,
+		Revision:    revision,
+		UpdatedAt:   updatedAt.UTC().Format(time.RFC3339),
 	}, nil
 }

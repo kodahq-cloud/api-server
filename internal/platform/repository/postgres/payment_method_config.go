@@ -9,7 +9,6 @@ import (
 	"github.com/kodahq-cloud/api-server/internal/platform/domain"
 	"github.com/kodahq-cloud/api-server/internal/platform/ports"
 
-	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 )
 
@@ -135,7 +134,7 @@ func (r *paymentMethodConfigRepository) CreatePaymentGroup(ctx context.Context, 
 		return domain.ErrInvalidInput
 	}
 	if strings.TrimSpace(group.ID) == "" {
-		group.ID = uuid.NewString()
+		group.ID = newUUID()
 	}
 
 	query := `

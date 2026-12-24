@@ -1,0 +1,10 @@
+DROP TABLE IF EXISTS api.test_suites;
+DROP TABLE IF EXISTS api.project_activities;
+DROP TABLE IF EXISTS api.chat_mentions;
+DROP TABLE IF EXISTS api.chat_messages;
+DROP TABLE IF EXISTS api.requests;
+DROP TABLE IF EXISTS api.folders;
+DROP TABLE IF EXISTS api.environment_values;
+DROP TABLE IF EXISTS api.environments;
+DROP TABLE IF EXISTS api.project_users;
+DROP TABLE IF EXISTS api.projects;

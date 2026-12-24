@@ -626,10 +626,10 @@ func (s *invoiceService) resolveUserProPlanPricing(ctx context.Context, planID, 
 	var proMonthly, proYearly *domain.PlanPricing
 	var proMonthlyProducts, proYearlyProducts []string
 	for _, p := range plans {
-		if p == nil || !domain.HasProduct(p.Products, p.Product, targetProduct) {
+		if p == nil || !p.MatchesProduct(targetProduct) {
 			continue
 		}
-		planProducts := domain.NormalizeProducts(p.Products, p.Product)
+		planProducts := p.EffectiveProducts()
 		for i := range p.Pricings {
 			pr := p.Pricings[i]
 			if planPricingID != "" && pr.ID == planPricingID {
