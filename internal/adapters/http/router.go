@@ -8,6 +8,7 @@ import (
 	kodaapihttp "github.com/kodahq-cloud/api-server/internal/apps/koda_api/http"
 	kodaapihandler "github.com/kodahq-cloud/api-server/internal/apps/koda_api/http/handler"
 	kodadbhttp "github.com/kodahq-cloud/api-server/internal/apps/koda_db/http"
+	kodatermhttp "github.com/kodahq-cloud/api-server/internal/apps/koda_term/http"
 	platformhttp "github.com/kodahq-cloud/api-server/internal/platform/http"
 	platformhandler "github.com/kodahq-cloud/api-server/internal/platform/http/handler"
 	customMiddleware "github.com/kodahq-cloud/api-server/internal/platform/http/middleware"
@@ -20,8 +21,9 @@ import (
 // NewRouter builds the REST router. Routes are grouped per module:
 //
 //   - platform: global services shared by every Koda product
-//   - koda_api: Koda API product (workspaces, projects, ...)
-//   - koda_db:  Koda DB product (scaffold)
+//   - koda_api:  Koda API product (workspaces, projects, ...)
+//   - koda_db:   Koda DB product (scaffold)
+//   - koda_term: Koda Term product (scaffold)
 //
 // Each module is mounted exclusively under /v1/<module>/.
 func NewRouter(
@@ -36,6 +38,7 @@ func NewRouter(
 	feedbackHandler *platformhandler.FeedbackHandler,
 	voucherHandler *platformhandler.VoucherHandler,
 	blogHandler *platformhandler.BlogHandler,
+	productHandler *platformhandler.ProductHandler,
 	tokenMaker ports.TokenMaker,
 	sessionValidators ...ports.SessionValidator,
 ) *chi.Mux {
@@ -82,6 +85,7 @@ func NewRouter(
 		FeedbackHandler:  feedbackHandler,
 		VoucherHandler:   voucherHandler,
 		BlogHandler:      blogHandler,
+		ProductHandler:   productHandler,
 		TokenMaker:       tokenMaker,
 		SessionValidator: sessionValidator,
 	}
@@ -95,11 +99,16 @@ func NewRouter(
 		TokenMaker:       tokenMaker,
 		SessionValidator: sessionValidator,
 	}
+	termDeps := kodatermhttp.Deps{
+		TokenMaker:       tokenMaker,
+		SessionValidator: sessionValidator,
+	}
 
 	// Versioned, per-module prefixes.
 	r.Route("/v1/platform", func(r chi.Router) { platformhttp.RegisterRoutes(r, deps) })
 	r.Route("/v1/koda-api", func(r chi.Router) { kodaapihttp.RegisterRoutes(r, apiDeps) })
 	r.Route("/v1/koda-db", func(r chi.Router) { kodadbhttp.RegisterRoutes(r, dbDeps) })
+	r.Route("/v1/koda-term", func(r chi.Router) { kodatermhttp.RegisterRoutes(r, termDeps) })
 
 	return r
 }

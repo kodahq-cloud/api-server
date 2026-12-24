@@ -6,6 +6,7 @@ package main
 import (
 	kodaapigrpc "github.com/kodahq-cloud/api-server/internal/apps/koda_api/grpc"
 	kodadbgrpc "github.com/kodahq-cloud/api-server/internal/apps/koda_db/grpc"
+	kodatermgrpc "github.com/kodahq-cloud/api-server/internal/apps/koda_term/grpc"
 	kodaapihandler "github.com/kodahq-cloud/api-server/internal/apps/koda_api/http/handler"
 	kodaapirepo "github.com/kodahq-cloud/api-server/internal/apps/koda_api/repository/postgres"
 	kodaapiservice "github.com/kodahq-cloud/api-server/internal/apps/koda_api/service"
@@ -49,6 +50,7 @@ var PlatformSet = wire.NewSet(
 	platformrepo.NewFeedbackRepository,
 	platformrepo.NewVoucherRepository,
 	platformrepo.NewBlogRepository,
+	platformrepo.NewProductRepository,
 	platformrepo.NewUserIdentityRepository,
 	platformrepo.NewDeviceApprovalRepository,
 	platformservice.NewUserService,
@@ -61,6 +63,7 @@ var PlatformSet = wire.NewSet(
 	customMiddleware.NewSessionValidator,
 	platformservice.NewFeedbackService,
 	platformservice.NewBlogService,
+	platformservice.NewProductService,
 	platformhandler.NewUserHandler,
 	platformhandler.NewAuthHandler,
 	platformhandler.NewInvoiceHandler,
@@ -70,6 +73,7 @@ var PlatformSet = wire.NewSet(
 	platformhandler.NewFeedbackHandler,
 	platformhandler.NewVoucherHandler,
 	platformhandler.NewBlogHandler,
+	platformhandler.NewProductHandler,
 )
 
 // PlatformGRPCSet provides gRPC handlers for the global platform module.
@@ -110,4 +114,9 @@ var KodaAPIExtraSet = wire.NewSet(
 // Add Koda DB repositories, services, and handlers here when ready.
 var KodaDBSet = wire.NewSet(
 	kodadbgrpc.NewSyncHandler,
+)
+
+// KodaTermSet provides Koda Term product gRPC handlers (E2E encrypted workspace sync).
+var KodaTermSet = wire.NewSet(
+	kodatermgrpc.NewSyncHandler,
 )

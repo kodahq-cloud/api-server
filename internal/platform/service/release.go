@@ -125,8 +125,12 @@ func (s *releaseService) PublishRelease(ctx context.Context, req ports.PublishRe
 	product := domain.NormalizeReleaseProduct(req.Product)
 	title := strings.TrimSpace(req.Title)
 	if title == "" {
-		if product == domain.ReleaseProductDB {
+		if name, ok := domain.RegisteredProductName(product); ok && name != "" {
+			title = fmt.Sprintf("%s Desktop v%s", name, version)
+		} else if product == domain.ReleaseProductDB {
 			title = fmt.Sprintf("Koda DB Desktop v%s", version)
+		} else if product == domain.ReleaseProductTerm {
+			title = fmt.Sprintf("Koda Term Desktop v%s", version)
 		} else {
 			title = fmt.Sprintf("Koda API Desktop v%s", version)
 		}

@@ -9,22 +9,30 @@ import (
 )
 
 const (
-	ProductAPI = "api"
-	ProductDB  = "db"
+	ProductAPI  = "api"
+	ProductDB   = "db"
+	ProductTerm = "term"
 )
 
-// NormalizeProduct canonicalizes product identifiers to "api" or "db".
+// NormalizeProduct canonicalizes product identifiers using the dynamic product registry
+// (loaded from the products table), with built-in fallbacks for "api", "db", and "term".
 func NormalizeProduct(product string) string {
-	switch strings.ToLower(strings.TrimSpace(product)) {
+	raw := strings.ToLower(strings.TrimSpace(product))
+	if code, ok := ResolveRegisteredProduct(raw); ok {
+		return code
+	}
+	switch raw {
 	case "db", "koda-db", "koda_db":
 		return ProductDB
+	case "term", "koda-term", "koda_term":
+		return ProductTerm
 	default:
 		return ProductAPI
 	}
 }
 
 // NormalizeProducts canonicalizes a slice of product identifiers into a deduplicated,
-// canonically ordered list of supported products ("api", "db").
+// canonically ordered list of supported products.
 func NormalizeProducts(products []string, fallbackProduct string) []string {
 	seen := make(map[string]bool)
 	for _, p := range products {
@@ -38,11 +46,23 @@ func NormalizeProducts(products []string, fallbackProduct string) []string {
 		seen[NormalizeProduct(fallbackProduct)] = true
 	}
 	out := make([]string, 0, len(seen))
-	if seen[ProductAPI] {
-		out = append(out, ProductAPI)
+	added := make(map[string]bool, len(seen))
+	for _, code := range RegisteredProductOrder() {
+		if seen[code] && !added[code] {
+			out = append(out, code)
+			added[code] = true
+		}
 	}
-	if seen[ProductDB] {
-		out = append(out, ProductDB)
+	for _, fallback := range []string{ProductAPI, ProductDB, ProductTerm} {
+		if seen[fallback] && !added[fallback] {
+			out = append(out, fallback)
+			added[fallback] = true
+		}
+	}
+	for code := range seen {
+		if !added[code] {
+			out = append(out, code)
+		}
 	}
 	return out
 }

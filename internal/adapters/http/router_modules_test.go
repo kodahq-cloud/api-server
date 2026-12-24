@@ -21,7 +21,7 @@ func TestRouterModulePrefixes(t *testing.T) {
 	wsH := kodaapihandler.NewWorkspaceHandler(&dummyWorkspaceService{})
 	projH := kodaapihandler.NewProjectHandler(&dummyProjectService{})
 	tm, _ := security.NewPasetoMaker(&config.Config{TokenSymmetricKey: "12345678901234567890123456789012"})
-	r := httpAdapter.NewRouter(userH, authH, wsH, projH, nil, nil, nil, nil, nil, nil, nil, tm)
+	r := httpAdapter.NewRouter(userH, authH, wsH, projH, nil, nil, nil, nil, nil, nil, nil, nil, tm)
 
 	// Protected routes: 401 (not 404) proves the route exists.
 	for _, p := range []string{
@@ -49,10 +49,15 @@ func TestRouterModulePrefixes(t *testing.T) {
 		}
 	}
 
-	// Koda DB module prefix is mounted and isolated.
-	rec := httptest.NewRecorder()
-	r.ServeHTTP(rec, httptest.NewRequest("GET", "/v1/koda-db/health", nil))
-	if rec.Code != http.StatusOK {
-		t.Errorf("/v1/koda-db/health: expected 200, got %d", rec.Code)
+	// Koda DB and Koda Term module prefixes are mounted and isolated.
+	for _, p := range []string{
+		"/v1/koda-db/health",
+		"/v1/koda-term/health",
+	} {
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, httptest.NewRequest("GET", p, nil))
+		if rec.Code != http.StatusOK {
+			t.Errorf("%s: expected 200, got %d", p, rec.Code)
+		}
 	}
 }

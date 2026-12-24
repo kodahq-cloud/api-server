@@ -6,15 +6,23 @@ import (
 )
 
 const (
-	ReleaseProductAPI = "api"
-	ReleaseProductDB  = "db"
+	ReleaseProductAPI  = "api"
+	ReleaseProductDB   = "db"
+	ReleaseProductTerm = "term"
 )
 
-// NormalizeReleaseProduct normalizes product query/payload values to "api" or "db".
+// NormalizeReleaseProduct normalizes product query/payload values using the dynamic
+// product registry, with built-in fallbacks for "api", "db", and "term".
 func NormalizeReleaseProduct(raw string) string {
-	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "db", "koda-db":
+	trimmed := strings.ToLower(strings.TrimSpace(raw))
+	if code, ok := ResolveRegisteredProduct(trimmed); ok {
+		return code
+	}
+	switch trimmed {
+	case "db", "koda-db", "koda_db":
 		return ReleaseProductDB
+	case "term", "koda-term", "koda_term":
+		return ReleaseProductTerm
 	default:
 		return ReleaseProductAPI
 	}

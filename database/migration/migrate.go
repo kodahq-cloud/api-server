@@ -17,16 +17,17 @@ import (
 //
 //	platform/  global services (users, auth, invoices, vouchers, plans, ...)
 //	koda_api/  Koda API product (workspaces, projects, requests, ...)
-//	koda_db/   (future) Koda DB product
+//	koda_db/    Koda DB product
+//	koda_term/  Koda Term product
 //
 // All modules share ONE version sequence and one schema_migrations table, so
 // versions (YYYYMMDDNN) must stay globally unique across folders.
 //
-//go:embed platform/*.sql koda_api/*.sql koda_db/*.sql
+//go:embed platform/*.sql koda_api/*.sql koda_db/*.sql koda_term/*.sql
 var embedded embed.FS
 
 // ModuleDirs lists module migration folders.
-var ModuleDirs = []string{"platform", "koda_api", "koda_db"}
+var ModuleDirs = []string{"platform", "koda_api", "koda_db", "koda_term"}
 
 // MigrationFS is the merged, flat view of every module's migrations.
 var MigrationFS fs.FS = mustMerge(embedded, ModuleDirs)

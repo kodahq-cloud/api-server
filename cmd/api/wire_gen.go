@@ -12,6 +12,7 @@ import (
 	"github.com/kodahq-cloud/api-server/internal/adapters/http"
 	grpc2 "github.com/kodahq-cloud/api-server/internal/apps/koda_api/grpc"
 	kodadbgrpc "github.com/kodahq-cloud/api-server/internal/apps/koda_db/grpc"
+	kodatermgrpc "github.com/kodahq-cloud/api-server/internal/apps/koda_term/grpc"
 	handler2 "github.com/kodahq-cloud/api-server/internal/apps/koda_api/http/handler"
 	postgres2 "github.com/kodahq-cloud/api-server/internal/apps/koda_api/repository/postgres"
 	service2 "github.com/kodahq-cloud/api-server/internal/apps/koda_api/service"
@@ -84,8 +85,11 @@ func InitializeServer(cfg *config.Config) (*chi.Mux, error) {
 	blogRepository := postgres.NewBlogRepository(db)
 	blogService := service.NewBlogService(blogRepository, adminRepository)
 	blogHandler := handler.NewBlogHandler(blogService, validate)
+	productRepository := postgres.NewProductRepository(db)
+	productService := service.NewProductService(productRepository)
+	productHandler := handler.NewProductHandler(productService, validate)
 	sessionValidator := customMiddleware.NewSessionValidator(cacheStore, sessionRepository)
-	mux := http.NewRouter(userHandler, authHandler, workspaceHandler, projectHandler, invoiceHandler, releaseHandler, paymentHandler, adminHandler, feedbackHandler, voucherHandler, blogHandler, tokenMaker, sessionValidator)
+	mux := http.NewRouter(userHandler, authHandler, workspaceHandler, projectHandler, invoiceHandler, releaseHandler, paymentHandler, adminHandler, feedbackHandler, voucherHandler, blogHandler, productHandler, tokenMaker, sessionValidator)
 	return mux, nil
 }
 
@@ -141,8 +145,11 @@ func InitializeApplication(cfg *config.Config) (*Application, error) {
 	blogRepository := postgres.NewBlogRepository(db)
 	blogService := service.NewBlogService(blogRepository, adminRepository)
 	blogHandler := handler.NewBlogHandler(blogService, validate)
+	productRepository := postgres.NewProductRepository(db)
+	productService := service.NewProductService(productRepository)
+	productHandler := handler.NewProductHandler(productService, validate)
 	sessionValidator := customMiddleware.NewSessionValidator(cacheStore, sessionRepository)
-	mux := http.NewRouter(userHandler, authHandler, workspaceHandler, projectHandler, invoiceHandler, releaseHandler, paymentHandler, adminHandler, feedbackHandler, voucherHandler, blogHandler, tokenMaker, sessionValidator)
+	mux := http.NewRouter(userHandler, authHandler, workspaceHandler, projectHandler, invoiceHandler, releaseHandler, paymentHandler, adminHandler, feedbackHandler, voucherHandler, blogHandler, productHandler, tokenMaker, sessionValidator)
 	grpcAuthHandler := grpc.NewAuthHandler(authService, userService, validate)
 	activityRepository := postgres2.NewActivityRepository(db)
 	activityService := service2.NewActivityService(activityRepository, projectRepository, workspaceRepository, userRepository)
@@ -156,7 +163,8 @@ func InitializeApplication(cfg *config.Config) (*Application, error) {
 	grpcReleaseHandler := grpc.NewReleaseHandler(releaseService)
 	grpcFeedbackHandler := grpc.NewFeedbackHandler(feedbackService)
 	dbSyncHandler := kodadbgrpc.NewSyncHandler(db)
-	server, err := grpc3.NewServer(cfg, tokenMaker, grpcAuthHandler, grpcWorkspaceHandler, grpcProjectHandler, grpcInvoiceHandler, eventHandler, chatHandler, grpcReleaseHandler, grpcFeedbackHandler, dbSyncHandler, sessionValidator)
+	termSyncHandler := kodatermgrpc.NewSyncHandler(db, userRepository)
+	server, err := grpc3.NewServer(cfg, tokenMaker, grpcAuthHandler, grpcWorkspaceHandler, grpcProjectHandler, grpcInvoiceHandler, eventHandler, chatHandler, grpcReleaseHandler, grpcFeedbackHandler, dbSyncHandler, termSyncHandler, sessionValidator)
 	if err != nil {
 		return nil, err
 	}
