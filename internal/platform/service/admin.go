@@ -679,7 +679,8 @@ func (s *adminService) CreatePlanPricing(ctx context.Context, planID string, req
 	if planID == "" {
 		return nil, utils.NewAppError(http.StatusBadRequest, "plan id is required", domain.ErrInvalidInput)
 	}
-	if _, err := s.repo.GetPlanByID(ctx, planID); err != nil {
+	plan, err := s.repo.GetPlanByID(ctx, planID)
+	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
 			return nil, utils.NewAppError(http.StatusNotFound, "plan not found", err)
 		}
@@ -696,9 +697,20 @@ func (s *adminService) CreatePlanPricing(ctx context.Context, planID string, req
 		durationDays = defaultDurationDays(billingPeriod)
 	}
 
-	discounted, discountPct, err := resolvePlanPricing(req.OriginalPricePerSeat, req.DiscountedPricePerSeat, req.DiscountPercentage, nil, nil)
-	if err != nil {
-		return nil, err
+	var (
+		originalPrice float64
+		discounted    float64
+		discountPct   float64
+	)
+	if strings.EqualFold(plan.Type, "free") {
+		// Free plans are always Rp 0.
+		originalPrice, discounted, discountPct = 0, 0, 0
+	} else {
+		originalPrice = req.OriginalPricePerSeat
+		discounted, discountPct, err = resolvePlanPricing(req.OriginalPricePerSeat, req.DiscountedPricePerSeat, req.DiscountPercentage, nil, nil)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	currency := strings.ToUpper(strings.TrimSpace(req.Currency))
@@ -721,7 +733,7 @@ func (s *adminService) CreatePlanPricing(ctx context.Context, planID string, req
 		PlanID:                 planID,
 		BillingPeriod:          billingPeriod,
 		DurationDays:           durationDays,
-		OriginalPricePerSeat:   req.OriginalPricePerSeat,
+		OriginalPricePerSeat:   originalPrice,
 		DiscountedPricePerSeat: discounted,
 		DiscountPercentage:     discountPct,
 		Currency:               currency,
@@ -744,6 +756,14 @@ func (s *adminService) UpdatePlanPricing(ctx context.Context, planID, pricingID 
 	pricingID = strings.TrimSpace(pricingID)
 	if planID == "" || pricingID == "" {
 		return nil, utils.NewAppError(http.StatusBadRequest, "plan id and pricing id are required", domain.ErrInvalidInput)
+	}
+
+	plan, err := s.repo.GetPlanByID(ctx, planID)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil, utils.NewAppError(http.StatusNotFound, "plan not found", err)
+		}
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to load plan", err)
 	}
 
 	existing, err := s.repo.GetPlanPricingByID(ctx, pricingID)
@@ -781,22 +801,29 @@ func (s *adminService) UpdatePlanPricing(ctx context.Context, planID, pricingID 
 	if req.SortOrder != nil {
 		updated.SortOrder = *req.SortOrder
 	}
-	if req.OriginalPricePerSeat != nil {
-		updated.OriginalPricePerSeat = *req.OriginalPricePerSeat
-	}
+	if strings.EqualFold(plan.Type, "free") {
+		// Free plans are always Rp 0.
+		updated.OriginalPricePerSeat = 0
+		updated.DiscountedPricePerSeat = 0
+		updated.DiscountPercentage = 0
+	} else {
+		if req.OriginalPricePerSeat != nil {
+			updated.OriginalPricePerSeat = *req.OriginalPricePerSeat
+		}
 
-	discounted, discountPct, err := resolvePlanPricing(
-		updated.OriginalPricePerSeat,
-		req.DiscountedPricePerSeat,
-		req.DiscountPercentage,
-		&existing.DiscountedPricePerSeat,
-		&existing.DiscountPercentage,
-	)
-	if err != nil {
-		return nil, err
+		discounted, discountPct, err := resolvePlanPricing(
+			updated.OriginalPricePerSeat,
+			req.DiscountedPricePerSeat,
+			req.DiscountPercentage,
+			&existing.DiscountedPricePerSeat,
+			&existing.DiscountPercentage,
+		)
+		if err != nil {
+			return nil, err
+		}
+		updated.DiscountedPricePerSeat = discounted
+		updated.DiscountPercentage = discountPct
 	}
-	updated.DiscountedPricePerSeat = discounted
-	updated.DiscountPercentage = discountPct
 
 	saved, err := s.repo.UpdatePlanPricing(ctx, updated)
 	if err != nil {
