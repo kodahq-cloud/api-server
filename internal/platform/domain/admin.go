@@ -71,15 +71,17 @@ type AdminUserListResponse struct {
 }
 
 type AdminUserDetailResponse struct {
-	User           AdminUserSummary `json:"user"`
-	WorkspaceCount int64            `json:"workspace_count"`
-	Workspaces     []any            `json:"workspaces"`
-	Invoices       []Invoice        `json:"invoices"`
+	User           AdminUserSummary   `json:"user"`
+	Subscriptions  []UserSubscription `json:"subscriptions"`
+	WorkspaceCount int64              `json:"workspace_count"`
+	Workspaces     []any              `json:"workspaces"`
+	Invoices       []Invoice          `json:"invoices"`
 }
 
 type AdminGrantProRequest struct {
-	Days int    `json:"days" validate:"required,min=1,max=3650"`
-	Note string `json:"note" validate:"required,min=1,max=500"`
+	Days     int      `json:"days" validate:"required,min=1,max=3650"`
+	Note     string   `json:"note" validate:"required,min=1,max=500"`
+	Products []string `json:"products"`
 }
 
 type AdminBanUserRequest struct {

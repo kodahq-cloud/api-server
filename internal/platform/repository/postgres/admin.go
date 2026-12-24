@@ -172,7 +172,7 @@ func (r *adminRepository) GetUserDetail(ctx context.Context, userID string) (*do
 
 	var invoices []domain.Invoice
 	invQuery := `
-		SELECT id, COALESCE(user_id::text, '') AS user_id, COALESCE(workspace_id::text, '') AS workspace_id, COALESCE(plan_id, '') AS plan_id, COALESCE(plan_pricing_id, '') AS plan_pricing_id, COALESCE(billing_period, '') AS billing_period, COALESCE(product, 'koda-api') AS product, type, seats, price, total_amount, period_start, period_end, status, COALESCE(payment_method, '') AS payment_method, COALESCE(note, '') AS note, paid_at, created_at, updated_at
+		SELECT id, COALESCE(user_id::text, '') AS user_id, COALESCE(workspace_id::text, '') AS workspace_id, COALESCE(plan_id, '') AS plan_id, COALESCE(plan_pricing_id, '') AS plan_pricing_id, COALESCE(billing_period, '') AS billing_period, COALESCE(product, 'api') AS product, COALESCE(products, '["api"]'::jsonb) AS products, type, seats, price, total_amount, period_start, period_end, status, COALESCE(payment_method, '') AS payment_method, COALESCE(note, '') AS note, paid_at, created_at, updated_at
 		FROM invoices
 		WHERE user_id = $1
 		   OR workspace_id IN (SELECT workspace_id FROM workspace_users WHERE user_id = $1)
@@ -183,8 +183,20 @@ func (r *adminRepository) GetUserDetail(ctx context.Context, userID string) (*do
 		return nil, err
 	}
 
+	var subs []domain.UserSubscription
+	subQuery := `
+		SELECT id, user_id, product, plan, current_period_start, subscription_end_at, created_at, updated_at
+		FROM user_subscriptions
+		WHERE user_id = $1
+		ORDER BY product ASC
+	`
+	if err := r.db.SelectContext(ctx, &subs, subQuery, userID); err != nil {
+		subs = []domain.UserSubscription{}
+	}
+
 	return &domain.AdminUserDetailResponse{
 		User:           user,
+		Subscriptions:  subs,
 		WorkspaceCount: workspaceCount,
 		Workspaces:     []any{},
 		Invoices:       invoices,
@@ -223,7 +235,7 @@ func (r *adminRepository) UnbanUser(ctx context.Context, userID string) error {
 	return nil
 }
 
-func (r *adminRepository) GrantUserPro(ctx context.Context, userID string, days int, note string) error {
+func (r *adminRepository) GrantUserPro(ctx context.Context, userID string, days int, note string, products []string) error {
 	tx, err := r.db.BeginTxx(ctx, nil)
 	if err != nil {
 		return err
@@ -242,32 +254,92 @@ func (r *adminRepository) GrantUserPro(ctx context.Context, userID string, days 
 		return err
 	}
 
+	targetProducts := domain.NormalizeProducts(products, domain.ProductAPI)
 	now := time.Now().UTC()
 	duration := time.Duration(days) * 24 * time.Hour
 
 	invType := domain.InvoiceTypeSubscription
-	periodStart := now
-	periodEnd := now.Add(duration)
-	currentPeriodStart := &now
+	invPeriodStart := now
+	invPeriodEnd := now.Add(duration)
 
-	if current.Plan == string(domain.SubscriptionPlanPro) && current.SubscriptionEndAt != nil && current.SubscriptionEndAt.After(now) {
-		invType = domain.InvoiceTypeRenewal
-		periodStart = *current.SubscriptionEndAt
-		periodEnd = periodStart.Add(duration)
-		if current.CurrentPeriodStart != nil {
-			currentPeriodStart = current.CurrentPeriodStart
+	for _, prod := range targetProducts {
+		var sub struct {
+			Plan               string     `db:"plan"`
+			CurrentPeriodStart *time.Time `db:"current_period_start"`
+			SubscriptionEndAt  *time.Time `db:"subscription_end_at"`
 		}
-	}
+		subErr := tx.GetContext(
+			ctx,
+			&sub,
+			`SELECT COALESCE(plan, 'free') AS plan, current_period_start, subscription_end_at
+			 FROM user_subscriptions WHERE user_id = $1 AND product = $2 FOR UPDATE`,
+			userID,
+			prod,
+		)
+		if subErr != nil && !errors.Is(subErr, sql.ErrNoRows) {
+			return subErr
+		}
 
-	if _, err := tx.ExecContext(
-		ctx,
-		`UPDATE users SET plan = 'pro', current_period_start = $2, subscription_end_at = $3, updated_at = $4 WHERE id = $1`,
-		userID,
-		currentPeriodStart,
-		periodEnd,
-		now,
-	); err != nil {
-		return err
+		// Fallback to legacy users table columns for "api" if no user_subscriptions row yet.
+		if errors.Is(subErr, sql.ErrNoRows) && prod == domain.ProductAPI {
+			sub.Plan = current.Plan
+			sub.CurrentPeriodStart = current.CurrentPeriodStart
+			sub.SubscriptionEndAt = current.SubscriptionEndAt
+		}
+
+		periodStart := now
+		periodEnd := now.Add(duration)
+		currentPeriodStart := &now
+
+		if sub.Plan == string(domain.SubscriptionPlanPro) && sub.SubscriptionEndAt != nil && sub.SubscriptionEndAt.After(now) {
+			invType = domain.InvoiceTypeRenewal
+			periodStart = *sub.SubscriptionEndAt
+			periodEnd = periodStart.Add(duration)
+			if sub.CurrentPeriodStart != nil {
+				currentPeriodStart = sub.CurrentPeriodStart
+			}
+		}
+
+		subID, err := uuid.NewV7()
+		if err != nil {
+			subID = uuid.Must(uuid.NewRandom())
+		}
+		if _, err := tx.ExecContext(
+			ctx,
+			`INSERT INTO user_subscriptions (id, user_id, product, plan, current_period_start, subscription_end_at, created_at, updated_at)
+			 VALUES ($1, $2, $3, 'pro', $4, $5, $6, $6)
+			 ON CONFLICT (user_id, product) DO UPDATE SET
+				plan = 'pro',
+				current_period_start = EXCLUDED.current_period_start,
+				subscription_end_at = EXCLUDED.subscription_end_at,
+				updated_at = EXCLUDED.updated_at`,
+			subID.String(),
+			userID,
+			prod,
+			currentPeriodStart,
+			periodEnd,
+			now,
+		); err != nil {
+			return err
+		}
+
+		if prod == domain.ProductAPI {
+			if _, err := tx.ExecContext(
+				ctx,
+				`UPDATE users SET plan = 'pro', current_period_start = $2, subscription_end_at = $3, updated_at = $4 WHERE id = $1`,
+				userID,
+				currentPeriodStart,
+				periodEnd,
+				now,
+			); err != nil {
+				return err
+			}
+		}
+
+		if periodEnd.After(invPeriodEnd) {
+			invPeriodStart = periodStart
+			invPeriodEnd = periodEnd
+		}
 	}
 
 	invID, err := uuid.NewV7()
@@ -275,15 +347,18 @@ func (r *adminRepository) GrantUserPro(ctx context.Context, userID string, days 
 		invID = uuid.Must(uuid.NewRandom())
 	}
 
+	productsJSON := domain.ProductList(targetProducts)
 	if _, err := tx.ExecContext(
 		ctx,
-		`INSERT INTO invoices (id, user_id, plan_id, type, seats, price, total_amount, period_start, period_end, status, payment_method, note, paid_at, created_at, updated_at)
-		 VALUES ($1, $2, 'pro', $3, 1, 0, 0, $4, $5, 'paid', 'admin_manual', $6, $7, $7, $7)`,
+		`INSERT INTO invoices (id, user_id, plan_id, product, products, type, seats, price, total_amount, period_start, period_end, status, payment_method, note, paid_at, created_at, updated_at)
+		 VALUES ($1, $2, 'pro', $3, $4, $5, 1, 0, 0, $6, $7, 'paid', 'admin_manual', $8, $9, $9, $9)`,
 		invID.String(),
 		userID,
+		targetProducts[0],
+		productsJSON,
 		string(invType),
-		periodStart,
-		periodEnd,
+		invPeriodStart,
+		invPeriodEnd,
 		strings.TrimSpace(note),
 		now,
 	); err != nil {

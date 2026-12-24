@@ -103,7 +103,7 @@ func (m *mockAdminRepo) UnbanUser(ctx context.Context, userID string) error {
 	return nil
 }
 
-func (m *mockAdminRepo) GrantUserPro(ctx context.Context, userID string, days int, note string) error {
+func (m *mockAdminRepo) GrantUserPro(ctx context.Context, userID string, days int, note string, products []string) error {
 	if m.userDetail == nil || m.userDetail.User.ID != userID {
 		return domain.ErrNotFound
 	}

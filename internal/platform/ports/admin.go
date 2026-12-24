@@ -15,7 +15,7 @@ type AdminRepository interface {
 	UpdateAdminPassword(ctx context.Context, id, hashedPassword string) error
 	ListUsers(ctx context.Context, filter domain.AdminUserListFilter) ([]domain.AdminUserSummary, int64, error)
 	GetUserDetail(ctx context.Context, userID string) (*domain.AdminUserDetailResponse, error)
-	GrantUserPro(ctx context.Context, userID string, days int, note string) error
+	GrantUserPro(ctx context.Context, userID string, days int, note string, products []string) error
 	BanUser(ctx context.Context, userID string, bannedUntil *time.Time, reason string) error
 	UnbanUser(ctx context.Context, userID string) error
 	GetDashboardSummary(ctx context.Context, product string) (*domain.DashboardSummary, error)

@@ -317,7 +317,8 @@ func (s *adminService) GrantUserPro(ctx context.Context, userID string, req doma
 		return nil, utils.NewAppError(http.StatusBadRequest, "note is required", domain.ErrInvalidInput)
 	}
 
-	if err := s.repo.GrantUserPro(ctx, userID, req.Days, note); err != nil {
+	products := domain.NormalizeProducts(req.Products, domain.ProductAPI)
+	if err := s.repo.GrantUserPro(ctx, userID, req.Days, note, products); err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
 			return nil, utils.NewAppError(http.StatusNotFound, "user not found", err)
 		}
