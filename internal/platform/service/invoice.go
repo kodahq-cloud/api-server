@@ -124,8 +124,15 @@ func (s *invoiceService) CreateInvoice(ctx context.Context, workspaceID, userID 
 	case domain.InvoiceTypeRenewal:
 		var pStart time.Time
 		existingEnd := user.SubscriptionEndAt
-		if domain.NormalizeProduct(req.Product) == domain.ProductDB {
+		prodKey := domain.NormalizeProduct(req.Product)
+		if prodKey == domain.ProductDB {
 			existingEnd = user.DBSubscriptionEndAt
+		} else if prodKey != domain.ProductAPI && user.Subscriptions != nil {
+			if existing := user.Subscriptions[prodKey]; existing != nil {
+				existingEnd = existing.SubscriptionEndAt
+			} else {
+				existingEnd = nil
+			}
 		}
 		if existingEnd != nil && existingEnd.After(now) {
 			pStart = *existingEnd
@@ -330,6 +337,9 @@ func (s *invoiceService) applyPaidSubscription(ctx context.Context, inv *domain.
 		added = inv.PeriodEnd.Sub(*inv.PeriodStart)
 	}
 
+	if user.Subscriptions == nil {
+		user.Subscriptions = make(map[string]*domain.ProductSubscription)
+	}
 	for _, prod := range invProducts {
 		if prod == domain.ProductDB {
 			user.DBPlan = domain.SubscriptionPlanPro
@@ -349,6 +359,34 @@ func (s *invoiceService) applyPaidSubscription(ctx context.Context, inv *domain.
 				user.DBCurrentPeriodStart = inv.PeriodStart
 				user.DBSubscriptionEndAt = inv.PeriodEnd
 			}
+			user.Subscriptions[prod] = &domain.ProductSubscription{
+				Plan:               user.DBPlan,
+				CurrentPeriodStart: user.DBCurrentPeriodStart,
+				SubscriptionEndAt:  user.DBSubscriptionEndAt,
+			}
+		} else if prod != domain.ProductAPI {
+			sub := user.Subscriptions[prod]
+			if sub == nil {
+				sub = &domain.ProductSubscription{}
+			}
+			sub.Plan = domain.SubscriptionPlanPro
+			if sub.SubscriptionEndAt != nil && sub.SubscriptionEndAt.After(now) {
+				if sub.CurrentPeriodStart == nil {
+					start := now
+					sub.CurrentPeriodStart = &start
+				}
+				extended := sub.SubscriptionEndAt.Add(added)
+				sub.SubscriptionEndAt = &extended
+			} else if inv.PeriodStart != nil && inv.PeriodStart.After(now) {
+				start := now
+				end := now.Add(added)
+				sub.CurrentPeriodStart = &start
+				sub.SubscriptionEndAt = &end
+			} else {
+				sub.CurrentPeriodStart = inv.PeriodStart
+				sub.SubscriptionEndAt = inv.PeriodEnd
+			}
+			user.Subscriptions[prod] = sub
 		} else {
 			user.Plan = domain.SubscriptionPlanPro
 			if user.SubscriptionEndAt != nil && user.SubscriptionEndAt.After(now) {
@@ -366,6 +404,11 @@ func (s *invoiceService) applyPaidSubscription(ctx context.Context, inv *domain.
 			} else {
 				user.CurrentPeriodStart = inv.PeriodStart
 				user.SubscriptionEndAt = inv.PeriodEnd
+			}
+			user.Subscriptions[prod] = &domain.ProductSubscription{
+				Plan:               user.Plan,
+				CurrentPeriodStart: user.CurrentPeriodStart,
+				SubscriptionEndAt:  user.SubscriptionEndAt,
 			}
 		}
 	}
@@ -388,6 +431,11 @@ func (s *invoiceService) applyPaidSubscription(ctx context.Context, inv *domain.
 			if product == domain.ProductDB {
 				sub.CurrentPeriodStart = user.DBCurrentPeriodStart
 				sub.SubscriptionEndAt = user.DBSubscriptionEndAt
+			} else if product != domain.ProductAPI {
+				if s := user.Subscriptions[product]; s != nil {
+					sub.CurrentPeriodStart = s.CurrentPeriodStart
+					sub.SubscriptionEndAt = s.SubscriptionEndAt
+				}
 			} else {
 				sub.CurrentPeriodStart = user.CurrentPeriodStart
 				sub.SubscriptionEndAt = user.SubscriptionEndAt

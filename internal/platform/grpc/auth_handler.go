@@ -9,6 +9,7 @@ import (
 	"github.com/go-playground/validator/v10"
 	pb "github.com/kodahq-cloud/proto/gen/go/platform/v1"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 )
 
@@ -45,7 +46,7 @@ func (h *AuthHandler) Login(ctx context.Context, req *pb.LoginRequest) (*pb.Logi
 	}
 
 	return &pb.LoginResponse{
-		User: domainUserToPB(res.User),
+		User: domainUserToPBForContext(ctx, res.User),
 		Tokens: &pb.AuthTokens{
 			AccessToken:  res.AccessToken,
 			RefreshToken: res.RefreshToken,
@@ -72,7 +73,7 @@ func (h *AuthHandler) Register(ctx context.Context, req *pb.RegisterRequest) (*p
 	}
 
 	return &pb.RegisterResponse{
-		User: domainUserToPB(user),
+		User: domainUserToPBForContext(ctx, user),
 	}, nil
 }
 
@@ -197,7 +198,7 @@ func (h *AuthHandler) GetCurrentUser(ctx context.Context, req *pb.GetCurrentUser
 	}
 
 	return &pb.GetCurrentUserResponse{
-		User: domainUserToPB(user),
+		User: domainUserToPBForContext(ctx, user),
 	}, nil
 }
 
@@ -213,7 +214,7 @@ func (h *AuthHandler) UpdateProfile(ctx context.Context, req *pb.UpdateProfileRe
 	}
 
 	return &pb.UpdateProfileResponse{
-		User: domainUserToPB(user),
+		User: domainUserToPBForContext(ctx, user),
 	}, nil
 }
 
@@ -244,7 +245,7 @@ func (h *AuthHandler) VerifyChangeEmail(ctx context.Context, req *pb.VerifyChang
 	}
 
 	return &pb.VerifyChangeEmailResponse{
-		User:    domainUserToPB(user),
+		User:    domainUserToPBForContext(ctx, user),
 		Message: "Email address updated successfully.",
 	}, nil
 }
@@ -335,20 +336,59 @@ func (h *AuthHandler) DowngradeToFree(ctx context.Context, req *pb.DowngradeToFr
 	}
 
 	return &pb.DowngradeToFreeResponse{
-		User: domainUserToPB(user),
+		User: domainUserToPBForContext(ctx, user),
 	}, nil
 }
 
-func domainUserToPB(user *domain.UserResponse) *pb.User {
+const productMetadataKey = "x-koda-product"
+
+func productFromContext(ctx context.Context) string {
+	md, ok := metadata.FromIncomingContext(ctx)
+	if !ok {
+		return domain.ProductAPI
+	}
+	vals := md.Get(productMetadataKey)
+	if len(vals) == 0 {
+		return domain.ProductAPI
+	}
+	return domain.NormalizeProduct(vals[0])
+}
+
+func domainUserToPBForContext(ctx context.Context, user *domain.UserResponse) *pb.User {
 	if user == nil {
 		return nil
 	}
+	product := productFromContext(ctx)
+
 	var curStart, subEnd, dbCurStart, dbSubEnd string
-	if user.CurrentPeriodStart != nil {
-		curStart = user.CurrentPeriodStart.UTC().Format("2006-01-02T15:04:05Z07:00")
+	plan := user.Plan
+	curStartTime := user.CurrentPeriodStart
+	subEndTime := user.SubscriptionEndAt
+
+	switch product {
+	case domain.ProductAPI:
+		// Use api fields directly (already populated in user).
+	case domain.ProductDB:
+		plan = user.DBPlan
+		curStartTime = user.DBCurrentPeriodStart
+		subEndTime = user.DBSubscriptionEndAt
+	default:
+		if sub := user.Subscriptions[product]; sub != nil {
+			plan = sub.Plan
+			curStartTime = sub.CurrentPeriodStart
+			subEndTime = sub.SubscriptionEndAt
+		} else {
+			plan = domain.SubscriptionPlanFree
+			curStartTime = nil
+			subEndTime = nil
+		}
 	}
-	if user.SubscriptionEndAt != nil {
-		subEnd = user.SubscriptionEndAt.UTC().Format("2006-01-02T15:04:05Z07:00")
+
+	if curStartTime != nil {
+		curStart = curStartTime.UTC().Format("2006-01-02T15:04:05Z07:00")
+	}
+	if subEndTime != nil {
+		subEnd = subEndTime.UTC().Format("2006-01-02T15:04:05Z07:00")
 	}
 	if user.DBCurrentPeriodStart != nil {
 		dbCurStart = user.DBCurrentPeriodStart.UTC().Format("2006-01-02T15:04:05Z07:00")
@@ -356,7 +396,6 @@ func domainUserToPB(user *domain.UserResponse) *pb.User {
 	if user.DBSubscriptionEndAt != nil {
 		dbSubEnd = user.DBSubscriptionEndAt.UTC().Format("2006-01-02T15:04:05Z07:00")
 	}
-	plan := user.Plan
 	if plan == "" {
 		plan = domain.SubscriptionPlanFree
 	}
@@ -394,7 +433,7 @@ func (h *AuthHandler) SetupEncryptionKeys(ctx context.Context, req *pb.SetupEncr
 	if err != nil {
 		return nil, toStatusError(err)
 	}
-	return &pb.SetupEncryptionKeysResponse{User: domainUserToPB(user)}, nil
+	return &pb.SetupEncryptionKeysResponse{User: domainUserToPBForContext(ctx, user)}, nil
 }
 
 func (h *AuthHandler) VerifyPassword(ctx context.Context, req *pb.VerifyPasswordRequest) (*pb.VerifyPasswordResponse, error) {
@@ -445,7 +484,7 @@ func (h *AuthHandler) OAuthLogin(ctx context.Context, req *pb.OAuthLoginRequest)
 		return nil, toStatusError(err)
 	}
 	return &pb.OAuthLoginResponse{
-		User: domainUserToPB(res.User),
+		User: domainUserToPBForContext(ctx, res.User),
 		Tokens: &pb.AuthTokens{
 			AccessToken:  res.AccessToken,
 			RefreshToken: res.RefreshToken,

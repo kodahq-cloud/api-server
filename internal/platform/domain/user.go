@@ -14,7 +14,14 @@ const (
 	SubscriptionPlanPro  = "pro"
 )
 
-// UserSubscription stores per-product subscription state (e.g. "api", "db").
+// ProductSubscription is the lightweight per-product subscription payload exposed in User responses.
+type ProductSubscription struct {
+	Plan               string     `json:"plan"`
+	CurrentPeriodStart *time.Time `json:"current_period_start,omitempty"`
+	SubscriptionEndAt  *time.Time `json:"subscription_end_at,omitempty"`
+}
+
+// UserSubscription stores per-product subscription state (e.g. "api", "db", "term").
 type UserSubscription struct {
 	ID                 string     `db:"id" json:"id"`
 	UserID             string     `db:"user_id" json:"user_id"`
@@ -44,9 +51,10 @@ type User struct {
 	Plan                 string     `db:"plan" json:"plan"`
 	CurrentPeriodStart   *time.Time `db:"current_period_start" json:"current_period_start,omitempty"`
 	SubscriptionEndAt    *time.Time `db:"subscription_end_at" json:"subscription_end_at,omitempty"`
-	DBPlan               string     `db:"-" json:"db_plan"`
-	DBCurrentPeriodStart *time.Time `db:"-" json:"db_current_period_start,omitempty"`
-	DBSubscriptionEndAt  *time.Time `db:"-" json:"db_subscription_end_at,omitempty"`
+	DBPlan               string                          `db:"-" json:"db_plan"`
+	DBCurrentPeriodStart *time.Time                      `db:"-" json:"db_current_period_start,omitempty"`
+	DBSubscriptionEndAt  *time.Time                      `db:"-" json:"db_subscription_end_at,omitempty"`
+	Subscriptions        map[string]*ProductSubscription `db:"-" json:"subscriptions,omitempty"`
 	CreatedAt            time.Time  `db:"created_at" json:"created_at"`
 	UpdatedAt           time.Time  `db:"updated_at" json:"updated_at"`
 }
@@ -100,9 +108,10 @@ type UserResponse struct {
 	Plan                 string     `json:"plan"`
 	CurrentPeriodStart   *time.Time `json:"current_period_start,omitempty"`
 	SubscriptionEndAt    *time.Time `json:"subscription_end_at,omitempty"`
-	DBPlan               string     `json:"db_plan"`
-	DBCurrentPeriodStart *time.Time `json:"db_current_period_start,omitempty"`
-	DBSubscriptionEndAt  *time.Time `json:"db_subscription_end_at,omitempty"`
+	DBPlan               string                          `json:"db_plan"`
+	DBCurrentPeriodStart *time.Time                      `json:"db_current_period_start,omitempty"`
+	DBSubscriptionEndAt  *time.Time                      `json:"db_subscription_end_at,omitempty"`
+	Subscriptions        map[string]*ProductSubscription `json:"subscriptions,omitempty"`
 	CreatedAt            time.Time  `json:"created_at"`
 	HasPassword         bool       `json:"has_password"`
 }
@@ -128,6 +137,23 @@ func (u *User) ToResponse() *UserResponse {
 	if dbPlan == "" {
 		dbPlan = SubscriptionPlanFree
 	}
+	subs := u.Subscriptions
+	if len(subs) == 0 {
+		subs = map[string]*ProductSubscription{
+			ProductAPI: {
+				Plan:               plan,
+				CurrentPeriodStart: u.CurrentPeriodStart,
+				SubscriptionEndAt:  u.SubscriptionEndAt,
+			},
+		}
+		if u.DBPlan != "" || u.DBSubscriptionEndAt != nil || u.DBCurrentPeriodStart != nil {
+			subs[ProductDB] = &ProductSubscription{
+				Plan:               dbPlan,
+				CurrentPeriodStart: u.DBCurrentPeriodStart,
+				SubscriptionEndAt:  u.DBSubscriptionEndAt,
+			}
+		}
+	}
 	return &UserResponse{
 		ID:                   u.ID,
 		Name:                 u.Name,
@@ -147,6 +173,7 @@ func (u *User) ToResponse() *UserResponse {
 		DBPlan:               dbPlan,
 		DBCurrentPeriodStart: u.DBCurrentPeriodStart,
 		DBSubscriptionEndAt:  u.DBSubscriptionEndAt,
+		Subscriptions:        subs,
 		CreatedAt:            u.CreatedAt,
 		HasPassword:          strings.TrimSpace(u.Password) != "",
 	}

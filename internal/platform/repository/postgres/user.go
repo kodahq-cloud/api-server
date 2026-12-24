@@ -240,8 +240,19 @@ func (r *userRepository) enrichUserSubscriptions(ctx context.Context, u *domain.
 	if err != nil {
 		return
 	}
+	u.Subscriptions = make(map[string]*domain.ProductSubscription, len(subs))
 	for _, s := range subs {
-		switch domain.NormalizeProduct(s.Product) {
+		product := domain.NormalizeProduct(s.Product)
+		plan := s.Plan
+		if plan == "" {
+			plan = domain.SubscriptionPlanFree
+		}
+		u.Subscriptions[product] = &domain.ProductSubscription{
+			Plan:               plan,
+			CurrentPeriodStart: s.CurrentPeriodStart,
+			SubscriptionEndAt:  s.SubscriptionEndAt,
+		}
+		switch product {
 		case domain.ProductDB:
 			u.DBPlan = s.Plan
 			u.DBCurrentPeriodStart = s.CurrentPeriodStart
