@@ -200,6 +200,25 @@ type validatedSetting struct {
 	deletedAt        sql.NullTime
 }
 
+type validatedVaultTable struct {
+	id               string
+	connectionID     sql.NullString
+	encryptedPayload string
+	createdAt        time.Time
+	updatedAt        time.Time
+	deletedAt        sql.NullTime
+}
+
+type validatedVaultEntry struct {
+	id               string
+	connectionID     sql.NullString
+	tableID          sql.NullString
+	encryptedPayload string
+	createdAt        time.Time
+	updatedAt        time.Time
+	deletedAt        sql.NullTime
+}
+
 func validatePushSyncRequest(req *kodadbv1.PushSyncRequest, now time.Time) (
 	folders []validatedFolder,
 	conns []validatedConnection,
@@ -207,19 +226,21 @@ func validatePushSyncRequest(req *kodadbv1.PushSyncRequest, now time.Time) (
 	workspaces []validatedSimpleEntity,
 	snippets []validatedSimpleEntity,
 	settings []validatedSetting,
+	vaultTables []validatedVaultTable,
+	vaultEntries []validatedVaultEntry,
 	err error,
 ) {
 	for _, f := range req.GetConnectionFolders() {
 		id, e := parseRequiredUUID(f.GetId(), "connection_folders.id")
 		if e != nil {
-			return nil, nil, nil, nil, nil, nil, e
+			return nil, nil, nil, nil, nil, nil, nil, nil, e
 		}
 		parentID, e := parseOptionalUUID(f.GetParentId(), "connection_folders.parent_id")
 		if e != nil {
-			return nil, nil, nil, nil, nil, nil, e
+			return nil, nil, nil, nil, nil, nil, nil, nil, e
 		}
 		if parentID.Valid && parentID.String == id {
-			return nil, nil, nil, nil, nil, nil, status.Errorf(codes.InvalidArgument, "connection_folders.parent_id cannot reference itself")
+			return nil, nil, nil, nil, nil, nil, nil, nil, status.Errorf(codes.InvalidArgument, "connection_folders.parent_id cannot reference itself")
 		}
 		folders = append(folders, validatedFolder{
 			id:               id,
@@ -234,11 +255,11 @@ func validatePushSyncRequest(req *kodadbv1.PushSyncRequest, now time.Time) (
 	for _, c := range req.GetConnections() {
 		id, e := parseRequiredUUID(c.GetId(), "connections.id")
 		if e != nil {
-			return nil, nil, nil, nil, nil, nil, e
+			return nil, nil, nil, nil, nil, nil, nil, nil, e
 		}
 		folderID, e := parseOptionalUUID(c.GetFolderId(), "connections.folder_id")
 		if e != nil {
-			return nil, nil, nil, nil, nil, nil, e
+			return nil, nil, nil, nil, nil, nil, nil, nil, e
 		}
 		conns = append(conns, validatedConnection{
 			id:               id,
@@ -253,11 +274,11 @@ func validatePushSyncRequest(req *kodadbv1.PushSyncRequest, now time.Time) (
 	for _, w := range req.GetWorksheets() {
 		id, e := parseRequiredUUID(w.GetId(), "worksheets.id")
 		if e != nil {
-			return nil, nil, nil, nil, nil, nil, e
+			return nil, nil, nil, nil, nil, nil, nil, nil, e
 		}
 		connID, e := parseOptionalUUID(w.GetConnectionId(), "worksheets.connection_id")
 		if e != nil {
-			return nil, nil, nil, nil, nil, nil, e
+			return nil, nil, nil, nil, nil, nil, nil, nil, e
 		}
 		worksheets = append(worksheets, validatedWorksheet{
 			id:               id,
@@ -272,7 +293,7 @@ func validatePushSyncRequest(req *kodadbv1.PushSyncRequest, now time.Time) (
 	for _, ws := range req.GetWorkspaces() {
 		id, e := parseRequiredUUID(ws.GetId(), "workspaces.id")
 		if e != nil {
-			return nil, nil, nil, nil, nil, nil, e
+			return nil, nil, nil, nil, nil, nil, nil, nil, e
 		}
 		workspaces = append(workspaces, validatedSimpleEntity{
 			id:               id,
@@ -286,7 +307,7 @@ func validatePushSyncRequest(req *kodadbv1.PushSyncRequest, now time.Time) (
 	for _, sn := range req.GetQuerySnippets() {
 		id, e := parseRequiredUUID(sn.GetId(), "query_snippets.id")
 		if e != nil {
-			return nil, nil, nil, nil, nil, nil, e
+			return nil, nil, nil, nil, nil, nil, nil, nil, e
 		}
 		snippets = append(snippets, validatedSimpleEntity{
 			id:               id,
@@ -300,10 +321,10 @@ func validatePushSyncRequest(req *kodadbv1.PushSyncRequest, now time.Time) (
 	for _, st := range req.GetSettings() {
 		key := strings.TrimSpace(st.GetKey())
 		if key == "" {
-			return nil, nil, nil, nil, nil, nil, status.Errorf(codes.InvalidArgument, "settings.key is required")
+			return nil, nil, nil, nil, nil, nil, nil, nil, status.Errorf(codes.InvalidArgument, "settings.key is required")
 		}
 		if len(key) > maxSettingKeyLen {
-			return nil, nil, nil, nil, nil, nil, status.Errorf(codes.InvalidArgument, "settings.key exceeds %d characters", maxSettingKeyLen)
+			return nil, nil, nil, nil, nil, nil, nil, nil, status.Errorf(codes.InvalidArgument, "settings.key exceeds %d characters", maxSettingKeyLen)
 		}
 		settings = append(settings, validatedSetting{
 			key:              key,
@@ -313,7 +334,50 @@ func validatePushSyncRequest(req *kodadbv1.PushSyncRequest, now time.Time) (
 		})
 	}
 
-	return folders, conns, worksheets, workspaces, snippets, settings, nil
+	for _, vt := range req.GetVaultTables() {
+		id, e := parseRequiredUUID(vt.GetId(), "vault_tables.id")
+		if e != nil {
+			return nil, nil, nil, nil, nil, nil, nil, nil, e
+		}
+		connID, e := parseOptionalUUID(vt.GetConnectionId(), "vault_tables.connection_id")
+		if e != nil {
+			return nil, nil, nil, nil, nil, nil, nil, nil, e
+		}
+		vaultTables = append(vaultTables, validatedVaultTable{
+			id:               id,
+			connectionID:     connID,
+			encryptedPayload: vt.GetEncryptedPayload(),
+			createdAt:        parseTimestampOrDefault(vt.GetCreatedAt(), now),
+			updatedAt:        parseTimestampOrDefault(vt.GetUpdatedAt(), now),
+			deletedAt:        parseOptionalTimestamp(vt.GetDeletedAt()),
+		})
+	}
+
+	for _, ve := range req.GetVaultEntries() {
+		id, e := parseRequiredUUID(ve.GetId(), "vault_entries.id")
+		if e != nil {
+			return nil, nil, nil, nil, nil, nil, nil, nil, e
+		}
+		connID, e := parseOptionalUUID(ve.GetConnectionId(), "vault_entries.connection_id")
+		if e != nil {
+			return nil, nil, nil, nil, nil, nil, nil, nil, e
+		}
+		tableID, e := parseOptionalUUID(ve.GetTableId(), "vault_entries.table_id")
+		if e != nil {
+			return nil, nil, nil, nil, nil, nil, nil, nil, e
+		}
+		vaultEntries = append(vaultEntries, validatedVaultEntry{
+			id:               id,
+			connectionID:     connID,
+			tableID:          tableID,
+			encryptedPayload: ve.GetEncryptedPayload(),
+			createdAt:        parseTimestampOrDefault(ve.GetCreatedAt(), now),
+			updatedAt:        parseTimestampOrDefault(ve.GetUpdatedAt(), now),
+			deletedAt:        parseOptionalTimestamp(ve.GetDeletedAt()),
+		})
+	}
+
+	return folders, conns, worksheets, workspaces, snippets, settings, vaultTables, vaultEntries, nil
 }
 
 func (h *SyncHandler) PushSync(ctx context.Context, req *kodadbv1.PushSyncRequest) (*kodadbv1.PushSyncResponse, error) {
@@ -323,12 +387,12 @@ func (h *SyncHandler) PushSync(ctx context.Context, req *kodadbv1.PushSyncReques
 	}
 
 	now := time.Now().UTC()
-	folders, conns, worksheets, workspaces, snippets, settings, err := validatePushSyncRequest(req, now)
+	folders, conns, worksheets, workspaces, snippets, settings, vaultTables, vaultEntries, err := validatePushSyncRequest(req, now)
 	if err != nil {
 		return nil, err
 	}
 
-	totalItems := len(folders) + len(conns) + len(worksheets) + len(workspaces) + len(snippets) + len(settings)
+	totalItems := len(folders) + len(conns) + len(worksheets) + len(workspaces) + len(snippets) + len(settings) + len(vaultTables) + len(vaultEntries)
 	if totalItems == 0 {
 		var rev int64
 		var updatedAt time.Time
@@ -507,6 +571,77 @@ func (h *SyncHandler) PushSync(ctx context.Context, req *kodadbv1.PushSyncReques
 				deleted_at = EXCLUDED.deleted_at
 		`, userID, st.key, st.encryptedPayload, revision, st.updatedAt, st.deletedAt); err != nil {
 			return nil, status.Errorf(codes.Internal, "failed to upsert setting: %v", err)
+		}
+	}
+
+	for _, vt := range vaultTables {
+		if vt.connectionID.Valid {
+			var owned int
+			if err := tx.QueryRowContext(ctx, `SELECT 1 FROM db.connections WHERE id = $1 AND user_id = $2`, vt.connectionID.String, userID).Scan(&owned); err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					vt.connectionID = sql.NullString{}
+				} else {
+					return nil, status.Errorf(codes.Internal, "failed to verify vault table connection: %v", err)
+				}
+			}
+		}
+		res, err := tx.ExecContext(ctx, `
+			INSERT INTO db.vault_tables (id, user_id, connection_id, encrypted_payload, revision, created_at, updated_at, deleted_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+			ON CONFLICT (id) DO UPDATE SET
+				connection_id = EXCLUDED.connection_id,
+				encrypted_payload = EXCLUDED.encrypted_payload,
+				revision = EXCLUDED.revision,
+				updated_at = EXCLUDED.updated_at,
+				deleted_at = EXCLUDED.deleted_at
+			WHERE db.vault_tables.user_id = EXCLUDED.user_id
+		`, vt.id, userID, vt.connectionID, vt.encryptedPayload, revision, vt.createdAt, vt.updatedAt, vt.deletedAt)
+		if err != nil {
+			return nil, status.Errorf(codes.Internal, "failed to upsert vault table: %v", err)
+		}
+		if affected, _ := res.RowsAffected(); affected == 0 {
+			return nil, status.Errorf(codes.PermissionDenied, "vault table id belongs to another user")
+		}
+	}
+
+	for _, ve := range vaultEntries {
+		if ve.connectionID.Valid {
+			var owned int
+			if err := tx.QueryRowContext(ctx, `SELECT 1 FROM db.connections WHERE id = $1 AND user_id = $2`, ve.connectionID.String, userID).Scan(&owned); err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					ve.connectionID = sql.NullString{}
+				} else {
+					return nil, status.Errorf(codes.Internal, "failed to verify vault entry connection: %v", err)
+				}
+			}
+		}
+		if ve.tableID.Valid {
+			var owned int
+			if err := tx.QueryRowContext(ctx, `SELECT 1 FROM db.vault_tables WHERE id = $1 AND user_id = $2`, ve.tableID.String, userID).Scan(&owned); err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					ve.tableID = sql.NullString{}
+				} else {
+					return nil, status.Errorf(codes.Internal, "failed to verify vault entry table: %v", err)
+				}
+			}
+		}
+		res, err := tx.ExecContext(ctx, `
+			INSERT INTO db.vault_entries (id, user_id, connection_id, table_id, encrypted_payload, revision, created_at, updated_at, deleted_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+			ON CONFLICT (id) DO UPDATE SET
+				connection_id = EXCLUDED.connection_id,
+				table_id = EXCLUDED.table_id,
+				encrypted_payload = EXCLUDED.encrypted_payload,
+				revision = EXCLUDED.revision,
+				updated_at = EXCLUDED.updated_at,
+				deleted_at = EXCLUDED.deleted_at
+			WHERE db.vault_entries.user_id = EXCLUDED.user_id
+		`, ve.id, userID, ve.connectionID, ve.tableID, ve.encryptedPayload, revision, ve.createdAt, ve.updatedAt, ve.deletedAt)
+		if err != nil {
+			return nil, status.Errorf(codes.Internal, "failed to upsert vault entry: %v", err)
+		}
+		if affected, _ := res.RowsAffected(); affected == 0 {
+			return nil, status.Errorf(codes.PermissionDenied, "vault entry id belongs to another user")
 		}
 	}
 
@@ -731,6 +866,71 @@ func (h *SyncHandler) PullSync(ctx context.Context, req *kodadbv1.PullSyncReques
 			Key:              key,
 			EncryptedPayload: enc,
 			Revision:         rev,
+			UpdatedAt:        rowUpdatedAt.UTC().Format(time.RFC3339),
+			DeletedAt:        formatNullTime(deletedAt),
+		})
+	}
+	_ = rows.Close()
+
+	// Vault tables
+	rows, err = h.db.QueryContext(ctx, `
+		SELECT id, connection_id, encrypted_payload, revision, created_at, updated_at, deleted_at
+		FROM db.vault_tables
+		WHERE user_id = $1 AND revision > $2
+		ORDER BY revision ASC, created_at ASC
+	`, userID, sinceRev)
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "failed to pull vault tables: %v", err)
+	}
+	for rows.Next() {
+		var id, enc string
+		var connID sql.NullString
+		var rev int64
+		var createdAt, rowUpdatedAt time.Time
+		var deletedAt sql.NullTime
+		if err := rows.Scan(&id, &connID, &enc, &rev, &createdAt, &rowUpdatedAt, &deletedAt); err != nil {
+			_ = rows.Close()
+			return nil, status.Errorf(codes.Internal, "failed to scan vault table: %v", err)
+		}
+		resp.VaultTables = append(resp.VaultTables, &kodadbv1.SyncVaultTable{
+			Id:               id,
+			ConnectionId:     connID.String,
+			EncryptedPayload: enc,
+			Revision:         rev,
+			CreatedAt:        createdAt.UTC().Format(time.RFC3339),
+			UpdatedAt:        rowUpdatedAt.UTC().Format(time.RFC3339),
+			DeletedAt:        formatNullTime(deletedAt),
+		})
+	}
+	_ = rows.Close()
+
+	// Vault entries
+	rows, err = h.db.QueryContext(ctx, `
+		SELECT id, connection_id, table_id, encrypted_payload, revision, created_at, updated_at, deleted_at
+		FROM db.vault_entries
+		WHERE user_id = $1 AND revision > $2
+		ORDER BY revision ASC, created_at ASC
+	`, userID, sinceRev)
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "failed to pull vault entries: %v", err)
+	}
+	for rows.Next() {
+		var id, enc string
+		var connID, tableID sql.NullString
+		var rev int64
+		var createdAt, rowUpdatedAt time.Time
+		var deletedAt sql.NullTime
+		if err := rows.Scan(&id, &connID, &tableID, &enc, &rev, &createdAt, &rowUpdatedAt, &deletedAt); err != nil {
+			_ = rows.Close()
+			return nil, status.Errorf(codes.Internal, "failed to scan vault entry: %v", err)
+		}
+		resp.VaultEntries = append(resp.VaultEntries, &kodadbv1.SyncVaultEntry{
+			Id:               id,
+			ConnectionId:     connID.String,
+			TableId:          tableID.String,
+			EncryptedPayload: enc,
+			Revision:         rev,
+			CreatedAt:        createdAt.UTC().Format(time.RFC3339),
 			UpdatedAt:        rowUpdatedAt.UTC().Format(time.RFC3339),
 			DeletedAt:        formatNullTime(deletedAt),
 		})
