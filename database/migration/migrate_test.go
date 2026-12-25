@@ -40,8 +40,8 @@ func TestMergedMigrationFS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 26 {
-		t.Errorf("expected 26 merged migration files, got %d", len(entries))
+	if len(entries) != 28 {
+		t.Errorf("expected 28 merged migration files, got %d", len(entries))
 	}
 
 	seen := make(map[string]string)
