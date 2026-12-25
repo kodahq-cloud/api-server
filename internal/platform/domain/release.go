@@ -3,18 +3,27 @@ package domain
 import (
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 const (
 	ReleaseProductAPI  = "api"
 	ReleaseProductDB   = "db"
 	ReleaseProductTerm = "term"
+
+	ReleaseProductIDAPI  = "01a2af0c-3793-7e7b-aee3-e5075da3f014"
+	ReleaseProductIDTerm = "01a2af0c-116f-7b5d-8b6f-70a110670a7e"
+	ReleaseProductIDDB   = "01a2af0f-9708-79c1-8d90-6ae0aee02222"
 )
 
 // NormalizeReleaseProduct normalizes product query/payload values using the dynamic
 // product registry, with built-in fallbacks for "api", "db", and "term".
 func NormalizeReleaseProduct(raw string) string {
 	trimmed := strings.ToLower(strings.TrimSpace(raw))
+	if code := ReleaseProductCodeFromIDIfKnown(trimmed); code != "" {
+		return code
+	}
 	if code, ok := ResolveRegisteredProduct(trimmed); ok {
 		return code
 	}
@@ -26,6 +35,45 @@ func NormalizeReleaseProduct(raw string) string {
 	default:
 		return ReleaseProductAPI
 	}
+}
+
+// ResolveReleaseProductID returns the product UUID for app_releases.product_id.
+// If raw is already a valid UUID it is returned normalized; otherwise it maps the product code.
+func ResolveReleaseProductID(raw string) string {
+	trimmed := strings.ToLower(strings.TrimSpace(raw))
+	if _, err := uuid.Parse(trimmed); err == nil {
+		return trimmed
+	}
+	switch NormalizeReleaseProduct(trimmed) {
+	case ReleaseProductDB:
+		return ReleaseProductIDDB
+	case ReleaseProductTerm:
+		return ReleaseProductIDTerm
+	default:
+		return ReleaseProductIDAPI
+	}
+}
+
+// ReleaseProductCodeFromIDIfKnown maps a known product UUID to its short product code.
+func ReleaseProductCodeFromIDIfKnown(productID string) string {
+	switch strings.ToLower(strings.TrimSpace(productID)) {
+	case ReleaseProductIDDB:
+		return ReleaseProductDB
+	case ReleaseProductIDTerm:
+		return ReleaseProductTerm
+	case ReleaseProductIDAPI:
+		return ReleaseProductAPI
+	default:
+		return ""
+	}
+}
+
+// ReleaseProductCodeFromID maps a product UUID to its short product code, defaulting to "api".
+func ReleaseProductCodeFromID(productID string) string {
+	if code := ReleaseProductCodeFromIDIfKnown(productID); code != "" {
+		return code
+	}
+	return ReleaseProductAPI
 }
 
 type ReleasePlatform string
@@ -67,7 +115,7 @@ const (
 // AppRelease represents an application version release
 type AppRelease struct {
 	ID          string               `db:"id" json:"id"`
-	Product     string               `db:"product" json:"product"`
+	ProductID   string               `db:"product_id" json:"product_id"`
 	Version     string               `db:"version" json:"version"`
 	Title       string               `db:"title" json:"title"`
 	Changelog   string               `db:"changelog" json:"changelog"`
@@ -112,6 +160,7 @@ type AppReleaseDownload struct {
 // ReleaseDetailResponse groups downloads by platform for easy frontend consumption
 type ReleaseDetailResponse struct {
 	ID         string                                   `json:"id"`
+	ProductID  string                                   `json:"product_id"`
 	Product    string                                   `json:"product"`
 	Version    string                                   `json:"version"`
 	Title      string                                   `json:"title"`

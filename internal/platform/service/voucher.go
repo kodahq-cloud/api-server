@@ -311,7 +311,9 @@ func (s *voucherService) ValidateVoucher(ctx context.Context, code, planID, plan
 	}
 
 	if v.DiscountType == domain.VoucherDiscountTypeFreeTrial && len(v.ProductCodes) > 0 {
-		if !containsStringFold(v.ProductCodes, resolvedProduct) {
+		allowed := containsStringFold(v.ProductCodes, resolvedProduct) ||
+			(resolvedProduct == "" && containsStringFold(v.ProductCodes, "all"))
+		if !allowed {
 			return &domain.ValidateVoucherResult{
 				Valid:          false,
 				Message:        "Voucher is not valid for the selected product",

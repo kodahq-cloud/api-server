@@ -122,7 +122,12 @@ func (s *releaseService) PublishRelease(ctx context.Context, req ports.PublishRe
 		return nil, domain.ErrInvalidInput
 	}
 
-	product := domain.NormalizeReleaseProduct(req.Product)
+	rawProduct := strings.TrimSpace(req.ProductID)
+	if rawProduct == "" {
+		rawProduct = req.Product
+	}
+	productID := domain.ResolveReleaseProductID(rawProduct)
+	product := domain.ReleaseProductCodeFromID(productID)
 	title := strings.TrimSpace(req.Title)
 	if title == "" {
 		if name, ok := domain.RegisteredProductName(product); ok && name != "" {
@@ -166,7 +171,7 @@ func (s *releaseService) PublishRelease(ctx context.Context, req ports.PublishRe
 	}
 
 	rel := &domain.AppRelease{
-		Product:    product,
+		ProductID:  productID,
 		Version:    version,
 		Title:      title,
 		Changelog:  changelog,
@@ -343,7 +348,8 @@ func (s *releaseService) mapReleaseToResponse(ctx context.Context, rel *domain.A
 
 	return &domain.ReleaseDetailResponse{
 		ID:         rel.ID,
-		Product:    domain.NormalizeReleaseProduct(rel.Product),
+		ProductID:  rel.ProductID,
+		Product:    domain.ReleaseProductCodeFromID(rel.ProductID),
 		Version:    rel.Version,
 		Title:      rel.Title,
 		Changelog:  rel.Changelog,

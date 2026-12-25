@@ -1,6 +1,6 @@
 CREATE TABLE IF NOT EXISTS public.app_releases (
     id UUID PRIMARY KEY,
-    product VARCHAR(20) NOT NULL DEFAULT 'api',
+    product_id UUID NOT NULL,
     version VARCHAR(50) NOT NULL,
     title VARCHAR(255) NOT NULL,
     changelog TEXT NOT NULL,
@@ -9,10 +9,10 @@ CREATE TABLE IF NOT EXISTS public.app_releases (
     released_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT app_releases_product_version_key UNIQUE (product, version)
+    CONSTRAINT app_releases_product_id_version_key UNIQUE (product_id, version)
 );
 
-CREATE INDEX IF NOT EXISTS idx_app_releases_product ON public.app_releases(product);
+CREATE INDEX IF NOT EXISTS idx_app_releases_product_id ON public.app_releases(product_id);
 CREATE INDEX IF NOT EXISTS idx_app_releases_is_latest ON public.app_releases(is_latest);
 CREATE INDEX IF NOT EXISTS idx_app_releases_version ON public.app_releases(version);
 CREATE INDEX IF NOT EXISTS idx_app_releases_status ON public.app_releases(status);

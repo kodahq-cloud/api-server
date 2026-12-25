@@ -18,6 +18,7 @@ type PublishReleaseDownloadInput struct {
 }
 
 type PublishReleaseRequest struct {
+	ProductID string                        `json:"product_id,omitempty"`
 	Product   string                        `json:"product,omitempty"`
 	Version   string                        `json:"version"`
 	Title     string                        `json:"title"`

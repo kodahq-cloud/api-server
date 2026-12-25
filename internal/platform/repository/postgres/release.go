@@ -29,11 +29,11 @@ func NewReleaseRepository(db *sqlx.DB) ports.ReleaseRepository {
 }
 
 func (r *releaseRepository) GetLatestRelease(ctx context.Context, product string) (*domain.AppRelease, error) {
-	normalizedProduct := domain.NormalizeReleaseProduct(product)
+	productID := domain.ResolveReleaseProductID(product)
 	query, args, err := r.builder.
-		Select("id", "product", "version", "title", "changelog", "is_latest", "status", "released_at", "created_at", "updated_at").
+		Select("id", "product_id", "version", "title", "changelog", "is_latest", "status", "released_at", "created_at", "updated_at").
 		From("app_releases").
-		Where(sq.Eq{"product": normalizedProduct, "is_latest": true, "status": domain.ReleaseStatusApproved}).
+		Where(sq.Eq{"product_id": productID, "is_latest": true, "status": domain.ReleaseStatusApproved}).
 		OrderBy("released_at DESC").
 		Limit(1).
 		ToSql()
@@ -47,9 +47,9 @@ func (r *releaseRepository) GetLatestRelease(ctx context.Context, product string
 		if errors.Is(err, sql.ErrNoRows) {
 			// Fallback to highest released_at if is_latest wasn't marked
 			fallbackQuery, fArgs, _ := r.builder.
-				Select("id", "product", "version", "title", "changelog", "is_latest", "status", "released_at", "created_at", "updated_at").
+				Select("id", "product_id", "version", "title", "changelog", "is_latest", "status", "released_at", "created_at", "updated_at").
 				From("app_releases").
-				Where(sq.Eq{"product": normalizedProduct, "status": domain.ReleaseStatusApproved}).
+				Where(sq.Eq{"product_id": productID, "status": domain.ReleaseStatusApproved}).
 				OrderBy("released_at DESC").
 				Limit(1).
 				ToSql()
@@ -71,11 +71,11 @@ func (r *releaseRepository) GetLatestRelease(ctx context.Context, product string
 }
 
 func (r *releaseRepository) GetReleaseByVersion(ctx context.Context, product, version string) (*domain.AppRelease, error) {
-	normalizedProduct := domain.NormalizeReleaseProduct(product)
+	productID := domain.ResolveReleaseProductID(product)
 	query, args, err := r.builder.
-		Select("id", "product", "version", "title", "changelog", "is_latest", "status", "released_at", "created_at", "updated_at").
+		Select("id", "product_id", "version", "title", "changelog", "is_latest", "status", "released_at", "created_at", "updated_at").
 		From("app_releases").
-		Where(sq.Eq{"product": normalizedProduct, "version": version, "status": domain.ReleaseStatusApproved}).
+		Where(sq.Eq{"product_id": productID, "version": version, "status": domain.ReleaseStatusApproved}).
 		ToSql()
 
 	if err != nil {
@@ -97,11 +97,11 @@ func (r *releaseRepository) GetReleaseByVersion(ctx context.Context, product, ve
 }
 
 func (r *releaseRepository) ListReleases(ctx context.Context, product string, platform *domain.ReleasePlatform) ([]*domain.AppRelease, error) {
-	normalizedProduct := domain.NormalizeReleaseProduct(product)
+	productID := domain.ResolveReleaseProductID(product)
 	queryBuilder := r.builder.
-		Select("id", "product", "version", "title", "changelog", "is_latest", "status", "released_at", "created_at", "updated_at").
+		Select("id", "product_id", "version", "title", "changelog", "is_latest", "status", "released_at", "created_at", "updated_at").
 		From("app_releases").
-		Where(sq.Eq{"product": normalizedProduct, "status": domain.ReleaseStatusApproved}).
+		Where(sq.Eq{"product_id": productID, "status": domain.ReleaseStatusApproved}).
 		OrderBy("released_at DESC")
 
 	query, args, err := queryBuilder.ToSql()
@@ -144,17 +144,17 @@ func (r *releaseRepository) ListReleasesPaginated(ctx context.Context, product s
 		limit = 10
 	}
 	offset := (page - 1) * limit
-	normalizedProduct := domain.NormalizeReleaseProduct(product)
+	productID := domain.ResolveReleaseProductID(product)
 
 	countBuilder := r.builder.
 		Select("COUNT(*)").
 		From("app_releases").
-		Where(sq.Eq{"product": normalizedProduct, "status": domain.ReleaseStatusApproved})
+		Where(sq.Eq{"product_id": productID, "status": domain.ReleaseStatusApproved})
 
 	listBuilder := r.builder.
-		Select("id", "product", "version", "title", "changelog", "is_latest", "status", "released_at", "created_at", "updated_at").
+		Select("id", "product_id", "version", "title", "changelog", "is_latest", "status", "released_at", "created_at", "updated_at").
 		From("app_releases").
-		Where(sq.Eq{"product": normalizedProduct, "status": domain.ReleaseStatusApproved}).
+		Where(sq.Eq{"product_id": productID, "status": domain.ReleaseStatusApproved}).
 		OrderBy("released_at DESC").
 		Limit(uint64(limit)).
 		Offset(uint64(offset))
@@ -282,10 +282,10 @@ func (r *releaseRepository) PublishRelease(ctx context.Context, rel *domain.AppR
 		_ = tx.Rollback()
 	}()
 
-	normalizedProduct := domain.NormalizeReleaseProduct(rel.Product)
+	productID := domain.ResolveReleaseProductID(rel.ProductID)
 
 	var prevStatus string
-	err = tx.GetContext(ctx, &prevStatus, `SELECT status FROM app_releases WHERE product = $1 AND version = $2`, normalizedProduct, rel.Version)
+	err = tx.GetContext(ctx, &prevStatus, `SELECT status FROM app_releases WHERE product_id = $1 AND version = $2`, productID, rel.Version)
 	action := "published"
 	if err == nil {
 		action = "resubmitted"
@@ -314,17 +314,17 @@ func (r *releaseRepository) PublishRelease(ctx context.Context, rel *domain.AppR
 
 	var saved domain.AppRelease
 	err = tx.QueryRowxContext(ctx, `
-		INSERT INTO app_releases (id, product, version, title, changelog, is_latest, status, released_at, created_at, updated_at)
+		INSERT INTO app_releases (id, product_id, version, title, changelog, is_latest, status, released_at, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, FALSE, $6, $7, $8, $8)
-		ON CONFLICT (product, version) DO UPDATE SET
+		ON CONFLICT (product_id, version) DO UPDATE SET
 			title = EXCLUDED.title,
 			changelog = EXCLUDED.changelog,
 			is_latest = FALSE,
 			status = EXCLUDED.status,
 			released_at = EXCLUDED.released_at,
 			updated_at = CURRENT_TIMESTAMP
-		RETURNING id, product, version, title, changelog, is_latest, status, released_at, created_at, updated_at
-	`, releaseID, normalizedProduct, rel.Version, rel.Title, rel.Changelog, status, releasedAt, now).StructScan(&saved)
+		RETURNING id, product_id, version, title, changelog, is_latest, status, released_at, created_at, updated_at
+	`, releaseID, productID, rel.Version, rel.Title, rel.Changelog, status, releasedAt, now).StructScan(&saved)
 	if err != nil {
 		return nil, fmt.Errorf("failed to upsert app_releases: %w", err)
 	}
@@ -376,7 +376,7 @@ func (r *releaseRepository) PublishRelease(ctx context.Context, rel *domain.AppR
 
 func (r *releaseRepository) ListReleasesByStatus(ctx context.Context, status string) ([]*domain.AppRelease, error) {
 	queryBuilder := r.builder.
-		Select("id", "product", "version", "title", "changelog", "is_latest", "status", "released_at", "created_at", "updated_at").
+		Select("id", "product_id", "version", "title", "changelog", "is_latest", "status", "released_at", "created_at", "updated_at").
 		From("app_releases").
 		OrderBy("released_at DESC")
 
@@ -413,14 +413,14 @@ func (r *releaseRepository) GetReleaseByIDOrVersion(ctx context.Context, idOrVer
 	var err error
 	if _, parseErr := uuid.Parse(trimmed); parseErr == nil {
 		err = r.db.GetContext(ctx, &rel, `
-			SELECT id, product, version, title, changelog, is_latest, status, released_at, created_at, updated_at
+			SELECT id, product_id, version, title, changelog, is_latest, status, released_at, created_at, updated_at
 			FROM app_releases
 			WHERE id = $1 OR version = $2
 			LIMIT 1
 		`, trimmed, normVersion)
 	} else {
 		err = r.db.GetContext(ctx, &rel, `
-			SELECT id, product, version, title, changelog, is_latest, status, released_at, created_at, updated_at
+			SELECT id, product_id, version, title, changelog, is_latest, status, released_at, created_at, updated_at
 			FROM app_releases
 			WHERE version = $1 OR version = $2
 			LIMIT 1
@@ -482,14 +482,14 @@ func (r *releaseRepository) lockReleaseForUpdate(ctx context.Context, tx *sqlx.T
 	var err error
 	if _, parseErr := uuid.Parse(trimmed); parseErr == nil {
 		err = tx.GetContext(ctx, &current, `
-			SELECT id, product, version, title, changelog, is_latest, status, released_at, created_at, updated_at
+			SELECT id, product_id, version, title, changelog, is_latest, status, released_at, created_at, updated_at
 			FROM app_releases
 			WHERE id = $1 OR version = $2
 			FOR UPDATE
 		`, trimmed, normVersion)
 	} else {
 		err = tx.GetContext(ctx, &current, `
-			SELECT id, product, version, title, changelog, is_latest, status, released_at, created_at, updated_at
+			SELECT id, product_id, version, title, changelog, is_latest, status, released_at, created_at, updated_at
 			FROM app_releases
 			WHERE version = $1 OR version = $2
 			FOR UPDATE
@@ -523,7 +523,7 @@ func (r *releaseRepository) UpdateReleaseChangelog(ctx context.Context, idOrVers
 		UPDATE app_releases
 		SET changelog = $1, updated_at = CURRENT_TIMESTAMP
 		WHERE id = $2
-		RETURNING id, version, title, changelog, is_latest, status, released_at, created_at, updated_at
+		RETURNING id, product_id, version, title, changelog, is_latest, status, released_at, created_at, updated_at
 	`, changelog, current.ID).StructScan(&updated)
 	if err != nil {
 		return nil, fmt.Errorf("failed to update release changelog: %w", err)
@@ -565,7 +565,7 @@ func (r *releaseRepository) UpdateReleaseStatus(ctx context.Context, idOrVersion
 	nextLatest := current.IsLatest
 	if newStatus == domain.ReleaseStatusApproved {
 		if setLatest {
-			if _, err := tx.ExecContext(ctx, `UPDATE app_releases SET is_latest = FALSE, updated_at = CURRENT_TIMESTAMP WHERE is_latest = TRUE AND product = $1 AND id != $2`, current.Product, current.ID); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE app_releases SET is_latest = FALSE, updated_at = CURRENT_TIMESTAMP WHERE is_latest = TRUE AND product_id = $1 AND id != $2`, current.ProductID, current.ID); err != nil {
 				return nil, fmt.Errorf("failed to clear previous latest release: %w", err)
 			}
 			nextLatest = true
@@ -579,7 +579,7 @@ func (r *releaseRepository) UpdateReleaseStatus(ctx context.Context, idOrVersion
 		UPDATE app_releases
 		SET status = $1, is_latest = $2, updated_at = CURRENT_TIMESTAMP
 		WHERE id = $3
-		RETURNING id, product, version, title, changelog, is_latest, status, released_at, created_at, updated_at
+		RETURNING id, product_id, version, title, changelog, is_latest, status, released_at, created_at, updated_at
 	`, newStatus, nextLatest, current.ID).StructScan(&updated)
 	if err != nil {
 		return nil, fmt.Errorf("failed to update release status: %w", err)

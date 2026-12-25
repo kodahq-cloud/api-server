@@ -390,6 +390,7 @@ func (r *adminRepository) GetDashboardSummary(ctx context.Context, product strin
 	}
 
 	normalized := domain.NormalizeProduct(product)
+	productID := domain.ResolveReleaseProductID(normalized)
 	query := `
 		SELECT
 			(SELECT COUNT(*) FROM users) AS total_users,
@@ -400,9 +401,9 @@ func (r *adminRepository) GetDashboardSummary(ctx context.Context, product strin
 			(SELECT COUNT(*) FROM web_visitor_sessions WHERE visit_date = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date) AS today_visitors,
 			(SELECT COUNT(DISTINCT client_id) FROM desktop_active_sessions WHERE last_seen_at >= NOW() - INTERVAL '5 minutes') AS online_desktop,
 			(SELECT COUNT(*) FROM desktop_active_sessions WHERE visit_date = (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date) AS today_desktop,
-			(SELECT COALESCE(SUM(d.download_count), 0) FROM app_release_downloads d JOIN app_releases r ON r.id = d.release_id WHERE LOWER(COALESCE(NULLIF(r.product, ''), 'api')) = $1) AS total_downloads
+			(SELECT COALESCE(SUM(d.download_count), 0) FROM app_release_downloads d JOIN app_releases r ON r.id = d.release_id WHERE r.product_id = $2) AS total_downloads
 	`
-	if err := r.db.GetContext(ctx, &summary, query, normalized); err != nil {
+	if err := r.db.GetContext(ctx, &summary, query, normalized, productID); err != nil {
 		return nil, err
 	}
 	return &summary, nil
@@ -527,17 +528,18 @@ func (r *adminRepository) GetDailyDownloads(ctx context.Context, product string,
 	}
 
 	normalized := domain.NormalizeProduct(product)
+	productID := domain.ResolveReleaseProductID(normalized)
 	query := `
 		SELECT TO_CHAR(DATE(e.created_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD') AS date, COUNT(*) AS count
 		FROM app_release_download_events e
 		JOIN app_release_downloads d ON d.id = e.download_id
 		JOIN app_releases r ON r.id = d.release_id
 		WHERE e.created_at >= $1 AND e.created_at < $2
-		  AND LOWER(COALESCE(NULLIF(r.product, ''), 'api')) = $3
+		  AND r.product_id = $3
 		GROUP BY DATE(e.created_at AT TIME ZONE 'UTC')
 		ORDER BY DATE(e.created_at AT TIME ZONE 'UTC') ASC
 	`
-	if err := r.db.SelectContext(ctx, &points, query, start, end, normalized); err != nil {
+	if err := r.db.SelectContext(ctx, &points, query, start, end, productID); err != nil {
 		return nil, err
 	}
 	return points, nil
