@@ -18,6 +18,7 @@ const (
 
 // Product represents a row in the products catalog table.
 type Product struct {
+	ID          string      `db:"id" json:"id"`
 	Code        string      `db:"code" json:"code"`
 	Slug        string      `db:"slug" json:"slug"`
 	Name        string      `db:"name" json:"name"`
@@ -90,6 +91,8 @@ var (
 	productAliasToCode   map[string]string
 	productCanonicalList []string
 	productNamesByCode   map[string]string
+	productCodeToID      map[string]string
+	productIDToCode      map[string]string
 )
 
 // SetRegisteredProducts refreshes the in-memory product normalization registry
@@ -98,15 +101,25 @@ func SetRegisteredProducts(products []Product) {
 	aliasMap := make(map[string]string, len(products)*3)
 	orderList := make([]string, 0, len(products))
 	nameMap := make(map[string]string, len(products))
+	codeToID := make(map[string]string, len(products))
+	idToCode := make(map[string]string, len(products))
 
 	for _, p := range products {
 		code := NormalizeProductCode(p.Code)
 		if code == "" {
+			code = NormalizeProductCode(p.Slug)
+		}
+		if code == "" {
 			continue
 		}
+		code = strings.TrimPrefix(code, "koda-")
 		orderList = append(orderList, code)
 		if p.Name != "" {
 			nameMap[code] = p.Name
+		}
+		if id := strings.ToLower(strings.TrimSpace(p.ID)); id != "" {
+			codeToID[code] = id
+			idToCode[id] = code
 		}
 		aliasMap[code] = code
 		if slug := NormalizeProductCode(p.Slug); slug != "" {
@@ -123,7 +136,36 @@ func SetRegisteredProducts(products []Product) {
 	productAliasToCode = aliasMap
 	productCanonicalList = orderList
 	productNamesByCode = nameMap
+	productCodeToID = codeToID
+	productIDToCode = idToCode
 	productRegistryMu.Unlock()
+}
+
+// RegisteredProductIDByCode returns the UUID id for a product code (or alias) from public.products.
+func RegisteredProductIDByCode(raw string) (string, bool) {
+	code := NormalizeProductCode(raw)
+	if code == "" {
+		return "", false
+	}
+	productRegistryMu.RLock()
+	defer productRegistryMu.RUnlock()
+	if canonical, ok := productAliasToCode[code]; ok {
+		code = canonical
+	}
+	id, ok := productCodeToID[code]
+	return id, ok && id != ""
+}
+
+// RegisteredProductCodeByID returns the canonical product code for a product UUID from public.products.
+func RegisteredProductCodeByID(id string) (string, bool) {
+	key := strings.ToLower(strings.TrimSpace(id))
+	if key == "" {
+		return "", false
+	}
+	productRegistryMu.RLock()
+	code, ok := productIDToCode[key]
+	productRegistryMu.RUnlock()
+	return code, ok && code != ""
 }
 
 // ResolveRegisteredProduct resolves raw against the dynamic product registry.

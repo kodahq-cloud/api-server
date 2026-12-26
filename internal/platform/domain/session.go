@@ -6,7 +6,7 @@ import "time"
 type UserSession struct {
 	ID           string    `db:"id" json:"id"`
 	UserID       string    `db:"user_id" json:"user_id"`
-	Product      string    `db:"product" json:"product"`
+	ProductID    string    `db:"product_id" json:"product_id"`
 	TokenID      string    `db:"token_id" json:"token_id"`
 	DeviceName   string    `db:"device_name" json:"device_name"`
 	IPAddress    string    `db:"ip_address" json:"ip_address"`

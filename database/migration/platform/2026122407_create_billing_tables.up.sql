@@ -60,8 +60,8 @@ CREATE TABLE IF NOT EXISTS public.voucher_plans (
 
 CREATE TABLE IF NOT EXISTS public.voucher_products (
     voucher_id UUID NOT NULL REFERENCES public.vouchers(id) ON DELETE CASCADE,
-    product_code VARCHAR(32) NOT NULL REFERENCES public.products(code) ON UPDATE CASCADE ON DELETE CASCADE,
-    PRIMARY KEY (voucher_id, product_code)
+    product_id UUID NOT NULL REFERENCES public.products(id) ON UPDATE CASCADE ON DELETE CASCADE,
+    PRIMARY KEY (voucher_id, product_id)
 );
 
 CREATE TABLE IF NOT EXISTS public.voucher_pricings (

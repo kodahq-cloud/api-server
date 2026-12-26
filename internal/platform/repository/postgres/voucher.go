@@ -130,7 +130,14 @@ func (r *voucherRepository) replaceRelations(ctx context.Context, tx *sqlx.Tx, v
 		return fmt.Errorf("failed to clear voucher products: %w", err)
 	}
 	for _, pcode := range uniqueNonEmpty(productCodes) {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO voucher_products (voucher_id, product_code) VALUES ($1, $2) ON CONFLICT DO NOTHING`, voucherID, strings.ToLower(pcode)); err != nil {
+		norm := strings.ToLower(strings.TrimSpace(pcode))
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO voucher_products (voucher_id, product_id)
+			SELECT $1, id FROM products
+			WHERE slug = $2 OR aliases ? $2 OR id::text = $2
+			LIMIT 1
+			ON CONFLICT DO NOTHING
+		`, voucherID, norm); err != nil {
 			return fmt.Errorf("failed to insert voucher product: %w", err)
 		}
 	}
@@ -498,9 +505,10 @@ func (r *voucherRepository) ReleaseVoucherReservation(ctx context.Context, invoi
 func (r *voucherRepository) hydrateRelations(ctx context.Context, q sqlx.QueryerContext, v *domain.Voucher) error {
 	var plans []domain.VoucherPlanSummary
 	if err := sqlx.SelectContext(ctx, q, &plans, `
-		SELECT p.id, COALESCE(p.product_id, '') AS product, p.name, p.type
+		SELECT p.id, COALESCE(pr.slug, '') AS product, p.name, p.type
 		FROM voucher_plans vp
 		JOIN plans p ON p.id = vp.plan_id
+		LEFT JOIN products pr ON pr.id = p.product_id
 		WHERE vp.voucher_id = $1
 		ORDER BY p.sort_order ASC
 	`, v.ID); err != nil {
@@ -514,9 +522,9 @@ func (r *voucherRepository) hydrateRelations(ctx context.Context, q sqlx.Queryer
 
 	var products []domain.VoucherProductSummary
 	if err := sqlx.SelectContext(ctx, q, &products, `
-		SELECT pr.code, pr.name
+		SELECT pr.slug AS code, pr.name
 		FROM voucher_products vp
-		JOIN products pr ON pr.code = vp.product_code
+		JOIN products pr ON pr.id = vp.product_id
 		WHERE vp.voucher_id = $1
 		ORDER BY pr.sort_order ASC, pr.name ASC
 	`, v.ID); err != nil {
@@ -534,7 +542,7 @@ func (r *voucherRepository) hydrateRelations(ctx context.Context, q sqlx.Queryer
 			pp.id,
 			pp.plan_id,
 			p.name AS plan_name,
-			COALESCE(p.product_id, '') AS product,
+			COALESCE(pr.slug, '') AS product,
 			pp.billing_period,
 			pp.duration_days,
 			pp.discounted_price_per_seat,
@@ -542,6 +550,7 @@ func (r *voucherRepository) hydrateRelations(ctx context.Context, q sqlx.Queryer
 		FROM voucher_pricings vp
 		JOIN plan_pricings pp ON pp.id = vp.plan_pricing_id
 		JOIN plans p ON p.id = pp.plan_id
+		LEFT JOIN products pr ON pr.id = p.product_id
 		WHERE vp.voucher_id = $1
 		ORDER BY p.sort_order ASC, pp.sort_order ASC
 	`, v.ID); err != nil {

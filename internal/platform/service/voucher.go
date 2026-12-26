@@ -470,7 +470,12 @@ func (s *voucherService) resolvePlanPrice(ctx context.Context, planID, planPrici
 		}
 		prod := ""
 		if p.ProductID != nil {
-			prod = *p.ProductID
+			pid := strings.TrimSpace(*p.ProductID)
+			if code := domain.ReleaseProductCodeFromIDIfKnown(pid); code != "" {
+				prod = code
+			} else {
+				prod = pid
+			}
 		}
 		for _, pr := range p.Pricings {
 			if planPricingID != "" && pr.ID == planPricingID {

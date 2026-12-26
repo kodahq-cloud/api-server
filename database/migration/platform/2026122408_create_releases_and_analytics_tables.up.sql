@@ -1,6 +1,6 @@
 CREATE TABLE IF NOT EXISTS public.app_releases (
     id UUID PRIMARY KEY,
-    product_id UUID NOT NULL,
+    product_id UUID NOT NULL REFERENCES public.products(id) ON UPDATE CASCADE ON DELETE CASCADE,
     version VARCHAR(50) NOT NULL,
     title VARCHAR(255) NOT NULL,
     changelog TEXT NOT NULL,

@@ -90,7 +90,7 @@ func (s *authService) issueSessionTokens(ctx context.Context, user *domain.User,
 		}
 		userSession := &domain.UserSession{
 			UserID:       user.ID,
-			Product:      product,
+			ProductID:    domain.ResolveReleaseProductID(product),
 			TokenID:      sessionTokenID,
 			DeviceName:   devName,
 			IPAddress:    ipAddress,

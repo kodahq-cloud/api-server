@@ -13,12 +13,12 @@ VALUES (
 ON CONFLICT (email) DO NOTHING;
 
 -- Seed default Koda products
-INSERT INTO public.products (code, slug, name, description, path, status, is_hidden, aliases, sort_order, created_at, updated_at)
+INSERT INTO public.products (id, slug, name, description, path, status, is_hidden, aliases, sort_order, created_at, updated_at)
 VALUES
-    ('api',  'koda-api',  'Koda API',  'API client and collaborative testing platform', '/koda-api',  'active', FALSE, '["api","koda-api","koda_api"]'::jsonb,   1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
-    ('db',   'koda-db',   'Koda DB',   'Multi-engine database client and query studio', '/koda-db',   'active', FALSE, '["db","koda-db","koda_db"]'::jsonb,      2, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
-    ('term', 'koda-term', 'Koda Term', 'Terminal & SSH workspace with encrypted sync',  '/koda-term', 'active', TRUE,  '["term","koda-term","koda_term"]'::jsonb, 3, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-ON CONFLICT (code) DO UPDATE SET
+    ('01a2af0c-3793-7e7b-aee3-e5075da3f014', 'koda-api',  'Koda API',  'API client and collaborative testing platform', '/koda-api',  'active', FALSE, '["api","koda-api","koda_api"]'::jsonb,   1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+    ('01a2af0f-9708-79c1-8d90-6ae0aee02222', 'koda-db',   'Koda DB',   'Multi-engine database client and query studio', '/koda-db',   'active', FALSE, '["db","koda-db","koda_db"]'::jsonb,      2, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+    ('01a2af0c-116f-7b5d-8b6f-70a110670a7e', 'koda-term', 'Koda Term', 'Terminal & SSH workspace with encrypted sync',  '/koda-term', 'active', TRUE,  '["term","koda-term","koda_term"]'::jsonb, 3, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+ON CONFLICT (id) DO UPDATE SET
     slug = EXCLUDED.slug,
     name = EXCLUDED.name,
     description = EXCLUDED.description,
@@ -32,7 +32,7 @@ INSERT INTO public.plans (id, product_id, name, type, min_seats, max_seats, incl
 VALUES
     (
         '01a2af83-da99-7002-a134-baf01f60139d',
-        'api',
+        '01a2af0c-3793-7e7b-aee3-e5075da3f014',
         'Koda API Pro',
         'pro',
         1,
@@ -46,7 +46,7 @@ VALUES
     ),
     (
         '01a2af83-da99-7003-a0ea-cc0a86af4597',
-        'db',
+        '01a2af0f-9708-79c1-8d90-6ae0aee02222',
         'Koda DB Pro',
         'pro',
         1,
@@ -60,7 +60,7 @@ VALUES
     ),
     (
         '01a2af83-da99-7004-90ab-cbb4e4be6eb0',
-        'term',
+        '01a2af0c-116f-7b5d-8b6f-70a110670a7e',
         'Koda Term Pro',
         'pro',
         1,

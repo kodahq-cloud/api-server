@@ -159,7 +159,7 @@ type AdminPlan struct {
 
 type AdminCreatePlanRequest struct {
 	ID            string   `json:"id" validate:"omitempty,max=50"`
-	ProductID     *string  `json:"product_id" validate:"omitempty,max=32"`
+	ProductID     *string  `json:"product_id" validate:"omitempty,uuid"`
 	Name          string   `json:"name" validate:"required,min=1,max=100"`
 	Type          string   `json:"type" validate:"required,min=1,max=50"`
 	MinSeats      int      `json:"min_seats" validate:"min=0"`
@@ -171,7 +171,7 @@ type AdminCreatePlanRequest struct {
 }
 
 type AdminUpdatePlanRequest struct {
-	ProductID     *string   `json:"product_id" validate:"omitempty,max=32"`
+	ProductID     *string   `json:"product_id" validate:"omitempty,uuid"`
 	Name          *string   `json:"name" validate:"omitempty,min=1,max=100"`
 	Type          *string   `json:"type" validate:"omitempty,min=1,max=50"`
 	MinSeats      *int      `json:"min_seats" validate:"omitempty,min=0"`

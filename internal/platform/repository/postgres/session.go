@@ -27,6 +27,24 @@ func NewSessionRepository(db *sqlx.DB) ports.SessionRepository {
 	}
 }
 
+func (r *sessionRepository) resolveProductID(ctx context.Context, raw string) (string, error) {
+	if raw == "" {
+		raw = domain.ProductFromContext(ctx)
+	}
+	if id := domain.ResolveReleaseProductID(raw); id != "" {
+		return id, nil
+	}
+	code := domain.NormalizeProduct(raw)
+	var id string
+	if err := r.db.GetContext(ctx, &id, `SELECT id FROM products WHERE slug = $1 OR aliases ? $1 OR id::text = $1 LIMIT 1`, code); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", fmt.Errorf("product not found in public.products for code %q", code)
+		}
+		return "", fmt.Errorf("failed to resolve product_id for %q: %w", code, err)
+	}
+	return id, nil
+}
+
 func (r *sessionRepository) Create(ctx context.Context, s *domain.UserSession) error {
 	if s.ID == "" {
 		id, err := uuid.NewV7()
@@ -43,16 +61,16 @@ func (r *sessionRepository) Create(ctx context.Context, s *domain.UserSession) e
 		s.LastActiveAt = now
 	}
 
-	if s.Product == "" {
-		s.Product = domain.ProductFromContext(ctx)
-	} else {
-		s.Product = domain.NormalizeProduct(s.Product)
+	productID, err := r.resolveProductID(ctx, s.ProductID)
+	if err != nil {
+		return err
 	}
+	s.ProductID = productID
 
 	query, args, err := r.builder.
 		Insert("user_sessions").
-		Columns("id", "user_id", "product", "token_id", "device_name", "ip_address", "user_agent", "created_at", "last_active_at", "expires_at").
-		Values(s.ID, s.UserID, s.Product, s.TokenID, s.DeviceName, s.IPAddress, s.UserAgent, s.CreatedAt, s.LastActiveAt, s.ExpiresAt).
+		Columns("id", "user_id", "product_id", "token_id", "device_name", "ip_address", "user_agent", "created_at", "last_active_at", "expires_at").
+		Values(s.ID, s.UserID, s.ProductID, s.TokenID, s.DeviceName, s.IPAddress, s.UserAgent, s.CreatedAt, s.LastActiveAt, s.ExpiresAt).
 		ToSql()
 
 	if err != nil {
@@ -68,11 +86,14 @@ func (r *sessionRepository) Create(ctx context.Context, s *domain.UserSession) e
 }
 
 func (r *sessionRepository) ListByUserID(ctx context.Context, userID string) ([]*domain.UserSession, error) {
-	product := domain.ProductFromContext(ctx)
+	productID, err := r.resolveProductID(ctx, "")
+	if err != nil {
+		return nil, err
+	}
 	query, args, err := r.builder.
-		Select("id", "user_id", "product", "token_id", "device_name", "ip_address", "user_agent", "created_at", "last_active_at", "expires_at").
+		Select("id", "user_id", "product_id", "token_id", "device_name", "ip_address", "user_agent", "created_at", "last_active_at", "expires_at").
 		From("user_sessions").
-		Where(sq.Eq{"user_id": userID, "product": product}).
+		Where(sq.Eq{"user_id": userID, "product_id": productID}).
 		Where(sq.Gt{"expires_at": time.Now().UTC()}).
 		OrderBy("last_active_at DESC").
 		ToSql()
@@ -91,7 +112,7 @@ func (r *sessionRepository) ListByUserID(ctx context.Context, userID string) ([]
 
 func (r *sessionRepository) FindByID(ctx context.Context, id string) (*domain.UserSession, error) {
 	query, args, err := r.builder.
-		Select("id", "user_id", "product", "token_id", "device_name", "ip_address", "user_agent", "created_at", "last_active_at", "expires_at").
+		Select("id", "user_id", "product_id", "token_id", "device_name", "ip_address", "user_agent", "created_at", "last_active_at", "expires_at").
 		From("user_sessions").
 		Where(sq.Eq{"id": id}).
 		ToSql()
@@ -113,7 +134,7 @@ func (r *sessionRepository) FindByID(ctx context.Context, id string) (*domain.Us
 
 func (r *sessionRepository) FindByTokenID(ctx context.Context, tokenID string) (*domain.UserSession, error) {
 	query, args, err := r.builder.
-		Select("id", "user_id", "product", "token_id", "device_name", "ip_address", "user_agent", "created_at", "last_active_at", "expires_at").
+		Select("id", "user_id", "product_id", "token_id", "device_name", "ip_address", "user_agent", "created_at", "last_active_at", "expires_at").
 		From("user_sessions").
 		Where(sq.Eq{"token_id": tokenID}).
 		ToSql()
@@ -165,11 +186,14 @@ func (r *sessionRepository) UpdateTokenID(ctx context.Context, oldTokenID, newTo
 }
 
 func (r *sessionRepository) DeleteByID(ctx context.Context, id, userID string) (*domain.UserSession, error) {
-	product := domain.ProductFromContext(ctx)
+	productID, err := r.resolveProductID(ctx, "")
+	if err != nil {
+		return nil, err
+	}
 	querySelect, argsSelect, err := r.builder.
-		Select("id", "user_id", "product", "token_id", "device_name", "ip_address", "user_agent", "created_at", "last_active_at", "expires_at").
+		Select("id", "user_id", "product_id", "token_id", "device_name", "ip_address", "user_agent", "created_at", "last_active_at", "expires_at").
 		From("user_sessions").
-		Where(sq.Eq{"id": id, "user_id": userID, "product": product}).
+		Where(sq.Eq{"id": id, "user_id": userID, "product_id": productID}).
 		ToSql()
 
 	if err != nil {
@@ -186,7 +210,7 @@ func (r *sessionRepository) DeleteByID(ctx context.Context, id, userID string) (
 
 	queryDel, argsDel, err := r.builder.
 		Delete("user_sessions").
-		Where(sq.Eq{"id": id, "user_id": userID, "product": product}).
+		Where(sq.Eq{"id": id, "user_id": userID, "product_id": productID}).
 		ToSql()
 
 	if err != nil {
@@ -215,11 +239,14 @@ func (r *sessionRepository) DeleteByTokenID(ctx context.Context, tokenID string)
 }
 
 func (r *sessionRepository) DeleteAllExcept(ctx context.Context, userID, currentTokenID string) ([]*domain.UserSession, error) {
-	product := domain.ProductFromContext(ctx)
+	productID, err := r.resolveProductID(ctx, "")
+	if err != nil {
+		return nil, err
+	}
 	querySelect, argsSelect, err := r.builder.
-		Select("id", "user_id", "product", "token_id", "device_name", "ip_address", "user_agent", "created_at", "last_active_at", "expires_at").
+		Select("id", "user_id", "product_id", "token_id", "device_name", "ip_address", "user_agent", "created_at", "last_active_at", "expires_at").
 		From("user_sessions").
-		Where(sq.Eq{"user_id": userID, "product": product}).
+		Where(sq.Eq{"user_id": userID, "product_id": productID}).
 		Where(sq.NotEq{"token_id": currentTokenID}).
 		ToSql()
 
@@ -238,7 +265,7 @@ func (r *sessionRepository) DeleteAllExcept(ctx context.Context, userID, current
 
 	queryDel, argsDel, err := r.builder.
 		Delete("user_sessions").
-		Where(sq.Eq{"user_id": userID, "product": product}).
+		Where(sq.Eq{"user_id": userID, "product_id": productID}).
 		Where(sq.NotEq{"token_id": currentTokenID}).
 		ToSql()
 
@@ -254,12 +281,15 @@ func (r *sessionRepository) DeleteAllExcept(ctx context.Context, userID, current
 }
 
 func (r *sessionRepository) EnforceMaxSessions(ctx context.Context, userID string, maxSessions int) ([]*domain.UserSession, error) {
-	product := domain.ProductFromContext(ctx)
+	productID, err := r.resolveProductID(ctx, "")
+	if err != nil {
+		return nil, err
+	}
 	// Find active sessions for this product ordered by last_active_at DESC
 	querySelect, argsSelect, err := r.builder.
-		Select("id", "user_id", "product", "token_id", "device_name", "ip_address", "user_agent", "created_at", "last_active_at", "expires_at").
+		Select("id", "user_id", "product_id", "token_id", "device_name", "ip_address", "user_agent", "created_at", "last_active_at", "expires_at").
 		From("user_sessions").
-		Where(sq.Eq{"user_id": userID, "product": product}).
+		Where(sq.Eq{"user_id": userID, "product_id": productID}).
 		OrderBy("last_active_at DESC").
 		ToSql()
 

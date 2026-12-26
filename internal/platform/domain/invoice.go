@@ -191,7 +191,11 @@ func (p *Plan) MatchesProduct(targetProduct string) bool {
 	if strings.EqualFold(p.Type, "all") || p.ProductID == nil || strings.TrimSpace(*p.ProductID) == "" {
 		return true
 	}
-	return NormalizeProduct(*p.ProductID) == NormalizeProduct(targetProduct)
+	pid := strings.TrimSpace(*p.ProductID)
+	if code := ReleaseProductCodeFromIDIfKnown(pid); code != "" {
+		pid = code
+	}
+	return NormalizeProduct(pid) == NormalizeProduct(targetProduct)
 }
 
 func (p *Plan) EffectiveProducts() []string {
@@ -205,5 +209,9 @@ func (p *Plan) EffectiveProducts() []string {
 		}
 		return []string{ProductAPI, ProductDB, ProductTerm}
 	}
-	return []string{NormalizeProduct(*p.ProductID)}
+	pid := strings.TrimSpace(*p.ProductID)
+	if code := ReleaseProductCodeFromIDIfKnown(pid); code != "" {
+		pid = code
+	}
+	return []string{NormalizeProduct(pid)}
 }

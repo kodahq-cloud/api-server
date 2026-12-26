@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
 	"github.com/kodahq-cloud/api-server/internal/platform/domain"
 	"github.com/kodahq-cloud/api-server/internal/platform/ports"
@@ -23,13 +24,13 @@ func NewProductRepository(db *sqlx.DB) ports.ProductRepository {
 
 func (r *productRepository) ListProducts(ctx context.Context, publicOnly bool) ([]domain.Product, error) {
 	query := `
-		SELECT code, slug, name, description, path, status, is_hidden, aliases, sort_order, created_at, updated_at
+		SELECT id, slug AS code, slug, name, description, path, status, is_hidden, aliases, sort_order, created_at, updated_at
 		FROM products
 	`
 	if publicOnly {
 		query += ` WHERE is_hidden = FALSE AND status <> 'inactive' `
 	}
-	query += ` ORDER BY sort_order ASC, code ASC `
+	query += ` ORDER BY sort_order ASC, slug ASC `
 
 	var items []domain.Product
 	if err := r.db.SelectContext(ctx, &items, query); err != nil {
@@ -41,9 +42,10 @@ func (r *productRepository) ListProducts(ctx context.Context, publicOnly bool) (
 func (r *productRepository) GetProductByCode(ctx context.Context, code string) (*domain.Product, error) {
 	var p domain.Product
 	err := r.db.GetContext(ctx, &p, `
-		SELECT code, slug, name, description, path, status, is_hidden, aliases, sort_order, created_at, updated_at
+		SELECT id, slug AS code, slug, name, description, path, status, is_hidden, aliases, sort_order, created_at, updated_at
 		FROM products
-		WHERE code = $1
+		WHERE slug = $1 OR aliases ? $1 OR id::text = $1
+		LIMIT 1
 	`, domain.NormalizeProductCode(code))
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -56,6 +58,13 @@ func (r *productRepository) GetProductByCode(ctx context.Context, code string) (
 
 func (r *productRepository) CreateProduct(ctx context.Context, product *domain.Product) error {
 	now := time.Now().UTC()
+	if strings.TrimSpace(product.ID) == "" {
+		id, err := uuid.NewV7()
+		if err != nil {
+			id = uuid.Must(uuid.NewRandom())
+		}
+		product.ID = id.String()
+	}
 	product.Code = domain.NormalizeProductCode(product.Code)
 	product.Slug = domain.NormalizeProductCode(product.Slug)
 	product.Path = domain.NormalizeProductPath(product.Path)
@@ -67,9 +76,9 @@ func (r *productRepository) CreateProduct(ctx context.Context, product *domain.P
 	product.UpdatedAt = now
 
 	_, err := r.db.ExecContext(ctx, `
-		INSERT INTO products (code, slug, name, description, path, status, is_hidden, aliases, sort_order, created_at, updated_at)
+		INSERT INTO products (id, slug, name, description, path, status, is_hidden, aliases, sort_order, created_at, updated_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-	`, product.Code, product.Slug, product.Name, product.Description, product.Path, product.Status, product.IsHidden, product.Aliases, product.SortOrder, product.CreatedAt, product.UpdatedAt)
+	`, product.ID, product.Slug, product.Name, product.Description, product.Path, product.Status, product.IsHidden, product.Aliases, product.SortOrder, product.CreatedAt, product.UpdatedAt)
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "duplicate key") || strings.Contains(strings.ToLower(err.Error()), "unique constraint") {
 			return domain.ErrConflict
@@ -98,7 +107,7 @@ func (r *productRepository) UpdateProduct(ctx context.Context, product *domain.P
 		    aliases = $8,
 		    sort_order = $9,
 		    updated_at = $10
-		WHERE code = $1
+		WHERE slug = $1 OR aliases ? $1 OR id::text = $1
 	`, product.Code, product.Slug, product.Name, product.Description, product.Path, product.Status, product.IsHidden, product.Aliases, product.SortOrder, product.UpdatedAt)
 	if err != nil {
 		if strings.Contains(strings.ToLower(err.Error()), "duplicate key") || strings.Contains(strings.ToLower(err.Error()), "unique constraint") {
@@ -114,7 +123,7 @@ func (r *productRepository) UpdateProduct(ctx context.Context, product *domain.P
 }
 
 func (r *productRepository) DeleteProduct(ctx context.Context, code string) error {
-	res, err := r.db.ExecContext(ctx, `DELETE FROM products WHERE code = $1`, domain.NormalizeProductCode(code))
+	res, err := r.db.ExecContext(ctx, `DELETE FROM products WHERE slug = $1 OR aliases ? $1 OR id::text = $1`, domain.NormalizeProductCode(code))
 	if err != nil {
 		return fmt.Errorf("failed to delete product: %w", err)
 	}

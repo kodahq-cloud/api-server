@@ -528,7 +528,7 @@ func (s *authService) Login(ctx context.Context, req domain.LoginRequest) (*doma
 		}
 		userSession := &domain.UserSession{
 			UserID:       user.ID,
-			Product:      product,
+			ProductID:    domain.ResolveReleaseProductID(product),
 			TokenID:      sessionTokenID,
 			DeviceName:   deviceName,
 			IPAddress:    req.IPAddress,
@@ -588,11 +588,11 @@ func (s *authService) RefreshToken(ctx context.Context, req domain.RefreshTokenR
 		if s.sessionRepo != nil {
 			sess, sessErr := s.sessionRepo.FindByTokenID(ctx, payload.ID)
 			if sessErr == nil && sess != nil && sess.UserID == payload.UserID && sess.ExpiresAt.After(time.Now().UTC()) {
-				sessProduct := sess.Product
+				sessProduct := sess.ProductID
 				if strings.TrimSpace(sessProduct) == "" {
 					sessProduct = domain.ProductAPI
 				} else {
-					sessProduct = domain.NormalizeProduct(sessProduct)
+					sessProduct = domain.ReleaseProductCodeFromID(sessProduct)
 				}
 				if sessProduct == product {
 					cachedUserID = sess.UserID
