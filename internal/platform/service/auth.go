@@ -492,6 +492,8 @@ func (s *authService) Login(ctx context.Context, req domain.LoginRequest) (*doma
 		return nil, domain.ErrEmailNotVerified
 	}
 
+	product := domain.ProductFromContext(ctx)
+
 	// Generate unique Session Token ID for both Access & Refresh tokens
 	sessionTokenUUID, err := uuid.NewV7()
 	if err != nil {
@@ -500,14 +502,14 @@ func (s *authService) Login(ctx context.Context, req domain.LoginRequest) (*doma
 	sessionTokenID := sessionTokenUUID.String()
 
 	// Generate PASETO Access Token
-	accessToken, _, err := s.tokenMaker.CreateTokenWithID(sessionTokenID, user.ID, s.config.TokenDuration)
+	accessToken, _, err := s.tokenMaker.CreateTokenWithIDAndProduct(sessionTokenID, user.ID, product, s.config.TokenDuration)
 	if err != nil {
 		log.Error().Err(err).Str("user_id", user.ID).Msg("Failed to generate PASETO access token")
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to generate access token", err)
 	}
 
 	// Generate PASETO Refresh Token (48h expiration)
-	refreshToken, refreshPayload, err := s.tokenMaker.CreateTokenWithID(sessionTokenID, user.ID, s.config.RefreshTokenDuration)
+	refreshToken, refreshPayload, err := s.tokenMaker.CreateTokenWithIDAndProduct(sessionTokenID, user.ID, product, s.config.RefreshTokenDuration)
 	if err != nil {
 		log.Error().Err(err).Str("user_id", user.ID).Msg("Failed to generate PASETO refresh token")
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to generate refresh token", err)
@@ -526,6 +528,7 @@ func (s *authService) Login(ctx context.Context, req domain.LoginRequest) (*doma
 		}
 		userSession := &domain.UserSession{
 			UserID:       user.ID,
+			Product:      product,
 			TokenID:      sessionTokenID,
 			DeviceName:   deviceName,
 			IPAddress:    req.IPAddress,
@@ -568,8 +571,14 @@ func (s *authService) RefreshToken(ctx context.Context, req domain.RefreshTokenR
 		return nil, domain.ErrInvalidInput
 	}
 
+	product := domain.ProductFromContext(ctx)
+
 	payload, err := s.tokenMaker.VerifyToken(req.RefreshToken)
 	if err != nil {
+		return nil, domain.ErrInvalidRefreshToken
+	}
+
+	if payload.EffectiveProduct() != product {
 		return nil, domain.ErrInvalidRefreshToken
 	}
 
@@ -579,7 +588,15 @@ func (s *authService) RefreshToken(ctx context.Context, req domain.RefreshTokenR
 		if s.sessionRepo != nil {
 			sess, sessErr := s.sessionRepo.FindByTokenID(ctx, payload.ID)
 			if sessErr == nil && sess != nil && sess.UserID == payload.UserID && sess.ExpiresAt.After(time.Now().UTC()) {
-				cachedUserID = sess.UserID
+				sessProduct := sess.Product
+				if strings.TrimSpace(sessProduct) == "" {
+					sessProduct = domain.ProductAPI
+				} else {
+					sessProduct = domain.NormalizeProduct(sessProduct)
+				}
+				if sessProduct == product {
+					cachedUserID = sess.UserID
+				}
 			}
 		}
 		if cachedUserID == "" || cachedUserID != payload.UserID {
@@ -618,13 +635,13 @@ func (s *authService) RefreshToken(ctx context.Context, req domain.RefreshTokenR
 	newTokenID := newTokenUUID.String()
 
 	// Create new access token with fresh rotated token ID
-	newAccessToken, _, err := s.tokenMaker.CreateTokenWithID(newTokenID, user.ID, s.config.TokenDuration)
+	newAccessToken, _, err := s.tokenMaker.CreateTokenWithIDAndProduct(newTokenID, user.ID, product, s.config.TokenDuration)
 	if err != nil {
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to generate new access token", err)
 	}
 
 	// Create new rotated refresh token (48h expiration) with fresh token ID
-	newRefreshToken, _, err := s.tokenMaker.CreateTokenWithID(newTokenID, user.ID, s.config.RefreshTokenDuration)
+	newRefreshToken, _, err := s.tokenMaker.CreateTokenWithIDAndProduct(newTokenID, user.ID, product, s.config.RefreshTokenDuration)
 	if err != nil {
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to generate new refresh token", err)
 	}

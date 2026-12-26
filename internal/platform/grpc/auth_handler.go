@@ -340,18 +340,13 @@ func (h *AuthHandler) DowngradeToFree(ctx context.Context, req *pb.DowngradeToFr
 	}, nil
 }
 
-const productMetadataKey = "x-koda-product"
-
 func productFromContext(ctx context.Context) string {
-	md, ok := metadata.FromIncomingContext(ctx)
-	if !ok {
-		return domain.ProductAPI
+	if md, ok := metadata.FromIncomingContext(ctx); ok {
+		if vals := md.Get(domain.ProductMetadataKey); len(vals) > 0 {
+			return domain.NormalizeProduct(vals[0])
+		}
 	}
-	vals := md.Get(productMetadataKey)
-	if len(vals) == 0 {
-		return domain.ProductAPI
-	}
-	return domain.NormalizeProduct(vals[0])
+	return domain.ProductFromContext(ctx)
 }
 
 func domainUserToPBForContext(ctx context.Context, user *domain.UserResponse) *pb.User {

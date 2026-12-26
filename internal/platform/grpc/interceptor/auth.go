@@ -45,9 +45,20 @@ func NewAuthInterceptor(tokenMaker ports.TokenMaker, validators ...ports.Session
 	}
 }
 
+func extractProduct(ctx context.Context) context.Context {
+	product := domain.ProductAPI
+	if md, ok := metadata.FromIncomingContext(ctx); ok {
+		if vals := md.Get(domain.ProductMetadataKey); len(vals) > 0 {
+			product = domain.NormalizeProduct(vals[0])
+		}
+	}
+	return domain.WithProduct(ctx, product)
+}
+
 // Unary returns a server interceptor for unary gRPC calls
 func (i *AuthInterceptor) Unary() grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req interface{}, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (interface{}, error) {
+		ctx = extractProduct(ctx)
 		if publicMethods[info.FullMethod] {
 			return handler(ctx, req)
 		}
@@ -64,11 +75,13 @@ func (i *AuthInterceptor) Unary() grpc.UnaryServerInterceptor {
 // Stream returns a server interceptor for streaming gRPC calls
 func (i *AuthInterceptor) Stream() grpc.StreamServerInterceptor {
 	return func(srv interface{}, ss grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+		ctx := extractProduct(ss.Context())
 		if publicMethods[info.FullMethod] {
-			return handler(srv, ss)
+			wrapped := &wrappedStream{ServerStream: ss, ctx: ctx}
+			return handler(srv, wrapped)
 		}
 
-		newCtx, err := i.authorize(ss.Context())
+		newCtx, err := i.authorize(ctx)
 		if err != nil {
 			return err
 		}
@@ -101,6 +114,11 @@ func (i *AuthInterceptor) authorize(ctx context.Context) (context.Context, error
 	payload, err := i.tokenMaker.VerifyToken(accessToken)
 	if err != nil {
 		return nil, status.Errorf(codes.Unauthenticated, "invalid or expired token: %v", err)
+	}
+
+	expectedProduct := domain.ProductFromContext(ctx)
+	if payload.Role != "admin" && payload.EffectiveProduct() != expectedProduct {
+		return nil, status.Errorf(codes.Unauthenticated, "invalid token product: expected %s", expectedProduct)
 	}
 
 	for _, validate := range i.validators {

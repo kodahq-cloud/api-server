@@ -26,6 +26,7 @@ CREATE INDEX IF NOT EXISTS idx_users_plan ON public.users(plan);
 CREATE TABLE IF NOT EXISTS public.user_sessions (
     id VARCHAR(255) PRIMARY KEY,
     user_id UUID NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,
+    product VARCHAR(32) NOT NULL DEFAULT 'api',
     token_id VARCHAR(255) NOT NULL,
     device_name VARCHAR(255) NOT NULL DEFAULT '',
     ip_address VARCHAR(100) NOT NULL DEFAULT '',
@@ -37,7 +38,8 @@ CREATE TABLE IF NOT EXISTS public.user_sessions (
 
 CREATE INDEX IF NOT EXISTS idx_user_sessions_user_id ON public.user_sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_user_sessions_token_id ON public.user_sessions(token_id);
-CREATE INDEX IF NOT EXISTS idx_user_sessions_active ON public.user_sessions(user_id, expires_at, last_active_at DESC);
+CREATE INDEX IF NOT EXISTS idx_user_sessions_active ON public.user_sessions(user_id, product, expires_at, last_active_at DESC);
+CREATE INDEX IF NOT EXISTS idx_user_sessions_user_product_last_active ON public.user_sessions(user_id, product, last_active_at DESC);
 
 CREATE TABLE IF NOT EXISTS public.user_identities (
     id UUID PRIMARY KEY,

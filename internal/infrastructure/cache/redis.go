@@ -3,9 +3,11 @@ package cache
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/kodahq-cloud/api-server/internal/infrastructure/config"
+	"github.com/kodahq-cloud/api-server/internal/platform/domain"
 	"github.com/kodahq-cloud/api-server/internal/platform/ports"
 
 	"github.com/redis/go-redis/v9"
@@ -117,13 +119,21 @@ func (r *redisStore) GetLoginLockout(ctx context.Context, email string) (*time.T
 	return &t, nil
 }
 
+func refreshTokenRedisKey(ctx context.Context, tokenID string) string {
+	if strings.HasPrefix(tokenID, "admin:") {
+		return fmt.Sprintf("refresh_token:%s", tokenID)
+	}
+	product := domain.ProductFromContext(ctx)
+	return fmt.Sprintf("refresh_token:%s:%s", product, tokenID)
+}
+
 func (r *redisStore) SetRefreshToken(ctx context.Context, tokenID, userID string, expiration time.Duration) error {
-	key := fmt.Sprintf("refresh_token:%s", tokenID)
+	key := refreshTokenRedisKey(ctx, tokenID)
 	return r.client.Set(ctx, key, userID, expiration).Err()
 }
 
 func (r *redisStore) GetRefreshToken(ctx context.Context, tokenID string) (string, error) {
-	key := fmt.Sprintf("refresh_token:%s", tokenID)
+	key := refreshTokenRedisKey(ctx, tokenID)
 	val, err := r.client.Get(ctx, key).Result()
 	if err == redis.Nil {
 		return "", nil
@@ -132,6 +142,6 @@ func (r *redisStore) GetRefreshToken(ctx context.Context, tokenID string) (strin
 }
 
 func (r *redisStore) DeleteRefreshToken(ctx context.Context, tokenID string) error {
-	key := fmt.Sprintf("refresh_token:%s", tokenID)
+	key := refreshTokenRedisKey(ctx, tokenID)
 	return r.client.Del(ctx, key).Err()
 }

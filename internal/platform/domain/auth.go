@@ -2,6 +2,7 @@ package domain
 
 import (
 	"context"
+	"strings"
 	"time"
 )
 
@@ -75,8 +76,17 @@ type TokenPayload struct {
 	ID        string    `json:"id"`
 	UserID    string    `json:"user_id"`
 	Role      string    `json:"role,omitempty"`
+	Product   string    `json:"product,omitempty"`
 	IssuedAt  time.Time `json:"issued_at"`
 	ExpiredAt time.Time `json:"expired_at"`
+}
+
+// EffectiveProduct returns the normalized product bound to the token, defaulting to ProductAPI for legacy tokens.
+func (p *TokenPayload) EffectiveProduct() string {
+	if p == nil || strings.TrimSpace(p.Product) == "" {
+		return ProductAPI
+	}
+	return NormalizeProduct(p.Product)
 }
 
 // Valid checks if the token payload is valid and not expired
@@ -96,6 +106,30 @@ var AuthorizationPayloadKey = authPayloadKey{}
 func GetAuthPayload(ctx context.Context) (*TokenPayload, bool) {
 	payload, ok := ctx.Value(AuthorizationPayloadKey).(*TokenPayload)
 	return payload, ok && payload != nil
+}
+
+// ProductMetadataKey is the gRPC/HTTP header used to scope requests by Koda product.
+const ProductMetadataKey = "x-koda-product"
+
+type productContextKey struct{}
+
+// ProductContextKey is the context key used for storing the normalized product code.
+var ProductContextKey = productContextKey{}
+
+// WithProduct returns a context carrying the normalized Koda product code.
+func WithProduct(ctx context.Context, product string) context.Context {
+	return context.WithValue(ctx, ProductContextKey, NormalizeProduct(product))
+}
+
+// ProductFromContext extracts the normalized Koda product code from context, defaulting to ProductAPI.
+func ProductFromContext(ctx context.Context) string {
+	if ctx == nil {
+		return ProductAPI
+	}
+	if v, ok := ctx.Value(ProductContextKey).(string); ok && strings.TrimSpace(v) != "" {
+		return NormalizeProduct(v)
+	}
+	return ProductAPI
 }
 
 const (

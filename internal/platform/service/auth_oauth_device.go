@@ -61,18 +61,20 @@ func (s *authService) checkUserBanStatus(ctx context.Context, user *domain.User)
 }
 
 func (s *authService) issueSessionTokens(ctx context.Context, user *domain.User, deviceName, ipAddress, userAgent string) (*domain.LoginResponse, error) {
+	product := domain.ProductFromContext(ctx)
+
 	sessionTokenUUID, err := uuid.NewV7()
 	if err != nil {
 		sessionTokenUUID = uuid.Must(uuid.NewRandom())
 	}
 	sessionTokenID := sessionTokenUUID.String()
 
-	accessToken, _, err := s.tokenMaker.CreateTokenWithID(sessionTokenID, user.ID, s.config.TokenDuration)
+	accessToken, _, err := s.tokenMaker.CreateTokenWithIDAndProduct(sessionTokenID, user.ID, product, s.config.TokenDuration)
 	if err != nil {
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to generate access token", err)
 	}
 
-	refreshToken, refreshPayload, err := s.tokenMaker.CreateTokenWithID(sessionTokenID, user.ID, s.config.RefreshTokenDuration)
+	refreshToken, refreshPayload, err := s.tokenMaker.CreateTokenWithIDAndProduct(sessionTokenID, user.ID, product, s.config.RefreshTokenDuration)
 	if err != nil {
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to generate refresh token", err)
 	}
@@ -88,6 +90,7 @@ func (s *authService) issueSessionTokens(ctx context.Context, user *domain.User,
 		}
 		userSession := &domain.UserSession{
 			UserID:       user.ID,
+			Product:      product,
 			TokenID:      sessionTokenID,
 			DeviceName:   devName,
 			IPAddress:    ipAddress,

@@ -37,7 +37,11 @@ func (m *PasetoMaker) CreateToken(userID string, duration time.Duration) (string
 }
 
 func (m *PasetoMaker) CreateTokenWithID(tokenID, userID string, duration time.Duration) (string, *domain.TokenPayload, error) {
-	return m.createToken(tokenID, userID, "", duration)
+	return m.createToken(tokenID, userID, "", domain.ProductAPI, duration)
+}
+
+func (m *PasetoMaker) CreateTokenWithIDAndProduct(tokenID, userID, product string, duration time.Duration) (string, *domain.TokenPayload, error) {
+	return m.createToken(tokenID, userID, "", domain.NormalizeProduct(product), duration)
 }
 
 func (m *PasetoMaker) CreateTokenWithRole(userID, role string, duration time.Duration) (string, *domain.TokenPayload, error) {
@@ -45,15 +49,16 @@ func (m *PasetoMaker) CreateTokenWithRole(userID, role string, duration time.Dur
 	if err != nil {
 		return "", nil, fmt.Errorf("failed to generate token id: %w", err)
 	}
-	return m.createToken(tokenID.String(), userID, role, duration)
+	return m.createToken(tokenID.String(), userID, role, "", duration)
 }
 
-func (m *PasetoMaker) createToken(tokenID, userID, role string, duration time.Duration) (string, *domain.TokenPayload, error) {
+func (m *PasetoMaker) createToken(tokenID, userID, role, product string, duration time.Duration) (string, *domain.TokenPayload, error) {
 	now := time.Now().UTC()
 	payload := &domain.TokenPayload{
 		ID:        tokenID,
 		UserID:    userID,
 		Role:      role,
+		Product:   product,
 		IssuedAt:  now,
 		ExpiredAt: now.Add(duration),
 	}

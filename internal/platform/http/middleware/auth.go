@@ -60,16 +60,23 @@ func AuthMiddleware(tokenMaker ports.TokenMaker, validators ...ports.SessionVali
 				return
 			}
 
+			product := domain.NormalizeProduct(r.Header.Get(domain.ProductMetadataKey))
+			reqCtx := domain.WithProduct(r.Context(), product)
+			if payload.Role != "admin" && payload.EffectiveProduct() != product {
+				handler.ResponseError(w, r, utils.NewAppError(http.StatusUnauthorized, "invalid token product"))
+				return
+			}
+
 			for _, validate := range validators {
 				if validate != nil {
-					if valErr := validate(r.Context(), payload); valErr != nil {
+					if valErr := validate(reqCtx, payload); valErr != nil {
 						handler.ResponseError(w, r, utils.NewAppError(http.StatusUnauthorized, "session has been revoked", valErr))
 						return
 					}
 				}
 			}
 
-			ctx := context.WithValue(r.Context(), domain.AuthorizationPayloadKey, payload)
+			ctx := context.WithValue(reqCtx, domain.AuthorizationPayloadKey, payload)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
