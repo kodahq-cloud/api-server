@@ -1052,7 +1052,7 @@ func (r *adminRepository) ListInvoices(ctx context.Context, filter domain.AdminI
 		).
 		From("invoices i").
 		LeftJoin("users u ON u.id = i.user_id").
-		LeftJoin("workspaces w ON w.id = i.workspace_id").
+		LeftJoin("api.workspaces w ON w.id = i.workspace_id").
 		Where(where).
 		OrderBy("i.created_at DESC").
 		Limit(uint64(filter.Limit)).
@@ -1100,7 +1100,7 @@ func (r *adminRepository) GetInvoiceByIDForAdmin(ctx context.Context, invoiceID 
 		).
 		From("invoices i").
 		LeftJoin("users u ON u.id = i.user_id").
-		LeftJoin("workspaces w ON w.id = i.workspace_id").
+		LeftJoin("api.workspaces w ON w.id = i.workspace_id").
 		Where(sq.Eq{"i.id": invoiceID}).
 		ToSql()
 	if err != nil {
