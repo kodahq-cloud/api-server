@@ -29,13 +29,13 @@ type paymentService struct {
 }
 
 func NewPaymentService(cfg *config.Config, configRepo ports.PaymentMethodConfigRepository) ports.PaymentService {
-	httpClient := &http.Client{Timeout: 15 * time.Second}
+	httpClient := utils.NewOutboundHTTPClient(15 * time.Second)
 	return NewPaymentServiceWithGateways(cfg, configRepo, NewDuitkuGateway(cfg, httpClient))
 }
 
 func NewPaymentServiceWithClient(cfg *config.Config, httpClient *http.Client, configRepo ...ports.PaymentMethodConfigRepository) ports.PaymentService {
 	if httpClient == nil {
-		httpClient = &http.Client{Timeout: 15 * time.Second}
+		httpClient = utils.NewOutboundHTTPClient(15 * time.Second)
 	}
 	var repo ports.PaymentMethodConfigRepository
 	if len(configRepo) > 0 {
@@ -63,7 +63,7 @@ func NewPaymentServiceWithGateways(cfg *config.Config, configRepo ports.PaymentM
 	}
 	return &paymentService{
 		cfg:           cfg,
-		httpClient:    &http.Client{Timeout: 15 * time.Second},
+		httpClient:    utils.NewOutboundHTTPClient(15 * time.Second),
 		configRepo:    configRepo,
 		gateways:      gwList,
 		gatewayByName: gwMap,

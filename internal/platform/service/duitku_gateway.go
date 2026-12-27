@@ -27,7 +27,7 @@ type duitkuGateway struct {
 
 func NewDuitkuGateway(cfg *config.Config, httpClient *http.Client) ports.PaymentGateway {
 	if httpClient == nil {
-		httpClient = &http.Client{Timeout: 15 * time.Second}
+		httpClient = utils.NewOutboundHTTPClient(15 * time.Second)
 	}
 	return &duitkuGateway{
 		cfg:        cfg,

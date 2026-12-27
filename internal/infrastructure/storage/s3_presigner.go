@@ -16,6 +16,7 @@ import (
 
 	"github.com/kodahq-cloud/api-server/internal/infrastructure/config"
 	"github.com/kodahq-cloud/api-server/internal/platform/ports"
+	"github.com/kodahq-cloud/api-server/pkg/utils"
 )
 
 // S3Presigner generates AWS SigV4 presigned GET URLs for any S3-compatible object storage
@@ -103,7 +104,7 @@ func (s *S3Presigner) DeleteObject(ctx context.Context, rawURL string) error {
 		return fmt.Errorf("failed to create s3 delete request: %w", err)
 	}
 
-	client := &http.Client{Timeout: 30 * time.Second}
+	client := utils.NewOutboundHTTPClient(30 * time.Second)
 	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("failed to delete s3 object %q: %w", key, err)

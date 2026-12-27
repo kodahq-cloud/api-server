@@ -23,6 +23,8 @@ import (
 
 const deviceApprovalTTL = 5 * time.Minute
 
+var oauthHTTPClient = utils.NewOutboundHTTPClient(20 * time.Second)
+
 type oauthUserProfile struct {
 	ProviderUserID string
 	Email          string
@@ -308,7 +310,7 @@ func (s *authService) exchangeOAuthCode(ctx context.Context, req domain.OAuthLog
 		return nil, domain.ErrInvalidInput
 	}
 
-	httpClient := &http.Client{Timeout: 15 * time.Second}
+	httpClient := oauthHTTPClient
 
 	switch provider {
 	case domain.OAuthProviderGoogle:
