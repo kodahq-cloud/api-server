@@ -227,6 +227,77 @@ func (s *authService) GetOAuthConfig(ctx context.Context, provider string) (*dom
 	}
 }
 
+func (s *authService) verifyGoogleIDToken(ctx context.Context, httpClient *http.Client, idToken string) (*oauthUserProfile, error) {
+	if idToken == "" {
+		return nil, domain.ErrInvalidInput
+	}
+	allowedAudiences := make([]string, 0, 3)
+	for _, id := range []string{s.config.GoogleClientID, s.config.GoogleAndroidClientID, s.config.GoogleIOSClientID} {
+		if trimmed := strings.TrimSpace(id); trimmed != "" {
+			allowedAudiences = append(allowedAudiences, trimmed)
+		}
+	}
+	if len(allowedAudiences) == 0 {
+		return nil, utils.NewAppError(http.StatusBadRequest, "Google OAuth client ID is not configured", nil)
+	}
+
+	endpoint := "https://oauth2.googleapis.com/tokeninfo?id_token=" + url.QueryEscape(idToken)
+	infoReq, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	infoResp, err := httpClient.Do(infoReq)
+	if err != nil {
+		return nil, utils.NewAppError(http.StatusBadGateway, "failed to verify Google ID token", err)
+	}
+	defer infoResp.Body.Close()
+	body, _ := io.ReadAll(infoResp.Body)
+	if infoResp.StatusCode >= 400 {
+		return nil, utils.NewAppError(http.StatusUnauthorized, "invalid Google ID token", nil)
+	}
+
+	var claims struct {
+		Iss           string          `json:"iss"`
+		Aud           string          `json:"aud"`
+		Sub           string          `json:"sub"`
+		Email         string          `json:"email"`
+		EmailVerified json.RawMessage `json:"email_verified"`
+		Name          string          `json:"name"`
+	}
+	if err := json.Unmarshal(body, &claims); err != nil || strings.TrimSpace(claims.Sub) == "" {
+		return nil, utils.NewAppError(http.StatusBadGateway, "invalid Google tokeninfo payload", err)
+	}
+	if claims.Iss != "https://accounts.google.com" && claims.Iss != "accounts.google.com" {
+		return nil, utils.NewAppError(http.StatusUnauthorized, "invalid Google ID token issuer", nil)
+	}
+	audOK := false
+	for _, aud := range allowedAudiences {
+		if claims.Aud == aud {
+			audOK = true
+			break
+		}
+	}
+	if !audOK {
+		return nil, utils.NewAppError(http.StatusUnauthorized, "Google ID token audience mismatch", nil)
+	}
+	verifiedStr := strings.Trim(strings.TrimSpace(string(claims.EmailVerified)), `"`)
+	if !strings.EqualFold(verifiedStr, "true") || strings.TrimSpace(claims.Email) == "" {
+		return nil, utils.NewAppError(http.StatusUnauthorized, "Google account email is not verified", nil)
+	}
+	name := strings.TrimSpace(claims.Name)
+	if name == "" {
+		name = strings.Split(claims.Email, "@")[0]
+	}
+	email := strings.ToLower(strings.TrimSpace(claims.Email))
+	return &oauthUserProfile{
+		ProviderUserID: claims.Sub,
+		Email:          email,
+		EmailVerified:  true,
+		Name:           name,
+		Username:       email,
+	}, nil
+}
+
 func (s *authService) exchangeOAuthCode(ctx context.Context, req domain.OAuthLoginRequest) (*oauthUserProfile, error) {
 	provider := strings.ToLower(strings.TrimSpace(req.Provider))
 	if strings.TrimSpace(req.Code) == "" || strings.TrimSpace(req.RedirectURI) == "" {
@@ -237,6 +308,9 @@ func (s *authService) exchangeOAuthCode(ctx context.Context, req domain.OAuthLog
 
 	switch provider {
 	case domain.OAuthProviderGoogle:
+		if strings.TrimSpace(req.RedirectURI) == "id_token" {
+			return s.verifyGoogleIDToken(ctx, httpClient, strings.TrimSpace(req.Code))
+		}
 		if s.config.GoogleClientID == "" || s.config.GoogleClientSecret == "" {
 			return nil, utils.NewAppError(http.StatusBadRequest, "Google OAuth credentials are not configured", nil)
 		}

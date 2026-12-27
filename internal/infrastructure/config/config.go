@@ -65,10 +65,12 @@ type Config struct {
 	S3UsePathStyle       bool          `mapstructure:"S3_USE_PATH_STYLE"`
 	S3PresignExpiry      time.Duration `mapstructure:"S3_PRESIGN_EXPIRY"`
 	ReleasePublishSecret string        `mapstructure:"RELEASE_PUBLISH_SECRET"`
-	GoogleClientID       string        `mapstructure:"GOOGLE_CLIENT_ID"`
-	GoogleClientSecret   string        `mapstructure:"GOOGLE_CLIENT_SECRET"`
-	GitHubClientID       string        `mapstructure:"GITHUB_CLIENT_ID"`
-	GitHubClientSecret   string        `mapstructure:"GITHUB_CLIENT_SECRET"`
+	GoogleClientID        string        `mapstructure:"GOOGLE_CLIENT_ID"`
+	GoogleClientSecret    string        `mapstructure:"GOOGLE_CLIENT_SECRET"`
+	GoogleAndroidClientID string        `mapstructure:"GOOGLE_ANDROID_CLIENT_ID"`
+	GoogleIOSClientID     string        `mapstructure:"GOOGLE_IOS_CLIENT_ID"`
+	GitHubClientID        string        `mapstructure:"GITHUB_CLIENT_ID"`
+	GitHubClientSecret    string        `mapstructure:"GITHUB_CLIENT_SECRET"`
 }
 
 func LoadConfig(path string) (*Config, error) {
@@ -135,6 +137,8 @@ func LoadConfig(path string) (*Config, error) {
 	viper.SetDefault("RELEASE_PUBLISH_SECRET", "")
 	viper.SetDefault("GOOGLE_CLIENT_ID", "")
 	viper.SetDefault("GOOGLE_CLIENT_SECRET", "")
+	viper.SetDefault("GOOGLE_ANDROID_CLIENT_ID", "")
+	viper.SetDefault("GOOGLE_IOS_CLIENT_ID", "")
 	viper.SetDefault("GITHUB_CLIENT_ID", "")
 	viper.SetDefault("GITHUB_CLIENT_SECRET", "")
 
