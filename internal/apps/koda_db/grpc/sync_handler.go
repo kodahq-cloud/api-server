@@ -8,7 +8,9 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	kodaapiports "github.com/kodahq-cloud/api-server/internal/apps/koda_api/ports"
 	"github.com/kodahq-cloud/api-server/internal/platform/domain"
+	kodaapiv1 "github.com/kodahq-cloud/proto/gen/go/koda-api/v1"
 	kodadbv1 "github.com/kodahq-cloud/proto/gen/go/koda-db/v1"
 
 	"github.com/jmoiron/sqlx"
@@ -22,11 +24,49 @@ const maxSettingKeyLen = 255
 // SyncHandler implements koda_db.v1.KodaDBSyncServiceServer for E2E encrypted DB config sync.
 type SyncHandler struct {
 	kodadbv1.UnimplementedKodaDBSyncServiceServer
-	db *sqlx.DB
+	db       *sqlx.DB
+	eventBus kodaapiports.EventBus
 }
 
-func NewSyncHandler(db *sqlx.DB) *SyncHandler {
-	return &SyncHandler{db: db}
+func NewSyncHandler(db *sqlx.DB, eventBus kodaapiports.EventBus) *SyncHandler {
+	return &SyncHandler{db: db, eventBus: eventBus}
+}
+
+func (h *SyncHandler) publishDBSyncEvent(ctx context.Context, userID string, revision int64) {
+	if h.eventBus == nil || h.db == nil || strings.TrimSpace(userID) == "" {
+		return
+	}
+	pubCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	rows, err := h.db.QueryContext(pubCtx, `
+		SELECT wu.workspace_id
+		FROM api.workspace_users wu
+		JOIN api.workspaces w ON w.id = wu.workspace_id
+		WHERE wu.user_id = $1
+		  AND wu.status = 'active'
+		  AND w.deleted_at IS NULL
+	`, userID)
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+
+	now := time.Now().UTC().Unix()
+	for rows.Next() {
+		var wsID string
+		if scanErr := rows.Scan(&wsID); scanErr != nil || wsID == "" {
+			continue
+		}
+		_ = h.eventBus.PublishWorkspaceEvent(pubCtx, wsID, &kodaapiv1.WorkspaceEvent{
+			EventId:     uuid.NewString(),
+			Type:        kodaapiv1.EventType_EVENT_TYPE_WORKSPACE_UPDATED,
+			WorkspaceId: wsID,
+			UserId:      userID,
+			PayloadJson: `{"source":"koda-db"}`,
+			Timestamp:   now,
+		})
+	}
 }
 
 func RegisterServices(s *grpc.Server, handler *SyncHandler) {
@@ -123,6 +163,8 @@ func (h *SyncHandler) PushConfig(ctx context.Context, req *kodadbv1.PushConfigRe
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "failed to save sync config: %v", err)
 	}
+
+	go h.publishDBSyncEvent(ctx, userID, revision)
 
 	return &kodadbv1.PushConfigResponse{
 		Revision:  revision,
@@ -648,6 +690,8 @@ func (h *SyncHandler) PushSync(ctx context.Context, req *kodadbv1.PushSyncReques
 	if err := tx.Commit(); err != nil {
 		return nil, status.Errorf(codes.Internal, "failed to commit sync transaction: %v", err)
 	}
+
+	go h.publishDBSyncEvent(ctx, userID, revision)
 
 	return &kodadbv1.PushSyncResponse{
 		Revision:  revision,

@@ -162,13 +162,14 @@ type OAuthConfigResponse struct {
 	Scopes   string `json:"scopes"`
 }
 
-// OAuthLoginRequest carries the OAuth authorization code + PKCE verifier from client.
+// OAuthLoginRequest carries the OAuth authorization code + PKCE verifier (or native mobile ID token) from client.
 type OAuthLoginRequest struct {
 	Provider     string `json:"provider"`
 	Code         string `json:"code"`
 	CodeVerifier string `json:"code_verifier"`
 	RedirectURI  string `json:"redirect_uri"`
 	DeviceName   string `json:"device_name"`
+	IDToken      string `json:"id_token"`
 	IPAddress    string `json:"ip_address"`
 	UserAgent    string `json:"user_agent"`
 }

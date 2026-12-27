@@ -31,7 +31,7 @@ func (s *stubUserRepo) List(context.Context, int, int) ([]*domain.User, error) {
 
 func TestSyncHandler_AuthAndPlanGuards(t *testing.T) {
 	t.Run("unauthenticated push", func(t *testing.T) {
-		h := NewSyncHandler(nil, nil)
+		h := NewSyncHandler(nil, nil, nil)
 		_, err := h.PushWorkspaceSnapshot(context.Background(), &kodatermv1.PushWorkspaceSnapshotRequest{
 			WorkspaceId:      "ws-1",
 			EncryptedPayload: "ciphertext",
@@ -42,7 +42,7 @@ func TestSyncHandler_AuthAndPlanGuards(t *testing.T) {
 	})
 
 	t.Run("unauthenticated pull", func(t *testing.T) {
-		h := NewSyncHandler(nil, nil)
+		h := NewSyncHandler(nil, nil, nil)
 		_, err := h.PullWorkspaceSnapshot(context.Background(), &kodatermv1.PullWorkspaceSnapshotRequest{
 			WorkspaceId: "ws-1",
 		})
@@ -52,7 +52,7 @@ func TestSyncHandler_AuthAndPlanGuards(t *testing.T) {
 	})
 
 	t.Run("missing workspace id", func(t *testing.T) {
-		h := NewSyncHandler(nil, nil)
+		h := NewSyncHandler(nil, nil, nil)
 		ctx := context.WithValue(context.Background(), domain.AuthorizationPayloadKey, &domain.TokenPayload{UserID: "u-1"})
 		_, err := h.PushWorkspaceSnapshot(ctx, &kodatermv1.PushWorkspaceSnapshotRequest{})
 		if status.Code(err) != codes.InvalidArgument {
@@ -61,7 +61,7 @@ func TestSyncHandler_AuthAndPlanGuards(t *testing.T) {
 	})
 
 	t.Run("free user denied", func(t *testing.T) {
-		h := NewSyncHandler(nil, &stubUserRepo{user: &domain.User{ID: "u-1", Plan: domain.SubscriptionPlanFree}})
+		h := NewSyncHandler(nil, &stubUserRepo{user: &domain.User{ID: "u-1", Plan: domain.SubscriptionPlanFree}}, nil)
 		ctx := context.WithValue(context.Background(), domain.AuthorizationPayloadKey, &domain.TokenPayload{UserID: "u-1"})
 		_, err := h.PullWorkspaceSnapshot(ctx, &kodatermv1.PullWorkspaceSnapshotRequest{WorkspaceId: "ws-1"})
 		if status.Code(err) != codes.PermissionDenied {
@@ -75,7 +75,7 @@ func TestSyncHandler_AuthAndPlanGuards(t *testing.T) {
 			ID:                "u-1",
 			Plan:              domain.SubscriptionPlanPro,
 			SubscriptionEndAt: &past,
-		}})
+		}}, nil)
 		ctx := context.WithValue(context.Background(), domain.AuthorizationPayloadKey, &domain.TokenPayload{UserID: "u-1"})
 		_, err := h.PushWorkspaceSnapshot(ctx, &kodatermv1.PushWorkspaceSnapshotRequest{
 			WorkspaceId:      "ws-1",

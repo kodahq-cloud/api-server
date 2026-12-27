@@ -300,7 +300,11 @@ func (s *authService) verifyGoogleIDToken(ctx context.Context, httpClient *http.
 
 func (s *authService) exchangeOAuthCode(ctx context.Context, req domain.OAuthLoginRequest) (*oauthUserProfile, error) {
 	provider := strings.ToLower(strings.TrimSpace(req.Provider))
-	if strings.TrimSpace(req.Code) == "" || strings.TrimSpace(req.RedirectURI) == "" {
+	idToken := strings.TrimSpace(req.IDToken)
+	if idToken == "" && provider == domain.OAuthProviderGoogle && strings.TrimSpace(req.RedirectURI) == "id_token" {
+		idToken = strings.TrimSpace(req.Code)
+	}
+	if idToken == "" && (strings.TrimSpace(req.Code) == "" || strings.TrimSpace(req.RedirectURI) == "") {
 		return nil, domain.ErrInvalidInput
 	}
 
@@ -308,8 +312,8 @@ func (s *authService) exchangeOAuthCode(ctx context.Context, req domain.OAuthLog
 
 	switch provider {
 	case domain.OAuthProviderGoogle:
-		if strings.TrimSpace(req.RedirectURI) == "id_token" {
-			return s.verifyGoogleIDToken(ctx, httpClient, strings.TrimSpace(req.Code))
+		if idToken != "" {
+			return s.verifyGoogleIDToken(ctx, httpClient, idToken)
 		}
 		if s.config.GoogleClientID == "" || s.config.GoogleClientSecret == "" {
 			return nil, utils.NewAppError(http.StatusBadRequest, "Google OAuth credentials are not configured", nil)

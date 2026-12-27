@@ -7,8 +7,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+	kodaapiports "github.com/kodahq-cloud/api-server/internal/apps/koda_api/ports"
 	"github.com/kodahq-cloud/api-server/internal/platform/domain"
 	platformports "github.com/kodahq-cloud/api-server/internal/platform/ports"
+	kodaapiv1 "github.com/kodahq-cloud/proto/gen/go/koda-api/v1"
 	kodatermv1 "github.com/kodahq-cloud/proto/gen/go/koda-term/v1"
 
 	"github.com/jmoiron/sqlx"
@@ -23,12 +26,14 @@ type SyncHandler struct {
 	kodatermv1.UnimplementedKodaTermSyncServiceServer
 	db       *sqlx.DB
 	userRepo platformports.UserRepository
+	eventBus kodaapiports.EventBus
 }
 
-func NewSyncHandler(db *sqlx.DB, userRepo platformports.UserRepository) *SyncHandler {
+func NewSyncHandler(db *sqlx.DB, userRepo platformports.UserRepository, eventBus kodaapiports.EventBus) *SyncHandler {
 	return &SyncHandler{
 		db:       db,
 		userRepo: userRepo,
+		eventBus: eventBus,
 	}
 }
 
@@ -80,12 +85,57 @@ func (h *SyncHandler) requireActiveProMember(ctx context.Context, workspaceID st
 	return payload.UserID, nil
 }
 
+func (h *SyncHandler) publishTermSyncEvent(workspaceID, userID string) {
+	if h.eventBus == nil || strings.TrimSpace(workspaceID) == "" {
+		return
+	}
+	pubCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	_ = h.eventBus.PublishWorkspaceEvent(pubCtx, workspaceID, &kodaapiv1.WorkspaceEvent{
+		EventId:     uuid.NewString(),
+		Type:        kodaapiv1.EventType_EVENT_TYPE_WORKSPACE_UPDATED,
+		WorkspaceId: workspaceID,
+		UserId:      userID,
+		PayloadJson: `{"source":"koda-term"}`,
+		Timestamp:   time.Now().UTC().Unix(),
+	})
+}
+
 func (h *SyncHandler) PushWorkspaceSnapshot(ctx context.Context, req *kodatermv1.PushWorkspaceSnapshotRequest) (*kodatermv1.PushWorkspaceSnapshotResponse, error) {
 	workspaceID := strings.TrimSpace(req.GetWorkspaceId())
-	if _, err := h.requireActiveProMember(ctx, workspaceID); err != nil {
+	userID, err := h.requireActiveProMember(ctx, workspaceID)
+	if err != nil {
 		return nil, err
 	}
-	return nil, status.Errorf(codes.Unimplemented, "snapshot sync has been replaced by per-entity term sync (term.sync_state, term.folders, term.keychain_items, term.hosts, term.snippets)")
+	payload := req.GetEncryptedPayload()
+	if strings.TrimSpace(payload) == "" {
+		return nil, status.Errorf(codes.InvalidArgument, "encrypted_payload is required")
+	}
+
+	now := time.Now().UTC()
+	var revision int64
+	var updatedAt time.Time
+	err = h.db.QueryRowContext(ctx, `
+		INSERT INTO term.sync_state (workspace_id, encrypted_payload, revision, updated_by, updated_at)
+		VALUES ($1, $2, 1, $3, $4)
+		ON CONFLICT (workspace_id) DO UPDATE SET
+			encrypted_payload = EXCLUDED.encrypted_payload,
+			revision = term.sync_state.revision + 1,
+			updated_by = EXCLUDED.updated_by,
+			updated_at = EXCLUDED.updated_at
+		RETURNING revision, updated_at
+	`, workspaceID, payload, userID, now).Scan(&revision, &updatedAt)
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "failed to save workspace snapshot: %v", err)
+	}
+
+	go h.publishTermSyncEvent(workspaceID, userID)
+
+	return &kodatermv1.PushWorkspaceSnapshotResponse{
+		WorkspaceId: workspaceID,
+		Revision:    revision,
+		UpdatedAt:   updatedAt.UTC().Format(time.RFC3339),
+	}, nil
 }
 
 func (h *SyncHandler) PullWorkspaceSnapshot(ctx context.Context, req *kodatermv1.PullWorkspaceSnapshotRequest) (*kodatermv1.PullWorkspaceSnapshotResponse, error) {
@@ -93,13 +143,14 @@ func (h *SyncHandler) PullWorkspaceSnapshot(ctx context.Context, req *kodatermv1
 	if _, err := h.requireActiveProMember(ctx, workspaceID); err != nil {
 		return nil, err
 	}
+	var encryptedPayload string
 	var revision int64
 	var updatedAt time.Time
 	err := h.db.QueryRowContext(ctx, `
-		SELECT revision, updated_at
+		SELECT encrypted_payload, revision, updated_at
 		FROM term.sync_state
 		WHERE workspace_id = $1
-	`, workspaceID).Scan(&revision, &updatedAt)
+	`, workspaceID).Scan(&encryptedPayload, &revision, &updatedAt)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return &kodatermv1.PullWorkspaceSnapshotResponse{
@@ -109,8 +160,9 @@ func (h *SyncHandler) PullWorkspaceSnapshot(ctx context.Context, req *kodatermv1
 		return nil, status.Errorf(codes.Internal, "failed to load workspace sync state: %v", err)
 	}
 	return &kodatermv1.PullWorkspaceSnapshotResponse{
-		WorkspaceId: workspaceID,
-		Revision:    revision,
-		UpdatedAt:   updatedAt.UTC().Format(time.RFC3339),
+		WorkspaceId:      workspaceID,
+		EncryptedPayload: encryptedPayload,
+		Revision:         revision,
+		UpdatedAt:        updatedAt.UTC().Format(time.RFC3339),
 	}, nil
 }

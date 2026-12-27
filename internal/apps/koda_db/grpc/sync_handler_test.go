@@ -17,7 +17,7 @@ func authCtx(userID string) context.Context {
 }
 
 func TestSyncHandler_AuthGuards(t *testing.T) {
-	h := NewSyncHandler(nil)
+	h := NewSyncHandler(nil, nil)
 
 	t.Run("unauthenticated PushSync", func(t *testing.T) {
 		_, err := h.PushSync(context.Background(), &kodadbv1.PushSyncRequest{})
@@ -49,7 +49,7 @@ func TestSyncHandler_AuthGuards(t *testing.T) {
 }
 
 func TestSyncHandler_Validation(t *testing.T) {
-	h := NewSyncHandler(nil)
+	h := NewSyncHandler(nil, nil)
 	ctx := authCtx("01940000-0000-7000-8000-000000000001")
 
 	t.Run("negative since_revision", func(t *testing.T) {

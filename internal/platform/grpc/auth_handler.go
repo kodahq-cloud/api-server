@@ -474,6 +474,7 @@ func (h *AuthHandler) OAuthLogin(ctx context.Context, req *pb.OAuthLoginRequest)
 		CodeVerifier: req.GetCodeVerifier(),
 		RedirectURI:  req.GetRedirectUri(),
 		DeviceName:   req.GetDeviceName(),
+		IDToken:      req.GetIdToken(),
 	})
 	if err != nil {
 		return nil, toStatusError(err)
