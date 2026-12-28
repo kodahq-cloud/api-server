@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -14,12 +15,77 @@ import (
 	kodadbv1 "github.com/kodahq-cloud/proto/gen/go/koda-db/v1"
 
 	"github.com/jmoiron/sqlx"
+	"github.com/lib/pq"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
 
-const maxSettingKeyLen = 255
+const (
+	maxSettingKeyLen    = 255
+	syncUpsertBatchSize = 200
+	pullSyncPageLimit   = 500
+)
+
+func prefetchOwnedIDs(ctx context.Context, tx *sqlx.Tx, table, userID string, ids []string) (map[string]struct{}, error) {
+	owned := make(map[string]struct{})
+	if len(ids) == 0 {
+		return owned, nil
+	}
+	seen := make(map[string]struct{}, len(ids))
+	uniq := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if id == "" {
+			continue
+		}
+		if _, ok := seen[id]; !ok {
+			seen[id] = struct{}{}
+			uniq = append(uniq, id)
+		}
+	}
+	if len(uniq) == 0 {
+		return owned, nil
+	}
+
+	rows, err := tx.QueryContext(ctx,
+		fmt.Sprintf(`SELECT id FROM %s WHERE user_id = $1 AND id = ANY($2)`, table),
+		userID, pq.Array(uniq),
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		owned[id] = struct{}{}
+	}
+	return owned, rows.Err()
+}
+
+func buildValuesPlaceholders(rowCount, colCount int) string {
+	var b strings.Builder
+	b.Grow(rowCount * (colCount*4 + 4))
+	arg := 1
+	for r := 0; r < rowCount; r++ {
+		if r > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteByte('(')
+		for c := 0; c < colCount; c++ {
+			if c > 0 {
+				b.WriteByte(',')
+			}
+			fmt.Fprintf(&b, "$%d", arg)
+			arg++
+		}
+		b.WriteByte(')')
+	}
+	return b.String()
+}
 
 // SyncHandler implements koda_db.v1.KodaDBSyncServiceServer for E2E encrypted DB config sync.
 type SyncHandler struct {
@@ -473,203 +539,401 @@ func (h *SyncHandler) PushSync(ctx context.Context, req *kodadbv1.PushSyncReques
 		return nil, status.Errorf(codes.Internal, "failed to update sync state: %v", err)
 	}
 
-	// Upsert folders first so nested parent_id and connection folder_id references resolve cleanly.
+	// Deduplicate entities by ID/key (last-wins) so multi-row ON CONFLICT DO UPDATE never collides.
+	dedupeFolders := make(map[string]int, len(folders))
+	for _, f := range folders {
+		if idx, ok := dedupeFolders[f.id]; ok {
+			folders[idx] = f
+		} else {
+			dedupeFolders[f.id] = len(dedupeFolders)
+			folders[dedupeFolders[f.id]] = f
+		}
+	}
+	folders = folders[:len(dedupeFolders)]
+
+	dedupeConns := make(map[string]int, len(conns))
+	for _, c := range conns {
+		if idx, ok := dedupeConns[c.id]; ok {
+			conns[idx] = c
+		} else {
+			dedupeConns[c.id] = len(dedupeConns)
+			conns[dedupeConns[c.id]] = c
+		}
+	}
+	conns = conns[:len(dedupeConns)]
+
+	dedupeWorksheets := make(map[string]int, len(worksheets))
+	for _, w := range worksheets {
+		if idx, ok := dedupeWorksheets[w.id]; ok {
+			worksheets[idx] = w
+		} else {
+			dedupeWorksheets[w.id] = len(dedupeWorksheets)
+			worksheets[dedupeWorksheets[w.id]] = w
+		}
+	}
+	worksheets = worksheets[:len(dedupeWorksheets)]
+
+	dedupeWorkspaces := make(map[string]int, len(workspaces))
+	for _, ws := range workspaces {
+		if idx, ok := dedupeWorkspaces[ws.id]; ok {
+			workspaces[idx] = ws
+		} else {
+			dedupeWorkspaces[ws.id] = len(dedupeWorkspaces)
+			workspaces[dedupeWorkspaces[ws.id]] = ws
+		}
+	}
+	workspaces = workspaces[:len(dedupeWorkspaces)]
+
+	dedupeSnippets := make(map[string]int, len(snippets))
+	for _, sn := range snippets {
+		if idx, ok := dedupeSnippets[sn.id]; ok {
+			snippets[idx] = sn
+		} else {
+			dedupeSnippets[sn.id] = len(dedupeSnippets)
+			snippets[dedupeSnippets[sn.id]] = sn
+		}
+	}
+	snippets = snippets[:len(dedupeSnippets)]
+
+	dedupeSettings := make(map[string]int, len(settings))
+	for _, st := range settings {
+		if idx, ok := dedupeSettings[st.key]; ok {
+			settings[idx] = st
+		} else {
+			dedupeSettings[st.key] = len(dedupeSettings)
+			settings[dedupeSettings[st.key]] = st
+		}
+	}
+	settings = settings[:len(dedupeSettings)]
+
+	dedupeVaultTables := make(map[string]int, len(vaultTables))
+	for _, vt := range vaultTables {
+		if idx, ok := dedupeVaultTables[vt.id]; ok {
+			vaultTables[idx] = vt
+		} else {
+			dedupeVaultTables[vt.id] = len(dedupeVaultTables)
+			vaultTables[dedupeVaultTables[vt.id]] = vt
+		}
+	}
+	vaultTables = vaultTables[:len(dedupeVaultTables)]
+
+	dedupeVaultEntries := make(map[string]int, len(vaultEntries))
+	for _, ve := range vaultEntries {
+		if idx, ok := dedupeVaultEntries[ve.id]; ok {
+			vaultEntries[idx] = ve
+		} else {
+			dedupeVaultEntries[ve.id] = len(dedupeVaultEntries)
+			vaultEntries[dedupeVaultEntries[ve.id]] = ve
+		}
+	}
+	vaultEntries = vaultEntries[:len(dedupeVaultEntries)]
+
+	// Prefetch all referenced FK IDs in 3 bulk queries instead of N+1 per-row checks.
+	var refFolderIDs []string
 	for _, f := range folders {
 		if f.parentID.Valid {
-			var owned int
-			if err := tx.QueryRowContext(ctx, `SELECT 1 FROM db.connection_folders WHERE id = $1 AND user_id = $2`, f.parentID.String, userID).Scan(&owned); err != nil {
-				if errors.Is(err, sql.ErrNoRows) {
-					f.parentID = sql.NullString{}
-				} else {
-					return nil, status.Errorf(codes.Internal, "failed to verify parent folder: %v", err)
-				}
+			refFolderIDs = append(refFolderIDs, f.parentID.String)
+		}
+	}
+	for _, c := range conns {
+		if c.folderID.Valid {
+			refFolderIDs = append(refFolderIDs, c.folderID.String)
+		}
+	}
+	ownedFolderIDs, err := prefetchOwnedIDs(ctx, tx, "db.connection_folders", userID, refFolderIDs)
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "failed to verify folder ownership: %v", err)
+	}
+
+	var refConnIDs []string
+	for _, w := range worksheets {
+		if w.connectionID.Valid {
+			refConnIDs = append(refConnIDs, w.connectionID.String)
+		}
+	}
+	for _, vt := range vaultTables {
+		if vt.connectionID.Valid {
+			refConnIDs = append(refConnIDs, vt.connectionID.String)
+		}
+	}
+	for _, ve := range vaultEntries {
+		if ve.connectionID.Valid {
+			refConnIDs = append(refConnIDs, ve.connectionID.String)
+		}
+	}
+	ownedConnIDs, err := prefetchOwnedIDs(ctx, tx, "db.connections", userID, refConnIDs)
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "failed to verify connection ownership: %v", err)
+	}
+
+	var refVaultTableIDs []string
+	for _, ve := range vaultEntries {
+		if ve.tableID.Valid {
+			refVaultTableIDs = append(refVaultTableIDs, ve.tableID.String)
+		}
+	}
+	ownedVaultTableIDs, err := prefetchOwnedIDs(ctx, tx, "db.vault_tables", userID, refVaultTableIDs)
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "failed to verify vault table ownership: %v", err)
+	}
+
+	// Upsert folders first so nested parent_id and connection folder_id references resolve cleanly.
+	batchFolderIDs := make(map[string]struct{}, len(folders))
+	for _, f := range folders {
+		batchFolderIDs[f.id] = struct{}{}
+	}
+	for i := range folders {
+		if folders[i].parentID.Valid {
+			pid := folders[i].parentID.String
+			_, inDB := ownedFolderIDs[pid]
+			_, inBatch := batchFolderIDs[pid]
+			if !inDB && !inBatch {
+				folders[i].parentID = sql.NullString{}
 			}
 		}
-		res, err := tx.ExecContext(ctx, `
-			INSERT INTO db.connection_folders (id, user_id, parent_id, encrypted_payload, revision, created_at, updated_at, deleted_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+	}
+	for start := 0; start < len(folders); start += syncUpsertBatchSize {
+		end := start + syncUpsertBatchSize
+		if end > len(folders) {
+			end = len(folders)
+		}
+		chunk := folders[start:end]
+		args := make([]any, 0, len(chunk)*8)
+		for _, f := range chunk {
+			args = append(args, f.id, userID, f.parentID, f.encryptedPayload, revision, f.createdAt, f.updatedAt, f.deletedAt)
+		}
+		q := `INSERT INTO db.connection_folders (id, user_id, parent_id, encrypted_payload, revision, created_at, updated_at, deleted_at) VALUES ` +
+			buildValuesPlaceholders(len(chunk), 8) + `
 			ON CONFLICT (id) DO UPDATE SET
 				parent_id = EXCLUDED.parent_id,
 				encrypted_payload = EXCLUDED.encrypted_payload,
 				revision = EXCLUDED.revision,
 				updated_at = EXCLUDED.updated_at,
 				deleted_at = EXCLUDED.deleted_at
-			WHERE db.connection_folders.user_id = EXCLUDED.user_id
-		`, f.id, userID, f.parentID, f.encryptedPayload, revision, f.createdAt, f.updatedAt, f.deletedAt)
+			WHERE db.connection_folders.user_id = EXCLUDED.user_id`
+		res, err := tx.ExecContext(ctx, q, args...)
 		if err != nil {
-			return nil, status.Errorf(codes.Internal, "failed to upsert connection folder: %v", err)
+			return nil, status.Errorf(codes.Internal, "failed to upsert connection folders: %v", err)
 		}
-		if affected, _ := res.RowsAffected(); affected == 0 {
+		if affected, _ := res.RowsAffected(); affected < int64(len(chunk)) {
 			return nil, status.Errorf(codes.PermissionDenied, "connection folder id belongs to another user")
 		}
 	}
+	for _, f := range folders {
+		ownedFolderIDs[f.id] = struct{}{}
+	}
 
-	for _, c := range conns {
-		if c.folderID.Valid {
-			var owned int
-			if err := tx.QueryRowContext(ctx, `SELECT 1 FROM db.connection_folders WHERE id = $1 AND user_id = $2`, c.folderID.String, userID).Scan(&owned); err != nil {
-				if errors.Is(err, sql.ErrNoRows) {
-					c.folderID = sql.NullString{}
-				} else {
-					return nil, status.Errorf(codes.Internal, "failed to verify connection folder: %v", err)
-				}
+	for i := range conns {
+		if conns[i].folderID.Valid {
+			if _, ok := ownedFolderIDs[conns[i].folderID.String]; !ok {
+				conns[i].folderID = sql.NullString{}
 			}
 		}
-		res, err := tx.ExecContext(ctx, `
-			INSERT INTO db.connections (id, user_id, folder_id, encrypted_payload, revision, created_at, updated_at, deleted_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+	}
+	for start := 0; start < len(conns); start += syncUpsertBatchSize {
+		end := start + syncUpsertBatchSize
+		if end > len(conns) {
+			end = len(conns)
+		}
+		chunk := conns[start:end]
+		args := make([]any, 0, len(chunk)*8)
+		for _, c := range chunk {
+			args = append(args, c.id, userID, c.folderID, c.encryptedPayload, revision, c.createdAt, c.updatedAt, c.deletedAt)
+		}
+		q := `INSERT INTO db.connections (id, user_id, folder_id, encrypted_payload, revision, created_at, updated_at, deleted_at) VALUES ` +
+			buildValuesPlaceholders(len(chunk), 8) + `
 			ON CONFLICT (id) DO UPDATE SET
 				folder_id = EXCLUDED.folder_id,
 				encrypted_payload = EXCLUDED.encrypted_payload,
 				revision = EXCLUDED.revision,
 				updated_at = EXCLUDED.updated_at,
 				deleted_at = EXCLUDED.deleted_at
-			WHERE db.connections.user_id = EXCLUDED.user_id
-		`, c.id, userID, c.folderID, c.encryptedPayload, revision, c.createdAt, c.updatedAt, c.deletedAt)
+			WHERE db.connections.user_id = EXCLUDED.user_id`
+		res, err := tx.ExecContext(ctx, q, args...)
 		if err != nil {
-			return nil, status.Errorf(codes.Internal, "failed to upsert connection: %v", err)
+			return nil, status.Errorf(codes.Internal, "failed to upsert connections: %v", err)
 		}
-		if affected, _ := res.RowsAffected(); affected == 0 {
+		if affected, _ := res.RowsAffected(); affected < int64(len(chunk)) {
 			return nil, status.Errorf(codes.PermissionDenied, "connection id belongs to another user")
 		}
 	}
+	for _, c := range conns {
+		ownedConnIDs[c.id] = struct{}{}
+	}
 
-	for _, w := range worksheets {
-		if w.connectionID.Valid {
-			var owned int
-			if err := tx.QueryRowContext(ctx, `SELECT 1 FROM db.connections WHERE id = $1 AND user_id = $2`, w.connectionID.String, userID).Scan(&owned); err != nil {
-				if errors.Is(err, sql.ErrNoRows) {
-					w.connectionID = sql.NullString{}
-				} else {
-					return nil, status.Errorf(codes.Internal, "failed to verify worksheet connection: %v", err)
-				}
+	for i := range worksheets {
+		if worksheets[i].connectionID.Valid {
+			if _, ok := ownedConnIDs[worksheets[i].connectionID.String]; !ok {
+				worksheets[i].connectionID = sql.NullString{}
 			}
 		}
-		res, err := tx.ExecContext(ctx, `
-			INSERT INTO db.worksheets (id, user_id, connection_id, encrypted_payload, revision, created_at, updated_at, deleted_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+	}
+	for start := 0; start < len(worksheets); start += syncUpsertBatchSize {
+		end := start + syncUpsertBatchSize
+		if end > len(worksheets) {
+			end = len(worksheets)
+		}
+		chunk := worksheets[start:end]
+		args := make([]any, 0, len(chunk)*8)
+		for _, w := range chunk {
+			args = append(args, w.id, userID, w.connectionID, w.encryptedPayload, revision, w.createdAt, w.updatedAt, w.deletedAt)
+		}
+		q := `INSERT INTO db.worksheets (id, user_id, connection_id, encrypted_payload, revision, created_at, updated_at, deleted_at) VALUES ` +
+			buildValuesPlaceholders(len(chunk), 8) + `
 			ON CONFLICT (id) DO UPDATE SET
 				connection_id = EXCLUDED.connection_id,
 				encrypted_payload = EXCLUDED.encrypted_payload,
 				revision = EXCLUDED.revision,
 				updated_at = EXCLUDED.updated_at,
 				deleted_at = EXCLUDED.deleted_at
-			WHERE db.worksheets.user_id = EXCLUDED.user_id
-		`, w.id, userID, w.connectionID, w.encryptedPayload, revision, w.createdAt, w.updatedAt, w.deletedAt)
+			WHERE db.worksheets.user_id = EXCLUDED.user_id`
+		res, err := tx.ExecContext(ctx, q, args...)
 		if err != nil {
-			return nil, status.Errorf(codes.Internal, "failed to upsert worksheet: %v", err)
+			return nil, status.Errorf(codes.Internal, "failed to upsert worksheets: %v", err)
 		}
-		if affected, _ := res.RowsAffected(); affected == 0 {
+		if affected, _ := res.RowsAffected(); affected < int64(len(chunk)) {
 			return nil, status.Errorf(codes.PermissionDenied, "worksheet id belongs to another user")
 		}
 	}
 
-	for _, ws := range workspaces {
-		res, err := tx.ExecContext(ctx, `
-			INSERT INTO db.workspaces (id, user_id, encrypted_payload, revision, created_at, updated_at, deleted_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7)
+	for start := 0; start < len(workspaces); start += syncUpsertBatchSize {
+		end := start + syncUpsertBatchSize
+		if end > len(workspaces) {
+			end = len(workspaces)
+		}
+		chunk := workspaces[start:end]
+		args := make([]any, 0, len(chunk)*7)
+		for _, ws := range chunk {
+			args = append(args, ws.id, userID, ws.encryptedPayload, revision, ws.createdAt, ws.updatedAt, ws.deletedAt)
+		}
+		q := `INSERT INTO db.workspaces (id, user_id, encrypted_payload, revision, created_at, updated_at, deleted_at) VALUES ` +
+			buildValuesPlaceholders(len(chunk), 7) + `
 			ON CONFLICT (id) DO UPDATE SET
 				encrypted_payload = EXCLUDED.encrypted_payload,
 				revision = EXCLUDED.revision,
 				updated_at = EXCLUDED.updated_at,
 				deleted_at = EXCLUDED.deleted_at
-			WHERE db.workspaces.user_id = EXCLUDED.user_id
-		`, ws.id, userID, ws.encryptedPayload, revision, ws.createdAt, ws.updatedAt, ws.deletedAt)
+			WHERE db.workspaces.user_id = EXCLUDED.user_id`
+		res, err := tx.ExecContext(ctx, q, args...)
 		if err != nil {
-			return nil, status.Errorf(codes.Internal, "failed to upsert workspace: %v", err)
+			return nil, status.Errorf(codes.Internal, "failed to upsert workspaces: %v", err)
 		}
-		if affected, _ := res.RowsAffected(); affected == 0 {
+		if affected, _ := res.RowsAffected(); affected < int64(len(chunk)) {
 			return nil, status.Errorf(codes.PermissionDenied, "workspace id belongs to another user")
 		}
 	}
 
-	for _, sn := range snippets {
-		res, err := tx.ExecContext(ctx, `
-			INSERT INTO db.query_snippets (id, user_id, encrypted_payload, revision, created_at, updated_at, deleted_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7)
+	for start := 0; start < len(snippets); start += syncUpsertBatchSize {
+		end := start + syncUpsertBatchSize
+		if end > len(snippets) {
+			end = len(snippets)
+		}
+		chunk := snippets[start:end]
+		args := make([]any, 0, len(chunk)*7)
+		for _, sn := range chunk {
+			args = append(args, sn.id, userID, sn.encryptedPayload, revision, sn.createdAt, sn.updatedAt, sn.deletedAt)
+		}
+		q := `INSERT INTO db.query_snippets (id, user_id, encrypted_payload, revision, created_at, updated_at, deleted_at) VALUES ` +
+			buildValuesPlaceholders(len(chunk), 7) + `
 			ON CONFLICT (id) DO UPDATE SET
 				encrypted_payload = EXCLUDED.encrypted_payload,
 				revision = EXCLUDED.revision,
 				updated_at = EXCLUDED.updated_at,
 				deleted_at = EXCLUDED.deleted_at
-			WHERE db.query_snippets.user_id = EXCLUDED.user_id
-		`, sn.id, userID, sn.encryptedPayload, revision, sn.createdAt, sn.updatedAt, sn.deletedAt)
+			WHERE db.query_snippets.user_id = EXCLUDED.user_id`
+		res, err := tx.ExecContext(ctx, q, args...)
 		if err != nil {
-			return nil, status.Errorf(codes.Internal, "failed to upsert query snippet: %v", err)
+			return nil, status.Errorf(codes.Internal, "failed to upsert query snippets: %v", err)
 		}
-		if affected, _ := res.RowsAffected(); affected == 0 {
+		if affected, _ := res.RowsAffected(); affected < int64(len(chunk)) {
 			return nil, status.Errorf(codes.PermissionDenied, "query snippet id belongs to another user")
 		}
 	}
 
-	for _, st := range settings {
-		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO db.settings (user_id, key, encrypted_payload, revision, updated_at, deleted_at)
-			VALUES ($1, $2, $3, $4, $5, $6)
+	for start := 0; start < len(settings); start += syncUpsertBatchSize {
+		end := start + syncUpsertBatchSize
+		if end > len(settings) {
+			end = len(settings)
+		}
+		chunk := settings[start:end]
+		args := make([]any, 0, len(chunk)*6)
+		for _, st := range chunk {
+			args = append(args, userID, st.key, st.encryptedPayload, revision, st.updatedAt, st.deletedAt)
+		}
+		q := `INSERT INTO db.settings (user_id, key, encrypted_payload, revision, updated_at, deleted_at) VALUES ` +
+			buildValuesPlaceholders(len(chunk), 6) + `
 			ON CONFLICT (user_id, key) DO UPDATE SET
 				encrypted_payload = EXCLUDED.encrypted_payload,
 				revision = EXCLUDED.revision,
 				updated_at = EXCLUDED.updated_at,
-				deleted_at = EXCLUDED.deleted_at
-		`, userID, st.key, st.encryptedPayload, revision, st.updatedAt, st.deletedAt); err != nil {
-			return nil, status.Errorf(codes.Internal, "failed to upsert setting: %v", err)
+				deleted_at = EXCLUDED.deleted_at`
+		if _, err := tx.ExecContext(ctx, q, args...); err != nil {
+			return nil, status.Errorf(codes.Internal, "failed to upsert settings: %v", err)
 		}
 	}
 
-	for _, vt := range vaultTables {
-		if vt.connectionID.Valid {
-			var owned int
-			if err := tx.QueryRowContext(ctx, `SELECT 1 FROM db.connections WHERE id = $1 AND user_id = $2`, vt.connectionID.String, userID).Scan(&owned); err != nil {
-				if errors.Is(err, sql.ErrNoRows) {
-					vt.connectionID = sql.NullString{}
-				} else {
-					return nil, status.Errorf(codes.Internal, "failed to verify vault table connection: %v", err)
-				}
+	for i := range vaultTables {
+		if vaultTables[i].connectionID.Valid {
+			if _, ok := ownedConnIDs[vaultTables[i].connectionID.String]; !ok {
+				vaultTables[i].connectionID = sql.NullString{}
 			}
 		}
-		res, err := tx.ExecContext(ctx, `
-			INSERT INTO db.vault_tables (id, user_id, connection_id, encrypted_payload, revision, created_at, updated_at, deleted_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+	}
+	for start := 0; start < len(vaultTables); start += syncUpsertBatchSize {
+		end := start + syncUpsertBatchSize
+		if end > len(vaultTables) {
+			end = len(vaultTables)
+		}
+		chunk := vaultTables[start:end]
+		args := make([]any, 0, len(chunk)*8)
+		for _, vt := range chunk {
+			args = append(args, vt.id, userID, vt.connectionID, vt.encryptedPayload, revision, vt.createdAt, vt.updatedAt, vt.deletedAt)
+		}
+		q := `INSERT INTO db.vault_tables (id, user_id, connection_id, encrypted_payload, revision, created_at, updated_at, deleted_at) VALUES ` +
+			buildValuesPlaceholders(len(chunk), 8) + `
 			ON CONFLICT (id) DO UPDATE SET
 				connection_id = EXCLUDED.connection_id,
 				encrypted_payload = EXCLUDED.encrypted_payload,
 				revision = EXCLUDED.revision,
 				updated_at = EXCLUDED.updated_at,
 				deleted_at = EXCLUDED.deleted_at
-			WHERE db.vault_tables.user_id = EXCLUDED.user_id
-		`, vt.id, userID, vt.connectionID, vt.encryptedPayload, revision, vt.createdAt, vt.updatedAt, vt.deletedAt)
+			WHERE db.vault_tables.user_id = EXCLUDED.user_id`
+		res, err := tx.ExecContext(ctx, q, args...)
 		if err != nil {
-			return nil, status.Errorf(codes.Internal, "failed to upsert vault table: %v", err)
+			return nil, status.Errorf(codes.Internal, "failed to upsert vault tables: %v", err)
 		}
-		if affected, _ := res.RowsAffected(); affected == 0 {
+		if affected, _ := res.RowsAffected(); affected < int64(len(chunk)) {
 			return nil, status.Errorf(codes.PermissionDenied, "vault table id belongs to another user")
 		}
 	}
+	for _, vt := range vaultTables {
+		ownedVaultTableIDs[vt.id] = struct{}{}
+	}
 
-	for _, ve := range vaultEntries {
-		if ve.connectionID.Valid {
-			var owned int
-			if err := tx.QueryRowContext(ctx, `SELECT 1 FROM db.connections WHERE id = $1 AND user_id = $2`, ve.connectionID.String, userID).Scan(&owned); err != nil {
-				if errors.Is(err, sql.ErrNoRows) {
-					ve.connectionID = sql.NullString{}
-				} else {
-					return nil, status.Errorf(codes.Internal, "failed to verify vault entry connection: %v", err)
-				}
+	for i := range vaultEntries {
+		if vaultEntries[i].connectionID.Valid {
+			if _, ok := ownedConnIDs[vaultEntries[i].connectionID.String]; !ok {
+				vaultEntries[i].connectionID = sql.NullString{}
 			}
 		}
-		if ve.tableID.Valid {
-			var owned int
-			if err := tx.QueryRowContext(ctx, `SELECT 1 FROM db.vault_tables WHERE id = $1 AND user_id = $2`, ve.tableID.String, userID).Scan(&owned); err != nil {
-				if errors.Is(err, sql.ErrNoRows) {
-					ve.tableID = sql.NullString{}
-				} else {
-					return nil, status.Errorf(codes.Internal, "failed to verify vault entry table: %v", err)
-				}
+		if vaultEntries[i].tableID.Valid {
+			if _, ok := ownedVaultTableIDs[vaultEntries[i].tableID.String]; !ok {
+				vaultEntries[i].tableID = sql.NullString{}
 			}
 		}
-		res, err := tx.ExecContext(ctx, `
-			INSERT INTO db.vault_entries (id, user_id, connection_id, table_id, encrypted_payload, revision, created_at, updated_at, deleted_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+	}
+	for start := 0; start < len(vaultEntries); start += syncUpsertBatchSize {
+		end := start + syncUpsertBatchSize
+		if end > len(vaultEntries) {
+			end = len(vaultEntries)
+		}
+		chunk := vaultEntries[start:end]
+		args := make([]any, 0, len(chunk)*9)
+		for _, ve := range chunk {
+			args = append(args, ve.id, userID, ve.connectionID, ve.tableID, ve.encryptedPayload, revision, ve.createdAt, ve.updatedAt, ve.deletedAt)
+		}
+		q := `INSERT INTO db.vault_entries (id, user_id, connection_id, table_id, encrypted_payload, revision, created_at, updated_at, deleted_at) VALUES ` +
+			buildValuesPlaceholders(len(chunk), 9) + `
 			ON CONFLICT (id) DO UPDATE SET
 				connection_id = EXCLUDED.connection_id,
 				table_id = EXCLUDED.table_id,
@@ -677,12 +941,12 @@ func (h *SyncHandler) PushSync(ctx context.Context, req *kodadbv1.PushSyncReques
 				revision = EXCLUDED.revision,
 				updated_at = EXCLUDED.updated_at,
 				deleted_at = EXCLUDED.deleted_at
-			WHERE db.vault_entries.user_id = EXCLUDED.user_id
-		`, ve.id, userID, ve.connectionID, ve.tableID, ve.encryptedPayload, revision, ve.createdAt, ve.updatedAt, ve.deletedAt)
+			WHERE db.vault_entries.user_id = EXCLUDED.user_id`
+		res, err := tx.ExecContext(ctx, q, args...)
 		if err != nil {
-			return nil, status.Errorf(codes.Internal, "failed to upsert vault entry: %v", err)
+			return nil, status.Errorf(codes.Internal, "failed to upsert vault entries: %v", err)
 		}
-		if affected, _ := res.RowsAffected(); affected == 0 {
+		if affected, _ := res.RowsAffected(); affected < int64(len(chunk)) {
 			return nil, status.Errorf(codes.PermissionDenied, "vault entry id belongs to another user")
 		}
 	}
@@ -731,13 +995,31 @@ func (h *SyncHandler) PullSync(ctx context.Context, req *kodadbv1.PullSyncReques
 		return resp, nil
 	}
 
+	// Fetch at most pullSyncPageLimit+1 rows per table to bound RAM and payload size.
+	const fetchLimit = pullSyncPageLimit + 1
+	hasOverflow := false
+	safeCutoff := currentRev
+	trackOverflow := func(n int, revAt func(int) int64) {
+		if n <= pullSyncPageLimit {
+			return
+		}
+		lastRev := revAt(pullSyncPageLimit - 1)
+		if lastRev < safeCutoff {
+			safeCutoff = lastRev
+			hasOverflow = true
+		} else if !hasOverflow {
+			hasOverflow = true
+		}
+	}
+
 	// Folders
 	rows, err := h.db.QueryContext(ctx, `
 		SELECT id, parent_id, encrypted_payload, revision, created_at, updated_at, deleted_at
 		FROM db.connection_folders
 		WHERE user_id = $1 AND revision > $2
 		ORDER BY revision ASC, created_at ASC
-	`, userID, sinceRev)
+		LIMIT $3
+	`, userID, sinceRev, fetchLimit)
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "failed to pull connection folders: %v", err)
 	}
@@ -762,6 +1044,7 @@ func (h *SyncHandler) PullSync(ctx context.Context, req *kodadbv1.PullSyncReques
 		})
 	}
 	_ = rows.Close()
+	trackOverflow(len(resp.ConnectionFolders), func(i int) int64 { return resp.ConnectionFolders[i].GetRevision() })
 
 	// Connections
 	rows, err = h.db.QueryContext(ctx, `
@@ -769,7 +1052,8 @@ func (h *SyncHandler) PullSync(ctx context.Context, req *kodadbv1.PullSyncReques
 		FROM db.connections
 		WHERE user_id = $1 AND revision > $2
 		ORDER BY revision ASC, created_at ASC
-	`, userID, sinceRev)
+		LIMIT $3
+	`, userID, sinceRev, fetchLimit)
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "failed to pull connections: %v", err)
 	}
@@ -794,6 +1078,7 @@ func (h *SyncHandler) PullSync(ctx context.Context, req *kodadbv1.PullSyncReques
 		})
 	}
 	_ = rows.Close()
+	trackOverflow(len(resp.Connections), func(i int) int64 { return resp.Connections[i].GetRevision() })
 
 	// Worksheets
 	rows, err = h.db.QueryContext(ctx, `
@@ -801,7 +1086,8 @@ func (h *SyncHandler) PullSync(ctx context.Context, req *kodadbv1.PullSyncReques
 		FROM db.worksheets
 		WHERE user_id = $1 AND revision > $2
 		ORDER BY revision ASC, created_at ASC
-	`, userID, sinceRev)
+		LIMIT $3
+	`, userID, sinceRev, fetchLimit)
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "failed to pull worksheets: %v", err)
 	}
@@ -826,6 +1112,7 @@ func (h *SyncHandler) PullSync(ctx context.Context, req *kodadbv1.PullSyncReques
 		})
 	}
 	_ = rows.Close()
+	trackOverflow(len(resp.Worksheets), func(i int) int64 { return resp.Worksheets[i].GetRevision() })
 
 	// Workspaces
 	rows, err = h.db.QueryContext(ctx, `
@@ -833,7 +1120,8 @@ func (h *SyncHandler) PullSync(ctx context.Context, req *kodadbv1.PullSyncReques
 		FROM db.workspaces
 		WHERE user_id = $1 AND revision > $2
 		ORDER BY revision ASC, created_at ASC
-	`, userID, sinceRev)
+		LIMIT $3
+	`, userID, sinceRev, fetchLimit)
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "failed to pull workspaces: %v", err)
 	}
@@ -856,6 +1144,7 @@ func (h *SyncHandler) PullSync(ctx context.Context, req *kodadbv1.PullSyncReques
 		})
 	}
 	_ = rows.Close()
+	trackOverflow(len(resp.Workspaces), func(i int) int64 { return resp.Workspaces[i].GetRevision() })
 
 	// Query snippets
 	rows, err = h.db.QueryContext(ctx, `
@@ -863,7 +1152,8 @@ func (h *SyncHandler) PullSync(ctx context.Context, req *kodadbv1.PullSyncReques
 		FROM db.query_snippets
 		WHERE user_id = $1 AND revision > $2
 		ORDER BY revision ASC, created_at ASC
-	`, userID, sinceRev)
+		LIMIT $3
+	`, userID, sinceRev, fetchLimit)
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "failed to pull query snippets: %v", err)
 	}
@@ -886,6 +1176,7 @@ func (h *SyncHandler) PullSync(ctx context.Context, req *kodadbv1.PullSyncReques
 		})
 	}
 	_ = rows.Close()
+	trackOverflow(len(resp.QuerySnippets), func(i int) int64 { return resp.QuerySnippets[i].GetRevision() })
 
 	// Settings
 	rows, err = h.db.QueryContext(ctx, `
@@ -893,7 +1184,8 @@ func (h *SyncHandler) PullSync(ctx context.Context, req *kodadbv1.PullSyncReques
 		FROM db.settings
 		WHERE user_id = $1 AND revision > $2
 		ORDER BY revision ASC, key ASC
-	`, userID, sinceRev)
+		LIMIT $3
+	`, userID, sinceRev, fetchLimit)
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "failed to pull settings: %v", err)
 	}
@@ -915,6 +1207,7 @@ func (h *SyncHandler) PullSync(ctx context.Context, req *kodadbv1.PullSyncReques
 		})
 	}
 	_ = rows.Close()
+	trackOverflow(len(resp.Settings), func(i int) int64 { return resp.Settings[i].GetRevision() })
 
 	// Vault tables
 	rows, err = h.db.QueryContext(ctx, `
@@ -922,7 +1215,8 @@ func (h *SyncHandler) PullSync(ctx context.Context, req *kodadbv1.PullSyncReques
 		FROM db.vault_tables
 		WHERE user_id = $1 AND revision > $2
 		ORDER BY revision ASC, created_at ASC
-	`, userID, sinceRev)
+		LIMIT $3
+	`, userID, sinceRev, fetchLimit)
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "failed to pull vault tables: %v", err)
 	}
@@ -947,6 +1241,7 @@ func (h *SyncHandler) PullSync(ctx context.Context, req *kodadbv1.PullSyncReques
 		})
 	}
 	_ = rows.Close()
+	trackOverflow(len(resp.VaultTables), func(i int) int64 { return resp.VaultTables[i].GetRevision() })
 
 	// Vault entries
 	rows, err = h.db.QueryContext(ctx, `
@@ -954,7 +1249,8 @@ func (h *SyncHandler) PullSync(ctx context.Context, req *kodadbv1.PullSyncReques
 		FROM db.vault_entries
 		WHERE user_id = $1 AND revision > $2
 		ORDER BY revision ASC, created_at ASC
-	`, userID, sinceRev)
+		LIMIT $3
+	`, userID, sinceRev, fetchLimit)
 	if err != nil {
 		return nil, status.Errorf(codes.Internal, "failed to pull vault entries: %v", err)
 	}
@@ -980,6 +1276,27 @@ func (h *SyncHandler) PullSync(ctx context.Context, req *kodadbv1.PullSyncReques
 		})
 	}
 	_ = rows.Close()
+	trackOverflow(len(resp.VaultEntries), func(i int) int64 { return resp.VaultEntries[i].GetRevision() })
+
+	if hasOverflow {
+		// Trim all slices to safeCutoff so the next pull from resp.Revision resumes cleanly without skipping rows.
+		trim := func(n int, revAt func(int) int64) int {
+			cut := n
+			for cut > 0 && revAt(cut-1) > safeCutoff {
+				cut--
+			}
+			return cut
+		}
+		resp.ConnectionFolders = resp.ConnectionFolders[:trim(len(resp.ConnectionFolders), func(i int) int64 { return resp.ConnectionFolders[i].GetRevision() })]
+		resp.Connections = resp.Connections[:trim(len(resp.Connections), func(i int) int64 { return resp.Connections[i].GetRevision() })]
+		resp.Worksheets = resp.Worksheets[:trim(len(resp.Worksheets), func(i int) int64 { return resp.Worksheets[i].GetRevision() })]
+		resp.Workspaces = resp.Workspaces[:trim(len(resp.Workspaces), func(i int) int64 { return resp.Workspaces[i].GetRevision() })]
+		resp.QuerySnippets = resp.QuerySnippets[:trim(len(resp.QuerySnippets), func(i int) int64 { return resp.QuerySnippets[i].GetRevision() })]
+		resp.Settings = resp.Settings[:trim(len(resp.Settings), func(i int) int64 { return resp.Settings[i].GetRevision() })]
+		resp.VaultTables = resp.VaultTables[:trim(len(resp.VaultTables), func(i int) int64 { return resp.VaultTables[i].GetRevision() })]
+		resp.VaultEntries = resp.VaultEntries[:trim(len(resp.VaultEntries), func(i int) int64 { return resp.VaultEntries[i].GetRevision() })]
+		resp.Revision = safeCutoff
+	}
 
 	return resp, nil
 }

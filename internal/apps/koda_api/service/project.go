@@ -865,6 +865,9 @@ func (s *projectService) UpsertEnvironment(ctx context.Context, projectID, userI
 		log.Error().Err(err).Str("project_id", projectID).Str("env_id", env.ID).Msg("Failed to upsert environment")
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to save environment", err)
 	}
+	if s.readCache != nil {
+		s.readCache.InvalidateProject(ctx, projectID)
+	}
 
 	saved, err := s.projectRepo.GetEnvironmentByID(ctx, env.ID)
 	if err != nil {
@@ -962,6 +965,9 @@ func (s *projectService) SyncEnvironments(ctx context.Context, projectID, userID
 		log.Error().Err(err).Str("project_id", projectID).Msg("Failed to sync environments")
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to sync environments", err)
 	}
+	if s.readCache != nil {
+		s.readCache.InvalidateProject(ctx, projectID)
+	}
 
 	return s.projectRepo.GetEnvironmentsByProject(ctx, projectID)
 }
@@ -1043,6 +1049,9 @@ func (s *projectService) UpsertFolder(ctx context.Context, projectID, userID str
 	if err := s.projectRepo.UpsertFolder(ctx, folder); err != nil {
 		log.Error().Err(err).Str("project_id", projectID).Str("folder_id", folder.ID).Msg("Failed to upsert folder")
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to upsert folder", err)
+	}
+	if s.readCache != nil {
+		s.readCache.InvalidateProject(ctx, projectID)
 	}
 
 	return s.projectRepo.GetFolderByID(ctx, folder.ID)
@@ -1128,6 +1137,9 @@ func (s *projectService) SyncFolders(ctx context.Context, projectID, userID stri
 	if err := s.projectRepo.SyncFolders(ctx, projectID, folders); err != nil {
 		log.Error().Err(err).Str("project_id", projectID).Msg("Failed to sync folders")
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to sync folders", err)
+	}
+	if s.readCache != nil {
+		s.readCache.InvalidateProject(ctx, projectID)
 	}
 
 	return s.projectRepo.GetFoldersByProject(ctx, projectID)
@@ -1217,6 +1229,9 @@ func (s *projectService) UpsertRequest(ctx context.Context, projectID, userID st
 		log.Error().Err(err).Str("project_id", projectID).Str("request_id", req.ID).Msg("Failed to upsert request")
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to upsert request", err)
 	}
+	if s.readCache != nil {
+		s.readCache.InvalidateProject(ctx, projectID)
+	}
 
 	return s.projectRepo.GetRequestByID(ctx, req.ID)
 }
@@ -1301,6 +1316,9 @@ func (s *projectService) SyncRequests(ctx context.Context, projectID, userID str
 	if err := s.projectRepo.SyncRequests(ctx, projectID, requests); err != nil {
 		log.Error().Err(err).Str("project_id", projectID).Msg("Failed to sync requests")
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to sync requests", err)
+	}
+	if s.readCache != nil {
+		s.readCache.InvalidateProject(ctx, projectID)
 	}
 
 	return s.projectRepo.GetRequestsByProject(ctx, projectID)

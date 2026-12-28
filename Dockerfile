@@ -55,6 +55,9 @@ COPY --from=builder --chown=appuser:appuser /workspace/.env /app/.env
 # Use non-root user
 USER appuser
 
+# Soft memory limit for Go GC (override via container env to ~80-90% of RAM limit)
+ENV GOMEMLIMIT=512MiB
+
 # Expose HTTP (8080) and gRPC (50051) ports
 EXPOSE 8080 50051
 

@@ -2,7 +2,6 @@ package eventbus
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 	"sync"
@@ -13,6 +12,7 @@ import (
 	pb "github.com/kodahq-cloud/proto/gen/go/koda-api/v1"
 	"github.com/redis/go-redis/v9"
 	"github.com/rs/zerolog/log"
+	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -45,7 +45,7 @@ func NewRedisEventBus(client *redis.Client) ports.EventBus {
 
 func (b *redisEventBus) PublishWorkspaceEvent(ctx context.Context, workspaceID string, event *pb.WorkspaceEvent) error {
 	channel := fmt.Sprintf("koda-api:workspace:%s:events", workspaceID)
-	data, err := json.Marshal(event)
+	data, err := proto.Marshal(event)
 	if err != nil {
 		return fmt.Errorf("failed to marshal workspace event: %w", err)
 	}
@@ -78,8 +78,8 @@ func (b *redisEventBus) runWorkspaceMultiplexer(pubsub *redis.PubSub) {
 		ch := pubsub.Channel()
 		for msg := range ch {
 			var event pb.WorkspaceEvent
-			if err := json.Unmarshal([]byte(msg.Payload), &event); err != nil {
-				log.Warn().Err(err).Str("payload", msg.Payload).Msg("Failed to unmarshal workspace event from pubsub")
+			if err := proto.Unmarshal([]byte(msg.Payload), &event); err != nil {
+				log.Warn().Err(err).Msg("Failed to unmarshal workspace event from pubsub")
 				continue
 			}
 
@@ -149,17 +149,12 @@ func (b *redisEventBus) SubscribeWorkspaceEvents(ctx context.Context, workspaceI
 		})
 	}
 
-	go func() {
-		<-ctx.Done()
-		cleanup()
-	}()
-
 	return outChan, cleanup, nil
 }
 
 func (b *redisEventBus) PublishChatMessage(ctx context.Context, projectID string, msg *pb.ChatMessage) error {
 	channel := fmt.Sprintf("koda-api:project:%s:chat", projectID)
-	data, err := json.Marshal(msg)
+	data, err := proto.Marshal(msg)
 	if err != nil {
 		return fmt.Errorf("failed to marshal chat message: %w", err)
 	}
@@ -192,8 +187,8 @@ func (b *redisEventBus) runChatMultiplexer(pubsub *redis.PubSub) {
 		ch := pubsub.Channel()
 		for msg := range ch {
 			var chatMsg pb.ChatMessage
-			if err := json.Unmarshal([]byte(msg.Payload), &chatMsg); err != nil {
-				log.Warn().Err(err).Str("payload", msg.Payload).Msg("Failed to unmarshal chat message from pubsub")
+			if err := proto.Unmarshal([]byte(msg.Payload), &chatMsg); err != nil {
+				log.Warn().Err(err).Msg("Failed to unmarshal chat message from pubsub")
 				continue
 			}
 
@@ -257,11 +252,6 @@ func (b *redisEventBus) SubscribeChatMessages(ctx context.Context, projectID str
 			close(outChan)
 		})
 	}
-
-	go func() {
-		<-ctx.Done()
-		cleanup()
-	}()
 
 	return outChan, cleanup, nil
 }
