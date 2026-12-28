@@ -425,25 +425,12 @@ func (s *workspaceService) CreateWorkspaceWithDEK(ctx context.Context, userID, n
 	return ws, nil
 }
 
-func (s *workspaceService) DeleteWorkspace(ctx context.Context, workspaceID, userID, password string) error {
+func (s *workspaceService) DeleteWorkspace(ctx context.Context, workspaceID, userID, _ string) error {
 	workspaceID = strings.TrimSpace(workspaceID)
 	userID = strings.TrimSpace(userID)
-	password = strings.TrimSpace(password)
 
-	if workspaceID == "" || userID == "" || password == "" {
+	if workspaceID == "" || userID == "" {
 		return domain.ErrInvalidInput
-	}
-
-	user, err := s.userRepo.FindByID(ctx, userID)
-	if err != nil {
-		if errors.Is(err, domain.ErrUserNotFound) {
-			return domain.ErrUnauthorized
-		}
-		return utils.NewAppError(http.StatusInternalServerError, "failed to verify user", err)
-	}
-
-	if err := security.CheckPassword(password, user.Password); err != nil {
-		return domain.ErrInvalidCredentials
 	}
 
 	member, err := s.workspaceRepo.GetWorkspaceUser(ctx, workspaceID, userID)
@@ -473,6 +460,14 @@ func (s *workspaceService) DeleteWorkspace(ctx context.Context, workspaceID, use
 	}
 	if activeCount <= 1 {
 		return utils.NewAppError(http.StatusBadRequest, "cannot delete your last remaining workspace", domain.ErrInvalidInput)
+	}
+
+	user, err := s.userRepo.FindByID(ctx, userID)
+	if err != nil {
+		if errors.Is(err, domain.ErrUserNotFound) {
+			return domain.ErrUnauthorized
+		}
+		return utils.NewAppError(http.StatusInternalServerError, "failed to verify user", err)
 	}
 	if err := user.EnsureProActive(); err != nil {
 		return err
