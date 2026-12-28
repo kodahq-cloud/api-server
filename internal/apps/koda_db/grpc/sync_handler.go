@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	kodaapiports "github.com/kodahq-cloud/api-server/internal/apps/koda_api/ports"
 	"github.com/kodahq-cloud/api-server/internal/platform/domain"
+	platformports "github.com/kodahq-cloud/api-server/internal/platform/ports"
 	kodaapiv1 "github.com/kodahq-cloud/proto/gen/go/koda-api/v1"
 	kodadbv1 "github.com/kodahq-cloud/proto/gen/go/koda-db/v1"
 
@@ -91,11 +92,12 @@ func buildValuesPlaceholders(rowCount, colCount int) string {
 type SyncHandler struct {
 	kodadbv1.UnimplementedKodaDBSyncServiceServer
 	db       *sqlx.DB
+	userRepo platformports.UserRepository
 	eventBus kodaapiports.EventBus
 }
 
-func NewSyncHandler(db *sqlx.DB, eventBus kodaapiports.EventBus) *SyncHandler {
-	return &SyncHandler{db: db, eventBus: eventBus}
+func NewSyncHandler(db *sqlx.DB, userRepo platformports.UserRepository, eventBus kodaapiports.EventBus) *SyncHandler {
+	return &SyncHandler{db: db, userRepo: userRepo, eventBus: eventBus}
 }
 
 func (h *SyncHandler) publishDBSyncEvent(ctx context.Context, userID string, revision int64) {
@@ -139,6 +141,26 @@ func RegisterServices(s *grpc.Server, handler *SyncHandler) {
 	if handler != nil {
 		kodadbv1.RegisterKodaDBSyncServiceServer(s, handler)
 	}
+}
+
+func (h *SyncHandler) requireActiveProUser(ctx context.Context) (string, error) {
+	userID, err := requireUserID(ctx)
+	if err != nil {
+		return "", err
+	}
+	if h.userRepo != nil {
+		user, err := h.userRepo.FindByID(ctx, userID)
+		if err != nil {
+			return "", status.Errorf(codes.Internal, "failed to load user: %v", err)
+		}
+		if err := user.EnsureProActive(); err != nil {
+			if errors.Is(err, domain.ErrUserSubscriptionExpired) {
+				return "", status.Errorf(codes.PermissionDenied, "pro subscription expired")
+			}
+			return "", status.Errorf(codes.PermissionDenied, "pro subscription required for cloud sync")
+		}
+	}
+	return userID, nil
 }
 
 func requireUserID(ctx context.Context) (string, error) {
@@ -209,7 +231,7 @@ func formatNullTime(nt sql.NullTime) string {
 }
 
 func (h *SyncHandler) PushConfig(ctx context.Context, req *kodadbv1.PushConfigRequest) (*kodadbv1.PushConfigResponse, error) {
-	userID, err := requireUserID(ctx)
+	userID, err := h.requireActiveProUser(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -239,7 +261,7 @@ func (h *SyncHandler) PushConfig(ctx context.Context, req *kodadbv1.PushConfigRe
 }
 
 func (h *SyncHandler) PullConfig(ctx context.Context, _ *kodadbv1.PullConfigRequest) (*kodadbv1.PullConfigResponse, error) {
-	userID, err := requireUserID(ctx)
+	userID, err := h.requireActiveProUser(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -489,7 +511,7 @@ func validatePushSyncRequest(req *kodadbv1.PushSyncRequest, now time.Time) (
 }
 
 func (h *SyncHandler) PushSync(ctx context.Context, req *kodadbv1.PushSyncRequest) (*kodadbv1.PushSyncResponse, error) {
-	userID, err := requireUserID(ctx)
+	userID, err := h.requireActiveProUser(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -964,7 +986,7 @@ func (h *SyncHandler) PushSync(ctx context.Context, req *kodadbv1.PushSyncReques
 }
 
 func (h *SyncHandler) PullSync(ctx context.Context, req *kodadbv1.PullSyncRequest) (*kodadbv1.PullSyncResponse, error) {
-	userID, err := requireUserID(ctx)
+	userID, err := h.requireActiveProUser(ctx)
 	if err != nil {
 		return nil, err
 	}

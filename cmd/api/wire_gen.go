@@ -162,7 +162,7 @@ func InitializeApplication(cfg *config.Config) (*Application, error) {
 	chatHandler := grpc2.NewChatHandler(chatService, eventBus)
 	grpcReleaseHandler := grpc.NewReleaseHandler(releaseService)
 	grpcFeedbackHandler := grpc.NewFeedbackHandler(feedbackService)
-	dbSyncHandler := kodadbgrpc.NewSyncHandler(db, eventBus)
+	dbSyncHandler := kodadbgrpc.NewSyncHandler(db, userRepository, eventBus)
 	termSyncHandler := kodatermgrpc.NewSyncHandler(db, userRepository, eventBus)
 	server, err := grpc3.NewServer(cfg, tokenMaker, grpcAuthHandler, grpcWorkspaceHandler, grpcProjectHandler, grpcInvoiceHandler, eventHandler, chatHandler, grpcReleaseHandler, grpcFeedbackHandler, dbSyncHandler, termSyncHandler, sessionValidator)
 	if err != nil {
