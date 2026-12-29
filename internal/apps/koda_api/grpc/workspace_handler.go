@@ -701,3 +701,67 @@ func domainWorkspaceWithUserToPB(ws *domain.WorkspaceWithUser) *pb.Workspace {
 		UpdatedAt:          ws.UpdatedAt.UTC().Format(time.RFC3339),
 	}
 }
+
+func (h *WorkspaceHandler) GetUserResourceAccess(ctx context.Context, req *pb.GetUserResourceAccessRequest) (*pb.GetUserResourceAccessResponse, error) {
+	payload, ok := platformdomain.GetAuthPayload(ctx)
+	if !ok || payload == nil || payload.UserID == "" {
+		return nil, status.Errorf(codes.Unauthenticated, "unauthorized")
+	}
+
+	res, err := h.workspaceService.GetUserResourceAccess(ctx, req.GetWorkspaceId(), payload.UserID, req.GetTargetUserId(), req.GetResourceType())
+	if err != nil {
+		return nil, platformgrpc.ToStatusError(err)
+	}
+
+	pbItems := make([]*pb.ResourceAccessItem, 0, len(res.Items))
+	for _, it := range res.Items {
+		pbItems = append(pbItems, &pb.ResourceAccessItem{
+			ResourceType: it.ResourceType,
+			ResourceId:   it.ResourceID,
+			HasAccess:    it.HasAccess,
+			Role:         it.Role,
+		})
+	}
+	return &pb.GetUserResourceAccessResponse{
+		WorkspaceId:  res.WorkspaceID,
+		TargetUserId: res.TargetUserID,
+		Items:        pbItems,
+		CanManage:    res.CanManage,
+	}, nil
+}
+
+func (h *WorkspaceHandler) SetUserResourceAccess(ctx context.Context, req *pb.SetUserResourceAccessRequest) (*pb.SetUserResourceAccessResponse, error) {
+	payload, ok := platformdomain.GetAuthPayload(ctx)
+	if !ok || payload == nil || payload.UserID == "" {
+		return nil, status.Errorf(codes.Unauthenticated, "unauthorized")
+	}
+
+	assignments := make([]*domain.ResourceAccessItem, 0, len(req.GetAssignments()))
+	for _, a := range req.GetAssignments() {
+		assignments = append(assignments, &domain.ResourceAccessItem{
+			ResourceType: a.GetResourceType(),
+			ResourceID:   a.GetResourceId(),
+			HasAccess:    a.GetHasAccess(),
+			Role:         a.GetRole(),
+		})
+	}
+
+	updated, err := h.workspaceService.SetUserResourceAccess(ctx, req.GetWorkspaceId(), payload.UserID, req.GetTargetUserId(), assignments)
+	if err != nil {
+		return nil, platformgrpc.ToStatusError(err)
+	}
+
+	pbItems := make([]*pb.ResourceAccessItem, 0, len(updated))
+	for _, it := range updated {
+		pbItems = append(pbItems, &pb.ResourceAccessItem{
+			ResourceType: it.ResourceType,
+			ResourceId:   it.ResourceID,
+			HasAccess:    it.HasAccess,
+			Role:         it.Role,
+		})
+	}
+	return &pb.SetUserResourceAccessResponse{
+		Message: "Resource access updated",
+		Items:   pbItems,
+	}, nil
+}

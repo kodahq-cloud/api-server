@@ -122,3 +122,20 @@ type WorkspaceInvitation struct {
 	ExpiresAtUnix int64           `json:"expires_at_unix,omitempty"`
 	IsExpired     bool            `json:"is_expired"`
 }
+
+// ResourceAccessItem represents a member's access rule for a workspace resource
+// (e.g., folder, connection, host, project).
+type ResourceAccessItem struct {
+	ResourceType string `db:"resource_type" json:"resource_type"`
+	ResourceID   string `db:"resource_id" json:"resource_id"`
+	HasAccess    bool   `db:"has_access" json:"has_access"`
+	Role         string `db:"role" json:"role"`
+}
+
+// UserResourceAccessResult contains a member's resource ACLs plus whether caller can manage them.
+type UserResourceAccessResult struct {
+	WorkspaceID  string                `json:"workspace_id"`
+	TargetUserID string                `json:"target_user_id"`
+	Items        []*ResourceAccessItem `json:"items"`
+	CanManage    bool                  `json:"can_manage"`
+}

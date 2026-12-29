@@ -23,6 +23,8 @@ type WorkspaceRepository interface {
 	HardDeleteExpiredWorkspaces(ctx context.Context, cutoff time.Time) (int64, error)
 	CountUserActiveWorkspaces(ctx context.Context, userID string) (int, error)
 	ListTrashedWorkspaces(ctx context.Context, userID string, cutoff time.Time) ([]*domain.WorkspaceWithUser, error)
+	GetUserResourceAccess(ctx context.Context, workspaceID, targetUserID, resourceType string) ([]*domain.ResourceAccessItem, error)
+	SetUserResourceAccess(ctx context.Context, workspaceID, targetUserID string, items []*domain.ResourceAccessItem) error
 }
 
 type WorkspaceService interface {
@@ -47,4 +49,6 @@ type WorkspaceService interface {
 	HardDeleteExpiredWorkspaces(ctx context.Context) (int64, error)
 	ListTrashedWorkspaces(ctx context.Context, userID string) ([]*domain.WorkspaceWithUser, error)
 	RestoreWorkspace(ctx context.Context, workspaceID, userID string) (*domain.WorkspaceWithUser, error)
+	GetUserResourceAccess(ctx context.Context, workspaceID, currentUserID, targetUserID, resourceType string) (*domain.UserResourceAccessResult, error)
+	SetUserResourceAccess(ctx context.Context, workspaceID, currentUserID, targetUserID string, items []*domain.ResourceAccessItem) ([]*domain.ResourceAccessItem, error)
 }

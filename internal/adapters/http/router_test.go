@@ -169,6 +169,12 @@ func (d *dummyWorkspaceService) GetTeams(ctx context.Context, workspaceID, userI
 		},
 	}, nil
 }
+func (d *dummyWorkspaceService) GetUserResourceAccess(ctx context.Context, workspaceID, currentUserID, targetUserID, resourceType string) (*domain.UserResourceAccessResult, error) {
+	return &domain.UserResourceAccessResult{Items: []*domain.ResourceAccessItem{}}, nil
+}
+func (d *dummyWorkspaceService) SetUserResourceAccess(ctx context.Context, workspaceID, currentUserID, targetUserID string, items []*domain.ResourceAccessItem) ([]*domain.ResourceAccessItem, error) {
+	return items, nil
+}
 
 type dummyProjectService struct{}
 

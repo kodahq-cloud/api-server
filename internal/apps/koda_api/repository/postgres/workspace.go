@@ -537,3 +537,60 @@ func (r *workspaceRepository) GetPendingInvitations(ctx context.Context, userID 
 
 	return invitations, nil
 }
+
+func (r *workspaceRepository) GetUserResourceAccess(ctx context.Context, workspaceID, targetUserID, resourceType string) ([]*domain.ResourceAccessItem, error) {
+	b := r.builder.
+		Select("resource_type", "resource_id", "has_access", "role").
+		From("api.workspace_resource_access").
+		Where(sq.Eq{"workspace_id": workspaceID, "user_id": targetUserID})
+	if resourceType != "" {
+		b = b.Where(sq.Eq{"resource_type": resourceType})
+	}
+	query, args, err := b.ToSql()
+	if err != nil {
+		return nil, fmt.Errorf("failed to build select resource access query: %w", err)
+	}
+
+	var items []*domain.ResourceAccessItem
+	if err := r.db.SelectContext(ctx, &items, query, args...); err != nil {
+		return nil, fmt.Errorf("failed to query resource access: %w", err)
+	}
+	if items == nil {
+		items = []*domain.ResourceAccessItem{}
+	}
+	return items, nil
+}
+
+func (r *workspaceRepository) SetUserResourceAccess(ctx context.Context, workspaceID, targetUserID string, items []*domain.ResourceAccessItem) error {
+	tx, err := r.db.BeginTxx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("failed to begin transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	now := time.Now().UTC()
+	for _, it := range items {
+		if it == nil || it.ResourceType == "" || it.ResourceID == "" {
+			continue
+		}
+		role := it.Role
+		if role == "" {
+			role = "member"
+		}
+		id, idErr := uuid.NewV7()
+		if idErr != nil {
+			id = uuid.Must(uuid.NewRandom())
+		}
+		_, err := tx.ExecContext(ctx, `
+			INSERT INTO api.workspace_resource_access (id, workspace_id, user_id, resource_type, resource_id, has_access, role, created_at, updated_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8)
+			ON CONFLICT (workspace_id, user_id, resource_type, resource_id)
+			DO UPDATE SET has_access = EXCLUDED.has_access, role = EXCLUDED.role, updated_at = EXCLUDED.updated_at
+		`, id.String(), workspaceID, targetUserID, it.ResourceType, it.ResourceID, it.HasAccess, role, now)
+		if err != nil {
+			return fmt.Errorf("failed to upsert resource access: %w", err)
+		}
+	}
+
+	return tx.Commit()
+}

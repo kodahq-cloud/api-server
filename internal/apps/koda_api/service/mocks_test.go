@@ -156,6 +156,14 @@ func (m *mockWorkspaceRepository) GetWorkspaceTeams(ctx context.Context, workspa
 	return list, nil
 }
 
+func (m *mockWorkspaceRepository) GetUserResourceAccess(ctx context.Context, workspaceID, targetUserID, resourceType string) ([]*domain.ResourceAccessItem, error) {
+	return []*domain.ResourceAccessItem{}, nil
+}
+
+func (m *mockWorkspaceRepository) SetUserResourceAccess(ctx context.Context, workspaceID, targetUserID string, items []*domain.ResourceAccessItem) error {
+	return nil
+}
+
 func (m *mockWorkspaceRepository) GetActiveWorkspaceUserCount(ctx context.Context, workspaceID string) (int, error) {
 	count := 0
 	for _, mem := range m.members {

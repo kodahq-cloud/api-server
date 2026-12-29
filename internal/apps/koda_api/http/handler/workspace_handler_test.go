@@ -106,6 +106,12 @@ func (m *mockWorkspaceService) GetTeams(ctx context.Context, workspaceID, userID
 	}
 	return &domain.WorkspaceTeamsResponse{Members: []*domain.TeamMember{}}, nil
 }
+func (m *mockWorkspaceService) GetUserResourceAccess(ctx context.Context, workspaceID, currentUserID, targetUserID, resourceType string) (*domain.UserResourceAccessResult, error) {
+	return &domain.UserResourceAccessResult{Items: []*domain.ResourceAccessItem{}}, nil
+}
+func (m *mockWorkspaceService) SetUserResourceAccess(ctx context.Context, workspaceID, currentUserID, targetUserID string, items []*domain.ResourceAccessItem) ([]*domain.ResourceAccessItem, error) {
+	return items, nil
+}
 
 func TestWorkspaceHandler_PullWorkspaces(t *testing.T) {
 	wsSvc := &mockWorkspaceService{}
