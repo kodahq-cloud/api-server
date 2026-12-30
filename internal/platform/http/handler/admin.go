@@ -32,7 +32,7 @@ const (
 	adminAccessCookieName  = "koda_admin_access"
 	adminRefreshCookieName = "koda_admin_refresh"
 	adminCSRFCookieName    = "koda_admin_csrf"
-	adminRefreshMaxAgeSec  = 7 * 24 * 60 * 60
+	adminRefreshMaxAgeSec  = 2 * 24 * 60 * 60
 )
 
 func isSecureAdminRequest(r *http.Request) bool {
@@ -54,7 +54,7 @@ func setAdminAuthCookies(w http.ResponseWriter, r *http.Request, res *domain.Adm
 	secure := isSecureAdminRequest(r)
 	accessMaxAge := int(res.ExpiresIn)
 	if accessMaxAge <= 0 {
-		accessMaxAge = 900
+		accessMaxAge = 3600
 	}
 
 	http.SetCookie(w, &http.Cookie{
@@ -103,7 +103,30 @@ func clearAdminAuthCookies(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func setNoStoreHeaders(w http.ResponseWriter) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Pragma", "no-cache")
+}
+
+func isCookieAuthTransport(r *http.Request) bool {
+	return strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Auth-Transport")), "cookie")
+}
+
+func sanitizeAdminLoginResponse(r *http.Request, res *domain.AdminLoginResponse, forceStrip bool) *domain.AdminLoginResponse {
+	if res == nil {
+		return nil
+	}
+	if !forceStrip && !isCookieAuthTransport(r) {
+		return res
+	}
+	sanitized := *res
+	sanitized.AccessToken = ""
+	sanitized.RefreshToken = ""
+	return &sanitized
+}
+
 func (h *AdminHandler) Login(w http.ResponseWriter, r *http.Request) {
+	setNoStoreHeaders(w)
 	var req domain.AdminLoginRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, "invalid json request body", err))
@@ -122,7 +145,7 @@ func (h *AdminHandler) Login(w http.ResponseWriter, r *http.Request) {
 	}
 
 	setAdminAuthCookies(w, r, res)
-	ResponseOK(w, r, "Admin login successful", res)
+	ResponseOK(w, r, "Admin login successful", sanitizeAdminLoginResponse(r, res, false))
 }
 
 func validateAdminCookieCSRF(r *http.Request) bool {
@@ -135,7 +158,9 @@ func validateAdminCookieCSRF(r *http.Request) bool {
 }
 
 func (h *AdminHandler) RefreshToken(w http.ResponseWriter, r *http.Request) {
+	setNoStoreHeaders(w)
 	var req domain.AdminRefreshTokenRequest
+	usedCookie := false
 	if r.Body != nil {
 		_ = json.NewDecoder(r.Body).Decode(&req)
 	}
@@ -146,6 +171,7 @@ func (h *AdminHandler) RefreshToken(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			req.RefreshToken = c.Value
+			usedCookie = true
 		}
 	}
 
@@ -156,15 +182,17 @@ func (h *AdminHandler) RefreshToken(w http.ResponseWriter, r *http.Request) {
 
 	res, err := h.adminService.RefreshToken(r.Context(), req)
 	if err != nil {
+		clearAdminAuthCookies(w, r)
 		ResponseError(w, r, err)
 		return
 	}
 
 	setAdminAuthCookies(w, r, res)
-	ResponseOK(w, r, "Admin token refreshed successfully", res)
+	ResponseOK(w, r, "Admin token refreshed successfully", sanitizeAdminLoginResponse(r, res, usedCookie))
 }
 
 func (h *AdminHandler) Logout(w http.ResponseWriter, r *http.Request) {
+	setNoStoreHeaders(w)
 	var req domain.AdminRefreshTokenRequest
 	if r.Body != nil {
 		_ = json.NewDecoder(r.Body).Decode(&req)

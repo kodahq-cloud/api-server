@@ -2,7 +2,10 @@ package cache
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -119,9 +122,15 @@ func (r *redisStore) GetLoginLockout(ctx context.Context, email string) (*time.T
 	return &t, nil
 }
 
+func hashTokenKeyPart(raw string) string {
+	sum := sha256.Sum256([]byte(raw))
+	return hex.EncodeToString(sum[:])
+}
+
 func refreshTokenRedisKey(ctx context.Context, tokenID string) string {
 	if strings.HasPrefix(tokenID, "admin:") {
-		return fmt.Sprintf("refresh_token:%s", tokenID)
+		rawID := strings.TrimPrefix(tokenID, "admin:")
+		return fmt.Sprintf("refresh_token:admin:%s", hashTokenKeyPart(rawID))
 	}
 	product := domain.ProductFromContext(ctx)
 	return fmt.Sprintf("refresh_token:%s:%s", product, tokenID)
@@ -144,4 +153,27 @@ func (r *redisStore) GetRefreshToken(ctx context.Context, tokenID string) (strin
 func (r *redisStore) DeleteRefreshToken(ctx context.Context, tokenID string) error {
 	key := refreshTokenRedisKey(ctx, tokenID)
 	return r.client.Del(ctx, key).Err()
+}
+
+func (r *redisStore) SetAdminTokensValidAfter(ctx context.Context, adminID string, validAfter time.Time, expiration time.Duration) error {
+	key := fmt.Sprintf("admin_tokens_valid_after:%s", hashTokenKeyPart(adminID))
+	val := strconv.FormatInt(validAfter.UTC().UnixNano(), 10)
+	return r.client.Set(ctx, key, val, expiration).Err()
+}
+
+func (r *redisStore) GetAdminTokensValidAfter(ctx context.Context, adminID string) (*time.Time, error) {
+	key := fmt.Sprintf("admin_tokens_valid_after:%s", hashTokenKeyPart(adminID))
+	val, err := r.client.Get(ctx, key).Result()
+	if err == redis.Nil || val == "" {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	ns, err := strconv.ParseInt(val, 10, 64)
+	if err != nil {
+		return nil, err
+	}
+	t := time.Unix(0, ns).UTC()
+	return &t, nil
 }

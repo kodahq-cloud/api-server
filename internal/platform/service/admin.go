@@ -164,6 +164,10 @@ func (s *adminService) RefreshToken(ctx context.Context, req domain.AdminRefresh
 	}
 
 	if s.cacheStore != nil {
+		if validAfter, err := s.cacheStore.GetAdminTokensValidAfter(ctx, payload.UserID); err == nil && validAfter != nil && payload.IssuedAt.Before(*validAfter) {
+			_ = s.cacheStore.DeleteRefreshToken(ctx, "admin:"+payload.ID)
+			return nil, utils.NewAppError(http.StatusUnauthorized, "refresh token has been revoked", domain.ErrUnauthorized)
+		}
 		storedAdminID, err := s.cacheStore.GetRefreshToken(ctx, "admin:"+payload.ID)
 		if err != nil || storedAdminID != payload.UserID {
 			return nil, utils.NewAppError(http.StatusUnauthorized, "refresh token has been revoked or expired", domain.ErrUnauthorized)
@@ -261,6 +265,11 @@ func (s *adminService) ChangePassword(ctx context.Context, adminID string, req d
 			return utils.NewAppError(http.StatusNotFound, "admin not found", err)
 		}
 		return utils.NewAppError(http.StatusInternalServerError, "failed to update password", err)
+	}
+	if s.cacheStore != nil {
+		if err := s.cacheStore.SetAdminTokensValidAfter(ctx, admin.ID, time.Now().UTC(), adminRefreshTokenDuration); err != nil {
+			log.Warn().Err(err).Str("admin_id", admin.ID).Msg("Failed to revoke existing admin refresh tokens after password change")
+		}
 	}
 	return nil
 }

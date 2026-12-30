@@ -85,20 +85,22 @@ func (m *mockEmailSender) SendBanNotificationEmail(toEmail, userName, reason str
 }
 
 type mockCacheStore struct {
-	otps      map[string]string
-	cooldowns map[string]time.Time
-	attempts  map[string]int
-	lockouts  map[string]time.Time
-	refreshTokens map[string]string
+	otps                  map[string]string
+	cooldowns             map[string]time.Time
+	attempts              map[string]int
+	lockouts              map[string]time.Time
+	refreshTokens         map[string]string
+	adminTokensValidAfter map[string]time.Time
 }
 
 func newMockCacheStore() *mockCacheStore {
 	return &mockCacheStore{
-		otps:          make(map[string]string),
-		cooldowns:     make(map[string]time.Time),
-		attempts:      make(map[string]int),
-		lockouts:      make(map[string]time.Time),
-		refreshTokens: make(map[string]string),
+		otps:                  make(map[string]string),
+		cooldowns:             make(map[string]time.Time),
+		attempts:              make(map[string]int),
+		lockouts:              make(map[string]time.Time),
+		refreshTokens:         make(map[string]string),
+		adminTokensValidAfter: make(map[string]time.Time),
 	}
 }
 
@@ -164,6 +166,20 @@ func (m *mockCacheStore) GetRefreshToken(ctx context.Context, tokenID string) (s
 func (m *mockCacheStore) DeleteRefreshToken(ctx context.Context, tokenID string) error {
 	delete(m.refreshTokens, tokenID)
 	return nil
+}
+
+func (m *mockCacheStore) SetAdminTokensValidAfter(ctx context.Context, adminID string, validAfter time.Time, expiration time.Duration) error {
+	m.adminTokensValidAfter[adminID] = validAfter
+	return nil
+}
+
+func (m *mockCacheStore) GetAdminTokensValidAfter(ctx context.Context, adminID string) (*time.Time, error) {
+	t, ok := m.adminTokensValidAfter[adminID]
+	if !ok {
+		return nil, nil
+	}
+	cp := t
+	return &cp, nil
 }
 
 func testConfig() *config.Config {

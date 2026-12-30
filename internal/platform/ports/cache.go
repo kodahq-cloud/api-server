@@ -23,4 +23,7 @@ type CacheStore interface {
 	SetRefreshToken(ctx context.Context, tokenID, userID string, expiration time.Duration) error
 	GetRefreshToken(ctx context.Context, tokenID string) (string, error)
 	DeleteRefreshToken(ctx context.Context, tokenID string) error
+
+	SetAdminTokensValidAfter(ctx context.Context, adminID string, validAfter time.Time, expiration time.Duration) error
+	GetAdminTokensValidAfter(ctx context.Context, adminID string) (*time.Time, error)
 }
