@@ -57,6 +57,10 @@ func (m *mockReleaseServiceGRPC) AdminListReleases(ctx context.Context, status s
 	return []*domain.ReleaseDetailResponse{m.latest}, nil
 }
 
+func (m *mockReleaseServiceGRPC) AdminListReleasesPaginated(ctx context.Context, status string, productIDs []string, page, limit int) (*domain.PaginatedReleasesResponse, error) {
+	return &domain.PaginatedReleasesResponse{Items: []*domain.ReleaseDetailResponse{m.latest}, Total: 1, Page: page, Limit: limit}, nil
+}
+
 func (m *mockReleaseServiceGRPC) AdminGetReleaseDetail(ctx context.Context, idOrVersion string) (*domain.ReleaseDetailResponse, error) {
 	return m.latest, nil
 }

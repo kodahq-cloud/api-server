@@ -39,6 +39,73 @@ func (r *productRepository) ListProducts(ctx context.Context, publicOnly bool) (
 	return items, nil
 }
 
+func (r *productRepository) ListProductsPaginated(ctx context.Context, filter domain.ProductListFilter) ([]domain.Product, int, domain.ProductStats, error) {
+	var stats domain.ProductStats
+	if err := r.db.GetContext(ctx, &stats, `
+		SELECT
+			COUNT(*) AS total,
+			COUNT(*) FILTER (WHERE is_hidden = FALSE AND status <> 'inactive') AS visible,
+			COUNT(*) FILTER (WHERE is_hidden = TRUE) AS hidden,
+			COUNT(*) FILTER (WHERE status = 'inactive') AS inactive
+		FROM products
+	`); err != nil {
+		return nil, 0, stats, fmt.Errorf("failed to compute product stats: %w", err)
+	}
+
+	whereParts := make([]string, 0, 2)
+	args := make([]any, 0, 2)
+	argIdx := 1
+
+	switch filter.Status {
+	case "", "all":
+	case "hidden":
+		whereParts = append(whereParts, "is_hidden = TRUE")
+	case "visible":
+		whereParts = append(whereParts, "is_hidden = FALSE AND status <> 'inactive'")
+	default:
+		whereParts = append(whereParts, fmt.Sprintf("status = $%d", argIdx))
+		args = append(args, filter.Status)
+		argIdx++
+	}
+
+	if filter.Search != "" {
+		pattern := "%" + filter.Search + "%"
+		whereParts = append(whereParts, fmt.Sprintf("(slug ILIKE $%d OR name ILIKE $%d OR path ILIKE $%d OR aliases::text ILIKE $%d)", argIdx, argIdx, argIdx, argIdx))
+		args = append(args, pattern)
+		argIdx++
+	}
+
+	whereClause := ""
+	if len(whereParts) > 0 {
+		whereClause = " WHERE " + strings.Join(whereParts, " AND ")
+	}
+
+	var total int
+	countQuery := "SELECT COUNT(*) FROM products" + whereClause
+	if err := r.db.GetContext(ctx, &total, countQuery, args...); err != nil {
+		return nil, 0, stats, fmt.Errorf("failed to count products: %w", err)
+	}
+
+	offset := (filter.Page - 1) * filter.Limit
+	queryArgs := append(append([]any{}, args...), filter.Limit, offset)
+	listQuery := fmt.Sprintf(`
+		SELECT id, slug AS code, slug, name, description, path, status, is_hidden, aliases, sort_order, created_at, updated_at
+		FROM products%s
+		ORDER BY sort_order ASC, slug ASC
+		LIMIT $%d OFFSET $%d
+	`, whereClause, argIdx, argIdx+1)
+
+	var items []domain.Product
+	if err := r.db.SelectContext(ctx, &items, listQuery, queryArgs...); err != nil {
+		return nil, 0, stats, fmt.Errorf("failed to list paginated products: %w", err)
+	}
+	if items == nil {
+		items = []domain.Product{}
+	}
+
+	return items, total, stats, nil
+}
+
 func (r *productRepository) GetProductByCode(ctx context.Context, code string) (*domain.Product, error) {
 	var p domain.Product
 	err := r.db.GetContext(ctx, &p, `

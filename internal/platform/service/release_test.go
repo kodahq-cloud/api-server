@@ -57,6 +57,10 @@ func (m *mockReleaseRepo) ListReleasesByStatus(ctx context.Context, status strin
 	return m.releases, nil
 }
 
+func (m *mockReleaseRepo) ListReleasesPaginatedByFilter(ctx context.Context, status string, productIDs []string, page, limit int) ([]*domain.AppRelease, int, error) {
+	return m.releases, len(m.releases), nil
+}
+
 func (m *mockReleaseRepo) GetReleaseByIDOrVersion(ctx context.Context, idOrVersion string) (*domain.AppRelease, error) {
 	return m.releaseByVer, nil
 }

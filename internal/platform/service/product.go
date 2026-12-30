@@ -48,6 +48,42 @@ func (s *productService) ListAdminProducts(ctx context.Context) ([]domain.Produc
 	return items, nil
 }
 
+func (s *productService) ListAdminProductsPaginated(ctx context.Context, filter domain.ProductListFilter) (*domain.ProductListResponse, error) {
+	if filter.Page < 1 {
+		filter.Page = 1
+	}
+	if filter.Limit < 1 {
+		filter.Limit = 20
+	}
+	if filter.Limit > 100 {
+		filter.Limit = 100
+	}
+	filter.Search = strings.TrimSpace(filter.Search)
+	filter.Status = strings.ToLower(strings.TrimSpace(filter.Status))
+
+	items, total, stats, err := s.repo.ListProductsPaginated(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+	if items == nil {
+		items = []domain.Product{}
+	}
+
+	totalPages := 0
+	if total > 0 {
+		totalPages = (total + filter.Limit - 1) / filter.Limit
+	}
+
+	return &domain.ProductListResponse{
+		Items:      items,
+		Total:      total,
+		Page:       filter.Page,
+		Limit:      filter.Limit,
+		TotalPages: totalPages,
+		Stats:      stats,
+	}, nil
+}
+
 func (s *productService) GetProduct(ctx context.Context, code string) (*domain.Product, error) {
 	code = domain.NormalizeProductCode(code)
 	if code == "" {

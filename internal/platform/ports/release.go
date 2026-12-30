@@ -61,6 +61,7 @@ type ReleaseRepository interface {
 
 	// Admin release management
 	ListReleasesByStatus(ctx context.Context, status string) ([]*domain.AppRelease, error)
+	ListReleasesPaginatedByFilter(ctx context.Context, status string, productIDs []string, page, limit int) ([]*domain.AppRelease, int, error)
 	GetReleaseByIDOrVersion(ctx context.Context, idOrVersion string) (*domain.AppRelease, error)
 	UpdateReleaseStatus(ctx context.Context, idOrVersion, newStatus, actorID, actorName, note string, setLatest bool) (*domain.AppRelease, error)
 	UpdateReleaseChangelog(ctx context.Context, idOrVersion, changelog string, releasedAt *time.Time) (*domain.AppRelease, error)
@@ -79,6 +80,7 @@ type ReleaseService interface {
 
 	// Admin release management
 	AdminListReleases(ctx context.Context, status string) ([]*domain.ReleaseDetailResponse, error)
+	AdminListReleasesPaginated(ctx context.Context, status string, productIDs []string, page, limit int) (*domain.PaginatedReleasesResponse, error)
 	AdminGetReleaseDetail(ctx context.Context, idOrVersion string) (*domain.ReleaseDetailResponse, error)
 	AdminUpdateReleaseChangelog(ctx context.Context, idOrVersion string, req UpdateReleaseChangelogRequest) (*domain.ReleaseDetailResponse, error)
 	AdminApproveRelease(ctx context.Context, idOrVersion, actorID, actorName string, req ReleaseReviewRequest) (*domain.ReleaseDetailResponse, error)

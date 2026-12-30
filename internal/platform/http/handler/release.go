@@ -153,9 +153,43 @@ func (h *ReleaseHandler) PublishRelease(w http.ResponseWriter, r *http.Request) 
 	ResponseOK(w, r, "Release published successfully", res)
 }
 
-// AdminListReleases handles GET /admin/releases?status=pending|approved|rejected
+// AdminListReleases handles GET /admin/releases?status=pending|approved|rejected&product_ids=...&page=1&limit=20
 func (h *ReleaseHandler) AdminListReleases(w http.ResponseWriter, r *http.Request) {
-	status := r.URL.Query().Get("status")
+	q := r.URL.Query()
+	status := q.Get("status")
+
+	pageRaw := q.Get("page")
+	limitRaw := q.Get("limit")
+	if pageRaw != "" || limitRaw != "" || q.Get("product_id") != "" || q.Get("product_ids") != "" {
+		page, _ := strconv.Atoi(pageRaw)
+		limit, _ := strconv.Atoi(limitRaw)
+		var productIDs []string
+		seen := make(map[string]struct{})
+		addProductIDs := func(raw string) {
+			for _, part := range strings.Split(raw, ",") {
+				id := strings.TrimSpace(part)
+				if id == "" {
+					continue
+				}
+				if _, ok := seen[id]; !ok {
+					seen[id] = struct{}{}
+					productIDs = append(productIDs, id)
+				}
+			}
+		}
+		addProductIDs(q.Get("product_id"))
+		addProductIDs(q.Get("product_ids"))
+
+		res, err := h.releaseService.AdminListReleasesPaginated(r.Context(), status, productIDs, page, limit)
+		if err != nil {
+			ResponseError(w, r, err)
+			return
+		}
+
+		ResponseOK(w, r, "Admin releases retrieved successfully", res)
+		return
+	}
+
 	releases, err := h.releaseService.AdminListReleases(r.Context(), status)
 	if err != nil {
 		ResponseError(w, r, err)

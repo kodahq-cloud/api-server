@@ -32,6 +32,32 @@ type Product struct {
 	UpdatedAt   time.Time   `db:"updated_at" json:"updated_at"`
 }
 
+// ProductListFilter represents server-side filter and pagination options for admin products.
+type ProductListFilter struct {
+	Page   int
+	Limit  int
+	Search string
+	Status string
+}
+
+// ProductStats holds aggregate product counts across the full catalog.
+type ProductStats struct {
+	Total    int `db:"total" json:"total"`
+	Visible  int `db:"visible" json:"visible"`
+	Hidden   int `db:"hidden" json:"hidden"`
+	Inactive int `db:"inactive" json:"inactive"`
+}
+
+// ProductListResponse represents a paginated admin product listing with summary stats.
+type ProductListResponse struct {
+	Items      []Product    `json:"items"`
+	Total      int          `json:"total"`
+	Page       int          `json:"page"`
+	Limit      int          `json:"limit"`
+	TotalPages int          `json:"total_pages"`
+	Stats      ProductStats `json:"stats"`
+}
+
 // IsValidProductStatus checks whether s is one of the allowed product statuses.
 func IsValidProductStatus(s string) bool {
 	switch strings.ToLower(strings.TrimSpace(s)) {

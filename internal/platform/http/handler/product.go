@@ -3,6 +3,7 @@ package handler
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-playground/validator/v10"
@@ -32,8 +33,30 @@ func (h *ProductHandler) ListPublicProducts(w http.ResponseWriter, r *http.Reque
 	ResponseOK(w, r, "Products retrieved successfully", items)
 }
 
-// AdminListProducts handles GET /admin/products.
+// AdminListProducts handles GET /admin/products (returns paginated response when page/limit/search/status query params are provided).
 func (h *ProductHandler) AdminListProducts(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	pageRaw := q.Get("page")
+	limitRaw := q.Get("limit")
+	search := q.Get("search")
+	status := q.Get("status")
+	if pageRaw != "" || limitRaw != "" || search != "" || status != "" {
+		page, _ := strconv.Atoi(pageRaw)
+		limit, _ := strconv.Atoi(limitRaw)
+		res, err := h.productService.ListAdminProductsPaginated(r.Context(), domain.ProductListFilter{
+			Page:   page,
+			Limit:  limit,
+			Search: search,
+			Status: status,
+		})
+		if err != nil {
+			ResponseError(w, r, err)
+			return
+		}
+		ResponseOK(w, r, "Products retrieved successfully", res)
+		return
+	}
+
 	items, err := h.productService.ListAdminProducts(r.Context())
 	if err != nil {
 		ResponseError(w, r, err)

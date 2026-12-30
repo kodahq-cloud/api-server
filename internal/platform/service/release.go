@@ -212,6 +212,62 @@ func (s *releaseService) AdminListReleases(ctx context.Context, status string) (
 	return responses, nil
 }
 
+func (s *releaseService) AdminListReleasesPaginated(ctx context.Context, status string, productIDs []string, page, limit int) (*domain.PaginatedReleasesResponse, error) {
+	status = strings.TrimSpace(strings.ToLower(status))
+	if status != "" &&
+		status != domain.ReleaseStatusPending &&
+		status != domain.ReleaseStatusApproved &&
+		status != domain.ReleaseStatusRejected {
+		return nil, domain.ErrInvalidInput
+	}
+
+	if page < 1 {
+		page = 1
+	}
+	if limit < 1 {
+		limit = 20
+	}
+	if limit > 100 {
+		limit = 100
+	}
+
+	cleanProductIDs := make([]string, 0, len(productIDs))
+	seen := make(map[string]struct{}, len(productIDs))
+	for _, id := range productIDs {
+		trimmed := strings.TrimSpace(id)
+		if trimmed == "" {
+			continue
+		}
+		if _, ok := seen[trimmed]; !ok {
+			seen[trimmed] = struct{}{}
+			cleanProductIDs = append(cleanProductIDs, trimmed)
+		}
+	}
+
+	releases, total, err := s.releaseRepo.ListReleasesPaginatedByFilter(ctx, status, cleanProductIDs, page, limit)
+	if err != nil {
+		return nil, err
+	}
+
+	items := make([]*domain.ReleaseDetailResponse, 0, len(releases))
+	for _, rel := range releases {
+		items = append(items, s.mapReleaseToResponse(ctx, rel))
+	}
+
+	totalPages := 0
+	if total > 0 {
+		totalPages = (total + limit - 1) / limit
+	}
+
+	return &domain.PaginatedReleasesResponse{
+		Items:      items,
+		Total:      total,
+		Page:       page,
+		Limit:      limit,
+		TotalPages: totalPages,
+	}, nil
+}
+
 func (s *releaseService) AdminGetReleaseDetail(ctx context.Context, idOrVersion string) (*domain.ReleaseDetailResponse, error) {
 	if strings.TrimSpace(idOrVersion) == "" {
 		return nil, domain.ErrInvalidInput

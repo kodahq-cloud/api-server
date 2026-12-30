@@ -279,6 +279,38 @@ func (r *voucherRepository) List(ctx context.Context, filter domain.VoucherListF
 		selectBuilder = selectBuilder.Where(sq.Eq{"is_active": *filter.IsActive})
 	}
 
+	if len(filter.ProductIDs) > 0 {
+		placeholders := sq.Placeholders(len(filter.ProductIDs))
+		expr := fmt.Sprintf(`(
+			EXISTS (SELECT 1 FROM voucher_products vp WHERE vp.voucher_id = vouchers.id AND vp.product_id IN (%s))
+			OR EXISTS (
+				SELECT 1 FROM voucher_pricings vp
+				JOIN plan_pricings pp ON pp.id = vp.plan_pricing_id
+				JOIN plans p ON p.id = pp.plan_id
+				WHERE vp.voucher_id = vouchers.id AND p.product_id IN (%s)
+			)
+			OR EXISTS (
+				SELECT 1 FROM voucher_plans vp
+				JOIN plans p ON p.id = vp.plan_id
+				WHERE vp.voucher_id = vouchers.id AND p.product_id IN (%s)
+			)
+			OR (
+				NOT EXISTS (SELECT 1 FROM voucher_products vp WHERE vp.voucher_id = vouchers.id)
+				AND NOT EXISTS (SELECT 1 FROM voucher_pricings vp WHERE vp.voucher_id = vouchers.id)
+				AND NOT EXISTS (SELECT 1 FROM voucher_plans vp WHERE vp.voucher_id = vouchers.id)
+			)
+		)`, placeholders, placeholders, placeholders)
+		args := make([]any, 0, len(filter.ProductIDs)*3)
+		for range 3 {
+			for _, id := range filter.ProductIDs {
+				args = append(args, id)
+			}
+		}
+		pred := sq.Expr(expr, args...)
+		countBuilder = countBuilder.Where(pred)
+		selectBuilder = selectBuilder.Where(pred)
+	}
+
 	countSQL, countArgs, err := countBuilder.ToSql()
 	if err != nil {
 		return nil, 0, fmt.Errorf("failed to build voucher count query: %w", err)

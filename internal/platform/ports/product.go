@@ -36,6 +36,7 @@ type UpdateProductStatusRequest struct {
 
 type ProductRepository interface {
 	ListProducts(ctx context.Context, publicOnly bool) ([]domain.Product, error)
+	ListProductsPaginated(ctx context.Context, filter domain.ProductListFilter) ([]domain.Product, int, domain.ProductStats, error)
 	GetProductByCode(ctx context.Context, code string) (*domain.Product, error)
 	CreateProduct(ctx context.Context, product *domain.Product) error
 	UpdateProduct(ctx context.Context, product *domain.Product) error
@@ -45,6 +46,7 @@ type ProductRepository interface {
 type ProductService interface {
 	ListPublicProducts(ctx context.Context) ([]domain.Product, error)
 	ListAdminProducts(ctx context.Context) ([]domain.Product, error)
+	ListAdminProductsPaginated(ctx context.Context, filter domain.ProductListFilter) (*domain.ProductListResponse, error)
 	GetProduct(ctx context.Context, code string) (*domain.Product, error)
 	CreateProduct(ctx context.Context, req CreateProductRequest) (*domain.Product, error)
 	UpdateProduct(ctx context.Context, code string, req UpdateProductRequest) (*domain.Product, error)

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-playground/validator/v10"
@@ -52,11 +53,29 @@ func (h *VoucherHandler) AdminListVouchers(w http.ResponseWriter, r *http.Reques
 		}
 	}
 
+	var productIDs []string
+	seen := make(map[string]struct{})
+	addProductIDs := func(raw string) {
+		for _, part := range strings.Split(raw, ",") {
+			id := strings.TrimSpace(part)
+			if id == "" {
+				continue
+			}
+			if _, ok := seen[id]; !ok {
+				seen[id] = struct{}{}
+				productIDs = append(productIDs, id)
+			}
+		}
+	}
+	addProductIDs(q.Get("product_id"))
+	addProductIDs(q.Get("product_ids"))
+
 	res, err := h.voucherService.ListVouchers(r.Context(), domain.VoucherListFilter{
-		Page:     page,
-		Limit:    limit,
-		Search:   search,
-		IsActive: isActive,
+		Page:       page,
+		Limit:      limit,
+		Search:     search,
+		IsActive:   isActive,
+		ProductIDs: productIDs,
 	})
 	if err != nil {
 		ResponseError(w, r, err)

@@ -405,6 +405,66 @@ func (r *releaseRepository) ListReleasesByStatus(ctx context.Context, status str
 	return releases, nil
 }
 
+func (r *releaseRepository) ListReleasesPaginatedByFilter(ctx context.Context, status string, productIDs []string, page, limit int) ([]*domain.AppRelease, int, error) {
+	if page < 1 {
+		page = 1
+	}
+	if limit < 1 {
+		limit = 20
+	}
+	if limit > 100 {
+		limit = 100
+	}
+
+	countBuilder := r.builder.Select("COUNT(*)").From("app_releases")
+	queryBuilder := r.builder.
+		Select("id", "product_id", "version", "title", "changelog", "is_latest", "status", "released_at", "created_at", "updated_at").
+		From("app_releases").
+		OrderBy("released_at DESC")
+
+	if status != "" {
+		countBuilder = countBuilder.Where(sq.Eq{"status": status})
+		queryBuilder = queryBuilder.Where(sq.Eq{"status": status})
+	}
+	if len(productIDs) > 0 {
+		countBuilder = countBuilder.Where(sq.Eq{"product_id": productIDs})
+		queryBuilder = queryBuilder.Where(sq.Eq{"product_id": productIDs})
+	}
+
+	countSQL, countArgs, err := countBuilder.ToSql()
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to build admin count releases query: %w", err)
+	}
+	var total int
+	if err := r.db.GetContext(ctx, &total, countSQL, countArgs...); err != nil {
+		return nil, 0, fmt.Errorf("failed to count releases: %w", err)
+	}
+
+	offset := (page - 1) * limit
+	query, args, err := queryBuilder.
+		Limit(uint64(limit)).
+		Offset(uint64(offset)).
+		ToSql()
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to build admin paginated releases query: %w", err)
+	}
+
+	var releases []*domain.AppRelease
+	if err := r.db.SelectContext(ctx, &releases, query, args...); err != nil {
+		return nil, 0, fmt.Errorf("failed to select paginated releases: %w", err)
+	}
+
+	for _, rel := range releases {
+		downloads, err := r.GetDownloadsByReleaseID(ctx, rel.ID)
+		if err != nil {
+			return nil, 0, err
+		}
+		rel.Downloads = downloads
+	}
+
+	return releases, total, nil
+}
+
 func (r *releaseRepository) GetReleaseByIDOrVersion(ctx context.Context, idOrVersion string) (*domain.AppRelease, error) {
 	trimmed := strings.TrimSpace(idOrVersion)
 	normVersion := strings.TrimPrefix(trimmed, "v")

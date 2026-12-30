@@ -58,6 +58,10 @@ func (m *mockReleaseService) AdminListReleases(ctx context.Context, status strin
 	return m.releases, nil
 }
 
+func (m *mockReleaseService) AdminListReleasesPaginated(ctx context.Context, status string, productIDs []string, page, limit int) (*domain.PaginatedReleasesResponse, error) {
+	return &domain.PaginatedReleasesResponse{Items: m.releases, Total: len(m.releases), Page: page, Limit: limit}, nil
+}
+
 func (m *mockReleaseService) AdminGetReleaseDetail(ctx context.Context, idOrVersion string) (*domain.ReleaseDetailResponse, error) {
 	return m.latestRelease, nil
 }

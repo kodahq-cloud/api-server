@@ -126,10 +126,11 @@ type UpdateVoucherRequest struct {
 }
 
 type VoucherListFilter struct {
-	Page     int
-	Limit    int
-	Search   string
-	IsActive *bool
+	Page       int
+	Limit      int
+	Search     string
+	IsActive   *bool
+	ProductIDs []string
 }
 
 type VoucherListResponse struct {
