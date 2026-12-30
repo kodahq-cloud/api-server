@@ -79,9 +79,12 @@ func (m *mockReleaseRepo) UpdateReleaseStatus(ctx context.Context, idOrVersion, 
 	return &rel, nil
 }
 
-func (m *mockReleaseRepo) UpdateReleaseChangelog(ctx context.Context, idOrVersion, changelog string) (*domain.AppRelease, error) {
+func (m *mockReleaseRepo) UpdateReleaseChangelog(ctx context.Context, idOrVersion, changelog string, releasedAt *time.Time) (*domain.AppRelease, error) {
 	rel := *m.releaseByVer
 	rel.Changelog = changelog
+	if releasedAt != nil {
+		rel.ReleasedAt = *releasedAt
+	}
 	m.releaseByVer = &rel
 	return &rel, nil
 }
@@ -278,7 +281,7 @@ func TestReleaseService_AdminUpdateReleaseChangelog(t *testing.T) {
 		t.Fatalf("expected error for empty changelog")
 	}
 
-	// 3. Approved release changelog can also be edited
+	// 3. Approved release changelog and release date can also be edited
 	approvedRel := &domain.AppRelease{
 		ID:        "rel-2",
 		Version:   "0.2.0",
@@ -286,13 +289,18 @@ func TestReleaseService_AdminUpdateReleaseChangelog(t *testing.T) {
 		Status:    domain.ReleaseStatusApproved,
 	}
 	repo.releaseByVer = approvedRel
+	customDate := time.Date(2026, 12, 25, 10, 30, 0, 0, time.UTC)
 	updatedApproved, err := svc.AdminUpdateReleaseChangelog(context.Background(), "rel-2", ports.UpdateReleaseChangelogRequest{
-		Changelog: "Updated approved notes",
+		Changelog:  "Updated approved notes",
+		ReleasedAt: &customDate,
 	})
 	if err != nil {
 		t.Fatalf("expected approved changelog update to succeed, got %v", err)
 	}
 	if updatedApproved.Changelog != "Updated approved notes" {
 		t.Errorf("expected updated approved changelog, got %q", updatedApproved.Changelog)
+	}
+	if !updatedApproved.ReleasedAt.Equal(customDate) {
+		t.Errorf("expected released_at %v, got %v", customDate, updatedApproved.ReleasedAt)
 	}
 }

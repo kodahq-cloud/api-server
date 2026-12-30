@@ -504,7 +504,7 @@ func (r *releaseRepository) lockReleaseForUpdate(ctx context.Context, tx *sqlx.T
 	return &current, nil
 }
 
-func (r *releaseRepository) UpdateReleaseChangelog(ctx context.Context, idOrVersion, changelog string) (*domain.AppRelease, error) {
+func (r *releaseRepository) UpdateReleaseChangelog(ctx context.Context, idOrVersion, changelog string, releasedAt *time.Time) (*domain.AppRelease, error) {
 	tx, err := r.db.BeginTxx(ctx, nil)
 	if err != nil {
 		return nil, fmt.Errorf("failed to begin update release changelog transaction: %w", err)
@@ -521,10 +521,10 @@ func (r *releaseRepository) UpdateReleaseChangelog(ctx context.Context, idOrVers
 	var updated domain.AppRelease
 	err = tx.QueryRowxContext(ctx, `
 		UPDATE app_releases
-		SET changelog = $1, updated_at = CURRENT_TIMESTAMP
-		WHERE id = $2
+		SET changelog = $1, released_at = COALESCE($2, released_at), updated_at = CURRENT_TIMESTAMP
+		WHERE id = $3
 		RETURNING id, product_id, version, title, changelog, is_latest, status, released_at, created_at, updated_at
-	`, changelog, current.ID).StructScan(&updated)
+	`, changelog, releasedAt, current.ID).StructScan(&updated)
 	if err != nil {
 		return nil, fmt.Errorf("failed to update release changelog: %w", err)
 	}

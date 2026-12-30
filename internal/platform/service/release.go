@@ -243,7 +243,13 @@ func (s *releaseService) AdminUpdateReleaseChangelog(ctx context.Context, idOrVe
 		return nil, domain.ErrNotFound
 	}
 
-	updated, err := s.releaseRepo.UpdateReleaseChangelog(ctx, idOrVersion, changelog)
+	var releasedAtUTC *time.Time
+	if req.ReleasedAt != nil {
+		utc := req.ReleasedAt.UTC()
+		releasedAtUTC = &utc
+	}
+
+	updated, err := s.releaseRepo.UpdateReleaseChangelog(ctx, idOrVersion, changelog, releasedAtUTC)
 	if err != nil {
 		return nil, err
 	}

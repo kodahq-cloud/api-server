@@ -3,6 +3,7 @@ package ports
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/kodahq-cloud/api-server/internal/platform/domain"
 )
@@ -28,7 +29,8 @@ type PublishReleaseRequest struct {
 }
 
 type UpdateReleaseChangelogRequest struct {
-	Changelog string `json:"changelog"`
+	Changelog  string     `json:"changelog"`
+	ReleasedAt *time.Time `json:"released_at,omitempty"`
 }
 
 type ReleaseReviewRequest struct {
@@ -61,7 +63,7 @@ type ReleaseRepository interface {
 	ListReleasesByStatus(ctx context.Context, status string) ([]*domain.AppRelease, error)
 	GetReleaseByIDOrVersion(ctx context.Context, idOrVersion string) (*domain.AppRelease, error)
 	UpdateReleaseStatus(ctx context.Context, idOrVersion, newStatus, actorID, actorName, note string, setLatest bool) (*domain.AppRelease, error)
-	UpdateReleaseChangelog(ctx context.Context, idOrVersion, changelog string) (*domain.AppRelease, error)
+	UpdateReleaseChangelog(ctx context.Context, idOrVersion, changelog string, releasedAt *time.Time) (*domain.AppRelease, error)
 	GetHistoriesByReleaseID(ctx context.Context, releaseID string) ([]domain.AppReleaseHistory, error)
 	DeleteRelease(ctx context.Context, idOrVersion string) error
 }
