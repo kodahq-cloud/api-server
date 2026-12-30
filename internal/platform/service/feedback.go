@@ -55,6 +55,9 @@ func (s *feedbackService) CreateFeedback(ctx context.Context, userID string, req
 		UserID:       userID,
 		UserName:     userName,
 		UserEmail:    userEmail,
+		Source:       domain.FeedbackSourceApp,
+		Product:      strings.TrimSpace(req.Product),
+		Topic:        strings.TrimSpace(req.Topic),
 		Subject:      subject,
 		Status:       domain.FeedbackStatusPending,
 		OS:           strings.TrimSpace(req.OS),
@@ -80,6 +83,76 @@ func (s *feedbackService) CreateFeedback(ctx context.Context, userID string, req
 
 	if err := s.feedbackRepo.Create(ctx, feedback, initialMsg); err != nil {
 		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to create feedback", err)
+	}
+
+	feedback.Messages = []domain.FeedbackMessage{*initialMsg}
+	return feedback, nil
+}
+
+func (s *feedbackService) CreatePublicFeedback(ctx context.Context, req domain.CreatePublicFeedbackRequest) (*domain.Feedback, error) {
+	email := strings.TrimSpace(req.Email)
+	message := strings.TrimSpace(req.Message)
+	if email == "" || message == "" {
+		return nil, utils.NewAppError(http.StatusBadRequest, "email and message are required", domain.ErrInvalidInput)
+	}
+
+	name := strings.TrimSpace(req.Name)
+	product := strings.TrimSpace(req.Product)
+	topic := strings.TrimSpace(req.Topic)
+	subject := strings.TrimSpace(req.Subject)
+	if subject == "" {
+		switch {
+		case product != "" && topic != "":
+			subject = "[" + product + "] " + topic
+		case product != "":
+			subject = "[" + product + "] Support Request"
+		case topic != "":
+			subject = topic
+		default:
+			subject = "Web Support Request"
+		}
+	}
+
+	displayName := name
+	if displayName == "" {
+		displayName = email
+	}
+
+	now := time.Now().UTC()
+	feedbackID := newUUIDv7()
+	feedback := &domain.Feedback{
+		ID:           feedbackID,
+		UserID:       "",
+		UserName:     displayName,
+		UserEmail:    email,
+		Source:       domain.FeedbackSourceWeb,
+		Product:      product,
+		Topic:        topic,
+		ContactName:  name,
+		ContactEmail: email,
+		Subject:      subject,
+		Status:       domain.FeedbackStatusPending,
+		OS:           strings.TrimSpace(req.OS),
+		OSVersion:    strings.TrimSpace(req.OSVersion),
+		AppVersion:   strings.TrimSpace(req.AppVersion),
+		LastMessage:  message,
+		MessageCount: 1,
+		CreatedAt:    now,
+		UpdatedAt:    now,
+	}
+
+	initialMsg := &domain.FeedbackMessage{
+		ID:         newUUIDv7(),
+		FeedbackID: feedbackID,
+		SenderType: domain.FeedbackSenderUser,
+		SenderID:   "",
+		SenderName: displayName,
+		Message:    message,
+		CreatedAt:  now,
+	}
+
+	if err := s.feedbackRepo.Create(ctx, feedback, initialMsg); err != nil {
+		return nil, utils.NewAppError(http.StatusInternalServerError, "failed to submit support message", err)
 	}
 
 	feedback.Messages = []domain.FeedbackMessage{*initialMsg}

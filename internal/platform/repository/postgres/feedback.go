@@ -27,6 +27,13 @@ func NewFeedbackRepository(db *sqlx.DB) ports.FeedbackRepository {
 	}
 }
 
+func nilIfEmpty(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
 func (r *feedbackRepository) Create(ctx context.Context, feedback *domain.Feedback, initialMessage *domain.FeedbackMessage) error {
 	tx, err := r.db.BeginTxx(ctx, nil)
 	if err != nil {
@@ -36,13 +43,23 @@ func (r *feedbackRepository) Create(ctx context.Context, feedback *domain.Feedba
 		_ = tx.Rollback()
 	}()
 
+	source := strings.TrimSpace(feedback.Source)
+	if source == "" {
+		source = domain.FeedbackSourceApp
+	}
+
 	insertFeedback := `
-		INSERT INTO feedbacks (id, user_id, subject, status, os, os_version, linux_distro, hardware_info, app_version, created_at, updated_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		INSERT INTO feedbacks (id, user_id, source, product, topic, contact_name, contact_email, subject, status, os, os_version, linux_distro, hardware_info, app_version, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
 	`
 	if _, err := tx.ExecContext(ctx, insertFeedback,
 		feedback.ID,
-		feedback.UserID,
+		nilIfEmpty(feedback.UserID),
+		source,
+		feedback.Product,
+		feedback.Topic,
+		feedback.ContactName,
+		feedback.ContactEmail,
 		feedback.Subject,
 		feedback.Status,
 		feedback.OS,
@@ -64,7 +81,7 @@ func (r *feedbackRepository) Create(ctx context.Context, feedback *domain.Feedba
 		initialMessage.ID,
 		initialMessage.FeedbackID,
 		initialMessage.SenderType,
-		initialMessage.SenderID,
+		nilIfEmpty(initialMessage.SenderID),
 		initialMessage.SenderName,
 		initialMessage.Message,
 		initialMessage.CreatedAt,
@@ -80,9 +97,14 @@ func (r *feedbackRepository) GetByID(ctx context.Context, id string) (*domain.Fe
 	query := `
 		SELECT
 			f.id,
-			f.user_id,
-			COALESCE(u.name, '') AS user_name,
-			COALESCE(u.email, '') AS user_email,
+			COALESCE(f.user_id::text, '') AS user_id,
+			COALESCE(NULLIF(u.name, ''), f.contact_name) AS user_name,
+			COALESCE(NULLIF(u.email, ''), f.contact_email) AS user_email,
+			f.source,
+			f.product,
+			f.topic,
+			f.contact_name,
+			f.contact_email,
 			f.subject,
 			f.status,
 			f.os,
@@ -119,9 +141,14 @@ func (r *feedbackRepository) ListByUser(ctx context.Context, filter domain.Feedb
 	countBuilder := r.builder.Select("COUNT(*)").From("feedbacks f").Where(sq.Eq{"f.user_id": filter.UserID})
 	listBuilder := r.builder.Select(
 		"f.id",
-		"f.user_id",
-		"COALESCE(u.name, '') AS user_name",
-		"COALESCE(u.email, '') AS user_email",
+		"COALESCE(f.user_id::text, '') AS user_id",
+		"COALESCE(NULLIF(u.name, ''), f.contact_name) AS user_name",
+		"COALESCE(NULLIF(u.email, ''), f.contact_email) AS user_email",
+		"f.source",
+		"f.product",
+		"f.topic",
+		"f.contact_name",
+		"f.contact_email",
 		"f.subject",
 		"f.status",
 		"f.os",
@@ -186,9 +213,14 @@ func (r *feedbackRepository) ListAdmin(ctx context.Context, filter domain.Feedba
 
 	listBuilder := r.builder.Select(
 		"f.id",
-		"f.user_id",
-		"COALESCE(u.name, '') AS user_name",
-		"COALESCE(u.email, '') AS user_email",
+		"COALESCE(f.user_id::text, '') AS user_id",
+		"COALESCE(NULLIF(u.name, ''), f.contact_name) AS user_name",
+		"COALESCE(NULLIF(u.email, ''), f.contact_email) AS user_email",
+		"f.source",
+		"f.product",
+		"f.topic",
+		"f.contact_name",
+		"f.contact_email",
 		"f.subject",
 		"f.status",
 		"f.os",
@@ -213,10 +245,20 @@ func (r *feedbackRepository) ListAdmin(ctx context.Context, filter domain.Feedba
 		listBuilder = listBuilder.Where(sq.Eq{"f.status": status})
 	}
 
+	source := strings.TrimSpace(strings.ToLower(filter.Source))
+	if source == domain.FeedbackSourceApp || source == domain.FeedbackSourceWeb {
+		countBuilder = countBuilder.Where(sq.Eq{"f.source": source})
+		listBuilder = listBuilder.Where(sq.Eq{"f.source": source})
+	}
+
 	if search := strings.TrimSpace(filter.Search); search != "" {
 		pattern := "%" + search + "%"
 		cond := sq.Or{
 			sq.ILike{"f.subject": pattern},
+			sq.ILike{"f.product": pattern},
+			sq.ILike{"f.topic": pattern},
+			sq.ILike{"f.contact_name": pattern},
+			sq.ILike{"f.contact_email": pattern},
 			sq.ILike{"u.name": pattern},
 			sq.ILike{"u.email": pattern},
 		}
@@ -274,7 +316,7 @@ func (r *feedbackRepository) AddMessage(ctx context.Context, msg *domain.Feedbac
 		msg.ID,
 		msg.FeedbackID,
 		msg.SenderType,
-		msg.SenderID,
+		nilIfEmpty(msg.SenderID),
 		msg.SenderName,
 		msg.Message,
 		msg.CreatedAt,
@@ -322,7 +364,7 @@ func (r *feedbackRepository) UpdateStatus(ctx context.Context, id, status string
 func (r *feedbackRepository) ListMessages(ctx context.Context, feedbackID string) ([]domain.FeedbackMessage, error) {
 	msgs := make([]domain.FeedbackMessage, 0)
 	query := `
-		SELECT id, feedback_id, sender_type, sender_id, sender_name, message, created_at
+		SELECT id, feedback_id, sender_type, COALESCE(sender_id::text, '') AS sender_id, sender_name, message, created_at
 		FROM feedback_messages
 		WHERE feedback_id = $1
 		ORDER BY created_at ASC, id ASC

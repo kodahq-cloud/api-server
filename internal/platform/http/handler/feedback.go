@@ -50,6 +50,31 @@ func (h *FeedbackHandler) CreateFeedback(w http.ResponseWriter, r *http.Request)
 	ResponseCreated(w, r, "Feedback submitted successfully", res)
 }
 
+func (h *FeedbackHandler) CreatePublicFeedback(w http.ResponseWriter, r *http.Request) {
+	var req domain.CreatePublicFeedbackRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, "invalid json request body", err))
+		return
+	}
+	if err := h.validate.StructCtx(r.Context(), &req); err != nil {
+		ResponseError(w, r, utils.NewAppError(http.StatusBadRequest, err.Error(), err))
+		return
+	}
+
+	res, err := h.feedbackService.CreatePublicFeedback(r.Context(), req)
+	if err != nil {
+		ResponseError(w, r, err)
+		return
+	}
+
+	ResponseCreated(w, r, "Support message submitted successfully", map[string]any{
+		"id":      res.ID,
+		"source":  res.Source,
+		"status":  res.Status,
+		"subject": res.Subject,
+	})
+}
+
 func (h *FeedbackHandler) ListMyFeedbacks(w http.ResponseWriter, r *http.Request) {
 	payload, ok := domain.GetAuthPayload(r.Context())
 	if !ok || payload == nil {
@@ -138,6 +163,7 @@ func (h *FeedbackHandler) AdminListFeedbacks(w http.ResponseWriter, r *http.Requ
 
 	res, err := h.feedbackService.AdminListFeedbacks(r.Context(), domain.FeedbackListFilter{
 		Status: q.Get("status"),
+		Source: q.Get("source"),
 		Search: q.Get("search"),
 		Page:   page,
 		Limit:  limit,

@@ -48,6 +48,11 @@ func RegisterRoutes(r chi.Router, d Deps) {
 		r.Post("/analytics/visit", adminHandler.RecordVisit)
 	}
 
+	// Public Web Support / Feedback Endpoint
+	if feedbackHandler != nil {
+		r.Post("/support", feedbackHandler.CreatePublicFeedback)
+	}
+
 	// Public Release / Download Endpoints
 	if releaseHandler != nil {
 		r.Route("/releases", func(r chi.Router) {

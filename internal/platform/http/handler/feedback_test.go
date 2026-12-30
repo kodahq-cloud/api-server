@@ -22,8 +22,22 @@ func (m *mockFeedbackService) CreateFeedback(_ context.Context, userID string, r
 	return &domain.Feedback{
 		ID:      "fb-1",
 		UserID:  userID,
+		Source:  domain.FeedbackSourceApp,
 		Subject: req.Subject,
 		Status:  domain.FeedbackStatusPending,
+	}, nil
+}
+
+func (m *mockFeedbackService) CreatePublicFeedback(_ context.Context, req domain.CreatePublicFeedbackRequest) (*domain.Feedback, error) {
+	return &domain.Feedback{
+		ID:           "fb-web-1",
+		Source:       domain.FeedbackSourceWeb,
+		Product:      req.Product,
+		Topic:        req.Topic,
+		ContactName:  req.Name,
+		ContactEmail: req.Email,
+		Subject:      req.Subject,
+		Status:       domain.FeedbackStatusPending,
 	}, nil
 }
 
@@ -67,8 +81,8 @@ func TestFeedbackHandler_AdminEndpoints(t *testing.T) {
 	svc := &mockFeedbackService{}
 	h := NewFeedbackHandler(svc, validator.New())
 
-	// List feedbacks with status=done
-	req := httptest.NewRequest(http.MethodGet, "/admin/feedbacks?status=done&page=1&limit=10", nil)
+	// List feedbacks with status=done&source=web
+	req := httptest.NewRequest(http.MethodGet, "/admin/feedbacks?status=done&source=web&page=1&limit=10", nil)
 	rec := httptest.NewRecorder()
 	h.AdminListFeedbacks(rec, req)
 	if rec.Code != http.StatusOK {
@@ -76,6 +90,24 @@ func TestFeedbackHandler_AdminEndpoints(t *testing.T) {
 	}
 	if svc.adminListFilter.Status != "done" {
 		t.Fatalf("expected filter status 'done', got %q", svc.adminListFilter.Status)
+	}
+	if svc.adminListFilter.Source != "web" {
+		t.Fatalf("expected filter source 'web', got %q", svc.adminListFilter.Source)
+	}
+
+	// Public web support submission
+	pubBody, _ := json.Marshal(domain.CreatePublicFeedbackRequest{
+		Name:    "Budi",
+		Email:   "budi@example.com",
+		Product: "Koda API",
+		Topic:   "Bug Report",
+		Message: "Crash when importing Postman collection",
+	})
+	reqPub := httptest.NewRequest(http.MethodPost, "/support", bytes.NewReader(pubBody))
+	recPub := httptest.NewRecorder()
+	h.CreatePublicFeedback(recPub, reqPub)
+	if recPub.Code != http.StatusCreated {
+		t.Fatalf("expected status 201 for public feedback, got %d: %s", recPub.Code, recPub.Body.String())
 	}
 
 	// Admin reply

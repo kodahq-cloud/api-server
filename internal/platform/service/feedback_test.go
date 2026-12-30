@@ -204,3 +204,31 @@ func TestFeedbackService_AdminDefaultsPendingAndTicketChat(t *testing.T) {
 		t.Fatalf("expected ticket reopened to pending with 3 messages, got status=%q msgs=%d", reopened.Status, len(reopened.Messages))
 	}
 }
+
+func TestFeedbackService_CreatePublicWebFeedback(t *testing.T) {
+	repo := newMockFeedbackRepo()
+	svc := NewFeedbackService(repo, nil, nil)
+
+	f, err := svc.CreatePublicFeedback(context.Background(), domain.CreatePublicFeedbackRequest{
+		Name:    "Siti",
+		Email:   "siti@example.com",
+		Product: "Koda DB",
+		Topic:   "Billing & License",
+		Message: "Need invoice for team plan",
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if f.Source != domain.FeedbackSourceWeb {
+		t.Fatalf("expected source 'web', got %q", f.Source)
+	}
+	if f.UserID != "" {
+		t.Fatalf("expected empty user_id for web feedback, got %q", f.UserID)
+	}
+	if f.ContactEmail != "siti@example.com" || f.ContactName != "Siti" {
+		t.Fatalf("unexpected contact info: %+v", f)
+	}
+	if f.Subject != "[Koda DB] Billing & License" {
+		t.Fatalf("unexpected generated subject: %q", f.Subject)
+	}
+}

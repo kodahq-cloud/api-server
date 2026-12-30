@@ -18,6 +18,7 @@ type FeedbackRepository interface {
 
 type FeedbackService interface {
 	CreateFeedback(ctx context.Context, userID string, req domain.CreateFeedbackRequest) (*domain.Feedback, error)
+	CreatePublicFeedback(ctx context.Context, req domain.CreatePublicFeedbackRequest) (*domain.Feedback, error)
 	ListUserFeedbacks(ctx context.Context, userID string, filter domain.FeedbackListFilter) (*domain.FeedbackListResponse, error)
 	GetUserFeedbackDetail(ctx context.Context, userID, feedbackID string) (*domain.Feedback, error)
 	ReplyUserFeedback(ctx context.Context, userID, feedbackID, message string) (*domain.FeedbackMessage, *domain.Feedback, error)

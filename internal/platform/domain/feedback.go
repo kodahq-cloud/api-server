@@ -8,6 +8,9 @@ const (
 
 	FeedbackSenderUser  = "user"
 	FeedbackSenderAdmin = "admin"
+
+	FeedbackSourceApp = "app"
+	FeedbackSourceWeb = "web"
 )
 
 type FeedbackMessage struct {
@@ -25,6 +28,11 @@ type Feedback struct {
 	UserID       string            `json:"user_id" db:"user_id"`
 	UserName     string            `json:"user_name,omitempty" db:"user_name"`
 	UserEmail    string            `json:"user_email,omitempty" db:"user_email"`
+	Source       string            `json:"source" db:"source"`
+	Product      string            `json:"product,omitempty" db:"product"`
+	Topic        string            `json:"topic,omitempty" db:"topic"`
+	ContactName  string            `json:"contact_name,omitempty" db:"contact_name"`
+	ContactEmail string            `json:"contact_email,omitempty" db:"contact_email"`
 	Subject      string            `json:"subject" db:"subject"`
 	Status       string            `json:"status" db:"status"`
 	OS           string            `json:"os" db:"os"`
@@ -47,6 +55,20 @@ type CreateFeedbackRequest struct {
 	LinuxDistro  string `json:"linux_distro"`
 	HardwareInfo string `json:"hardware_info"`
 	AppVersion   string `json:"app_version"`
+	Product      string `json:"product"`
+	Topic        string `json:"topic"`
+}
+
+type CreatePublicFeedbackRequest struct {
+	Name       string `json:"name" validate:"omitempty,max=120"`
+	Email      string `json:"email" validate:"required,email,max=255"`
+	Product    string `json:"product" validate:"omitempty,max=50"`
+	Topic      string `json:"topic" validate:"omitempty,max=80"`
+	Subject    string `json:"subject" validate:"omitempty,max=200"`
+	Message    string `json:"message" validate:"required,min=1,max=5000"`
+	OS         string `json:"os" validate:"omitempty,max=50"`
+	OSVersion  string `json:"os_version" validate:"omitempty,max=50"`
+	AppVersion string `json:"app_version" validate:"omitempty,max=50"`
 }
 
 type ReplyFeedbackRequest struct {
@@ -61,6 +83,7 @@ type UpdateFeedbackStatusRequest struct {
 type FeedbackListFilter struct {
 	UserID string
 	Status string
+	Source string
 	Search string
 	Page   int
 	Limit  int
