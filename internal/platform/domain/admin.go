@@ -1,6 +1,274 @@
 package domain
 
-import "time"
+import (
+	"database/sql/driver"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+)
+
+const (
+	AdminPermAll = "*"
+
+	// Dashboard
+	AdminPermDashboard     = "dashboard"
+	AdminPermDashboardView = "dashboard.view"
+
+	// Users
+	AdminPermUsers         = "users"
+	AdminPermUsersView     = "users.view"
+	AdminPermUsersGrantPro = "users.grant_pro"
+	AdminPermUsersBan      = "users.ban"
+
+	// Products
+	AdminPermProducts       = "products"
+	AdminPermProductsView   = "products.view"
+	AdminPermProductsCreate = "products.create"
+	AdminPermProductsUpdate = "products.update"
+	AdminPermProductsDelete = "products.delete"
+
+	// Plans
+	AdminPermPlans       = "plans"
+	AdminPermPlansView   = "plans.view"
+	AdminPermPlansCreate = "plans.create"
+	AdminPermPlansUpdate = "plans.update"
+	AdminPermPlansDelete = "plans.delete"
+
+	// Vouchers
+	AdminPermVouchers       = "vouchers"
+	AdminPermVouchersView   = "vouchers.view"
+	AdminPermVouchersCreate = "vouchers.create"
+	AdminPermVouchersUpdate = "vouchers.update"
+	AdminPermVouchersDelete = "vouchers.delete"
+
+	// Payments
+	AdminPermPayments       = "payments"
+	AdminPermPaymentsView   = "payments.view"
+	AdminPermPaymentsUpdate = "payments.update"
+
+	// Invoices
+	AdminPermInvoices        = "invoices"
+	AdminPermInvoicesView    = "invoices.view"
+	AdminPermInvoicesConfirm = "invoices.confirm"
+
+	// Feedbacks
+	AdminPermFeedbacks       = "feedbacks"
+	AdminPermFeedbacksView   = "feedbacks.view"
+	AdminPermFeedbacksReply  = "feedbacks.reply"
+	AdminPermFeedbacksStatus = "feedbacks.status"
+
+	// Releases
+	AdminPermReleases        = "releases"
+	AdminPermReleasesView    = "releases.view"
+	AdminPermReleasesUpdate  = "releases.update"
+	AdminPermReleasesApprove = "releases.approve"
+	AdminPermReleasesReject  = "releases.reject"
+	AdminPermReleasesDelete  = "releases.delete"
+
+	// Blog
+	AdminPermBlog       = "blog"
+	AdminPermBlogView   = "blog.view"
+	AdminPermBlogCreate = "blog.create"
+	AdminPermBlogUpdate = "blog.update"
+	AdminPermBlogDelete = "blog.delete"
+
+	// Administrators & Roles
+	AdminPermAdministrators       = "administrators"
+	AdminPermAdministratorsView   = "administrators.view"
+	AdminPermAdministratorsCreate = "administrators.create"
+	AdminPermAdministratorsUpdate = "administrators.update"
+	AdminPermAdministratorsDelete = "administrators.delete"
+	AdminPermAdministratorsRoles  = "administrators.roles"
+
+	// Utils & Logs
+	AdminPermUtils     = "utils"
+	AdminPermUtilsView = "utils.view"
+)
+
+var AllAdminPermissions = []string{
+	AdminPermDashboardView,
+	AdminPermUsersView,
+	AdminPermUsersGrantPro,
+	AdminPermUsersBan,
+	AdminPermProductsView,
+	AdminPermProductsCreate,
+	AdminPermProductsUpdate,
+	AdminPermProductsDelete,
+	AdminPermPlansView,
+	AdminPermPlansCreate,
+	AdminPermPlansUpdate,
+	AdminPermPlansDelete,
+	AdminPermVouchersView,
+	AdminPermVouchersCreate,
+	AdminPermVouchersUpdate,
+	AdminPermVouchersDelete,
+	AdminPermPaymentsView,
+	AdminPermPaymentsUpdate,
+	AdminPermInvoicesView,
+	AdminPermInvoicesConfirm,
+	AdminPermFeedbacksView,
+	AdminPermFeedbacksReply,
+	AdminPermFeedbacksStatus,
+	AdminPermReleasesView,
+	AdminPermReleasesUpdate,
+	AdminPermReleasesApprove,
+	AdminPermReleasesReject,
+	AdminPermReleasesDelete,
+	AdminPermBlogView,
+	AdminPermBlogCreate,
+	AdminPermBlogUpdate,
+	AdminPermBlogDelete,
+	AdminPermAdministratorsView,
+	AdminPermAdministratorsCreate,
+	AdminPermAdministratorsUpdate,
+	AdminPermAdministratorsDelete,
+	AdminPermAdministratorsRoles,
+	AdminPermUtilsView,
+}
+
+var adminModuleKeys = map[string]bool{
+	AdminPermDashboard:      true,
+	AdminPermUsers:          true,
+	AdminPermProducts:       true,
+	AdminPermPlans:          true,
+	AdminPermVouchers:       true,
+	AdminPermPayments:       true,
+	AdminPermInvoices:       true,
+	AdminPermFeedbacks:      true,
+	AdminPermReleases:       true,
+	AdminPermBlog:           true,
+	AdminPermAdministrators: true,
+	AdminPermUtils:          true,
+}
+
+func IsValidAdminPermission(perm string) bool {
+	p := strings.ToLower(strings.TrimSpace(perm))
+	if p == AdminPermAll || adminModuleKeys[p] {
+		return true
+	}
+	for _, valid := range AllAdminPermissions {
+		if p == valid {
+			return true
+		}
+	}
+	return false
+}
+
+// HasPermission supports exact action match ("releases.approve"), module wildcard ("releases"),
+// module wildcard dot ("releases.*"), and global wildcard ("*").
+func HasPermission(permissions []string, required string) bool {
+	req := strings.ToLower(strings.TrimSpace(required))
+	if req == "" {
+		return true
+	}
+	reqModule := req
+	if dot := strings.IndexByte(req, '.'); dot > 0 {
+		reqModule = req[:dot]
+	}
+	for _, p := range permissions {
+		norm := strings.ToLower(strings.TrimSpace(p))
+		if norm == AdminPermAll || norm == req {
+			return true
+		}
+		if norm == reqModule || norm == reqModule+".*" {
+			return true
+		}
+		// If checking a bare module key (e.g. "releases"), allow if any action in that module is granted
+		if !strings.ContainsRune(req, '.') && strings.HasPrefix(norm, req+".") {
+			return true
+		}
+	}
+	return false
+}
+
+func SanitizeAdminPermissions(perms []string) []string {
+	seen := make(map[string]struct{}, len(perms))
+	out := make([]string, 0, len(perms))
+	for _, p := range perms {
+		norm := strings.ToLower(strings.TrimSpace(p))
+		if norm == "" || !IsValidAdminPermission(norm) {
+			continue
+		}
+		if norm == AdminPermAll {
+			return []string{AdminPermAll}
+		}
+		if _, ok := seen[norm]; !ok {
+			seen[norm] = struct{}{}
+			out = append(out, norm)
+		}
+	}
+	return out
+}
+
+// StringList scans and values JSONB string arrays in PostgreSQL.
+type StringList []string
+
+func (l StringList) Value() (driver.Value, error) {
+	if l == nil {
+		return "[]", nil
+	}
+	b, err := json.Marshal([]string(l))
+	if err != nil {
+		return nil, err
+	}
+	return string(b), nil
+}
+
+func (l *StringList) Scan(src any) error {
+	if src == nil {
+		*l = StringList{}
+		return nil
+	}
+	var raw []byte
+	switch v := src.(type) {
+	case []byte:
+		raw = v
+	case string:
+		raw = []byte(v)
+	default:
+		return fmt.Errorf("cannot scan %T into StringList", src)
+	}
+	if len(raw) == 0 {
+		*l = StringList{}
+		return nil
+	}
+	var items []string
+	if err := json.Unmarshal(raw, &items); err != nil {
+		return err
+	}
+	if items == nil {
+		items = []string{}
+	}
+	*l = StringList(items)
+	return nil
+}
+
+type AdminRole struct {
+	ID          string     `db:"id" json:"id"`
+	Name        string     `db:"name" json:"name"`
+	Slug        string     `db:"slug" json:"slug"`
+	Description string     `db:"description" json:"description"`
+	Permissions StringList `db:"permissions" json:"permissions"`
+	IsSystem    bool       `db:"is_system" json:"is_system"`
+	AdminCount  int        `db:"admin_count" json:"admin_count"`
+	CreatedAt   time.Time  `db:"created_at" json:"created_at"`
+	UpdatedAt   time.Time  `db:"updated_at" json:"updated_at"`
+}
+
+type AdminRoleCreateRequest struct {
+	Name        string   `json:"name" validate:"required,min=2,max=100"`
+	Slug        string   `json:"slug" validate:"omitempty,min=2,max=64"`
+	Description string   `json:"description" validate:"omitempty,max=500"`
+	Permissions []string `json:"permissions"`
+}
+
+type AdminRoleUpdateRequest struct {
+	Name        *string  `json:"name" validate:"omitempty,min=2,max=100"`
+	Description *string  `json:"description" validate:"omitempty,max=500"`
+	Permissions []string `json:"permissions"`
+	HasPerms    bool     `json:"-"`
+}
 
 type Admin struct {
 	ID          string     `db:"id" json:"id"`
@@ -8,10 +276,45 @@ type Admin struct {
 	Email       string     `db:"email" json:"email"`
 	Password    string     `db:"password" json:"-"`
 	Role        string     `db:"role" json:"role"`
+	RoleID      *string    `db:"role_id" json:"role_id,omitempty"`
+	RoleName    string     `db:"role_name" json:"role_name,omitempty"`
+	Permissions StringList `db:"permissions" json:"permissions"`
 	IsActive    bool       `db:"is_active" json:"is_active"`
 	LastLoginAt *time.Time `db:"last_login_at" json:"last_login_at,omitempty"`
 	CreatedAt   time.Time  `db:"created_at" json:"created_at"`
 	UpdatedAt   time.Time  `db:"updated_at" json:"updated_at"`
+}
+
+type AdminCreateRequest struct {
+	Name     string `json:"name" validate:"required,min=2,max=255"`
+	Email    string `json:"email" validate:"required,email,max=255"`
+	Password string `json:"password" validate:"required,min=6,max=128"`
+	RoleID   string `json:"role_id" validate:"required"`
+	IsActive *bool  `json:"is_active"`
+}
+
+type AdminUpdateRequest struct {
+	Name     *string `json:"name" validate:"omitempty,min=2,max=255"`
+	Email    *string `json:"email" validate:"omitempty,email,max=255"`
+	Password *string `json:"password" validate:"omitempty,min=6,max=128"`
+	RoleID   *string `json:"role_id"`
+	IsActive *bool   `json:"is_active"`
+}
+
+type AdminListFilter struct {
+	Page     int
+	Limit    int
+	Search   string
+	RoleID   string
+	IsActive *bool
+}
+
+type AdminListResponse struct {
+	Items      []Admin `json:"items"`
+	Total      int     `json:"total"`
+	Page       int     `json:"page"`
+	Limit      int     `json:"limit"`
+	TotalPages int     `json:"total_pages"`
 }
 
 type AdminLoginRequest struct {
@@ -20,8 +323,8 @@ type AdminLoginRequest struct {
 }
 
 type AdminLoginResponse struct {
-	AccessToken  string `json:"access_token"`
-	RefreshToken string `json:"refresh_token"`
+	AccessToken  string `json:"access_token,omitempty"`
+	RefreshToken string `json:"refresh_token,omitempty"`
 	ExpiresIn    int64  `json:"expires_in"`
 	Admin        Admin  `json:"admin"`
 }

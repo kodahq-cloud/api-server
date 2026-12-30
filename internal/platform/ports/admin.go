@@ -38,6 +38,19 @@ type AdminRepository interface {
 	ListInvoices(ctx context.Context, filter domain.AdminInvoiceListFilter) ([]domain.AdminInvoiceSummary, int64, error)
 	GetInvoiceByIDForAdmin(ctx context.Context, invoiceID string) (*domain.AdminInvoiceSummary, error)
 	UpdateInvoiceNote(ctx context.Context, invoiceID, note string) error
+
+	// Admin RBAC (roles & administrator management)
+	ListAdminRoles(ctx context.Context) ([]domain.AdminRole, error)
+	GetAdminRoleByID(ctx context.Context, id string) (*domain.AdminRole, error)
+	CreateAdminRole(ctx context.Context, role domain.AdminRole) (*domain.AdminRole, error)
+	UpdateAdminRole(ctx context.Context, role domain.AdminRole) (*domain.AdminRole, error)
+	DeleteAdminRole(ctx context.Context, id string) error
+	CountAdminsByRoleID(ctx context.Context, roleID string) (int, error)
+	ListAdmins(ctx context.Context, filter domain.AdminListFilter) ([]domain.Admin, int, error)
+	CreateAdmin(ctx context.Context, admin domain.Admin) (*domain.Admin, error)
+	UpdateAdmin(ctx context.Context, admin domain.Admin, updatePassword bool) (*domain.Admin, error)
+	DeleteAdmin(ctx context.Context, id string) error
+	CountActiveSuperAdmins(ctx context.Context) (int, error)
 }
 
 type AdminService interface {
@@ -64,4 +77,15 @@ type AdminService interface {
 	DeletePlanPricing(ctx context.Context, planID, pricingID string) error
 	ListInvoices(ctx context.Context, filter domain.AdminInvoiceListFilter) (*domain.AdminInvoiceListResponse, error)
 	ConfirmInvoiceManually(ctx context.Context, adminID, invoiceID string, req domain.AdminConfirmInvoiceRequest) (*domain.AdminInvoiceSummary, error)
+
+	// Admin RBAC (roles & administrator management)
+	ResolveAdminAccess(ctx context.Context, adminID string) (bool, []string, error)
+	ListAdminRoles(ctx context.Context) ([]domain.AdminRole, error)
+	CreateAdminRole(ctx context.Context, actorID string, req domain.AdminRoleCreateRequest) (*domain.AdminRole, error)
+	UpdateAdminRole(ctx context.Context, actorID, roleID string, req domain.AdminRoleUpdateRequest) (*domain.AdminRole, error)
+	DeleteAdminRole(ctx context.Context, roleID string) error
+	ListAdmins(ctx context.Context, filter domain.AdminListFilter) (*domain.AdminListResponse, error)
+	CreateAdmin(ctx context.Context, actorID string, req domain.AdminCreateRequest) (*domain.Admin, error)
+	UpdateAdmin(ctx context.Context, actorID, targetID string, req domain.AdminUpdateRequest) (*domain.Admin, error)
+	DeleteAdmin(ctx context.Context, actorID, targetID string) error
 }

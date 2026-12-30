@@ -32,9 +32,14 @@ func NewAdminRepository(db *sqlx.DB) ports.AdminRepository {
 func (r *adminRepository) GetAdminByEmail(ctx context.Context, email string) (*domain.Admin, error) {
 	var admin domain.Admin
 	query := `
-		SELECT id, name, email, password, role, is_active, last_login_at, created_at, updated_at
-		FROM admins
-		WHERE LOWER(email) = LOWER($1)
+		SELECT
+			a.id, a.name, a.email, a.password, a.role, a.role_id,
+			COALESCE(r.name, a.role) AS role_name,
+			COALESCE(r.permissions, '[]'::jsonb) AS permissions,
+			a.is_active, a.last_login_at, a.created_at, a.updated_at
+		FROM admins a
+		LEFT JOIN admin_roles r ON r.id = a.role_id
+		WHERE LOWER(a.email) = LOWER($1)
 	`
 	if err := r.db.GetContext(ctx, &admin, query, strings.TrimSpace(email)); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -48,9 +53,14 @@ func (r *adminRepository) GetAdminByEmail(ctx context.Context, email string) (*d
 func (r *adminRepository) GetAdminByID(ctx context.Context, id string) (*domain.Admin, error) {
 	var admin domain.Admin
 	query := `
-		SELECT id, name, email, password, role, is_active, last_login_at, created_at, updated_at
-		FROM admins
-		WHERE id = $1
+		SELECT
+			a.id, a.name, a.email, a.password, a.role, a.role_id,
+			COALESCE(r.name, a.role) AS role_name,
+			COALESCE(r.permissions, '[]'::jsonb) AS permissions,
+			a.is_active, a.last_login_at, a.created_at, a.updated_at
+		FROM admins a
+		LEFT JOIN admin_roles r ON r.id = a.role_id
+		WHERE a.id = $1
 	`
 	if err := r.db.GetContext(ctx, &admin, query, id); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -67,20 +77,19 @@ func (r *adminRepository) UpdateAdminLastLogin(ctx context.Context, id string) e
 }
 
 func (r *adminRepository) UpdateAdminProfile(ctx context.Context, id, name, email string) (*domain.Admin, error) {
-	var admin domain.Admin
 	query := `
 		UPDATE admins
 		SET name = $2, email = $3, updated_at = CURRENT_TIMESTAMP
 		WHERE id = $1
-		RETURNING id, name, email, password, role, is_active, last_login_at, created_at, updated_at
 	`
-	if err := r.db.GetContext(ctx, &admin, query, id, strings.TrimSpace(name), strings.TrimSpace(email)); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, domain.ErrNotFound
-		}
+	res, err := r.db.ExecContext(ctx, query, id, strings.TrimSpace(name), strings.TrimSpace(email))
+	if err != nil {
 		return nil, err
 	}
-	return &admin, nil
+	if rows, _ := res.RowsAffected(); rows == 0 {
+		return nil, domain.ErrNotFound
+	}
+	return r.GetAdminByID(ctx, id)
 }
 
 func (r *adminRepository) UpdateAdminPassword(ctx context.Context, id, hashedPassword string) error {
@@ -96,14 +105,36 @@ func (r *adminRepository) UpdateAdminPassword(ctx context.Context, id, hashedPas
 }
 
 func (r *adminRepository) ListUsers(ctx context.Context, filter domain.AdminUserListFilter) ([]domain.AdminUserSummary, int64, error) {
+	hasActiveProExpr := `(
+		LOWER(users.plan) = 'pro'
+		OR EXISTS (
+			SELECT 1 FROM user_subscriptions us
+			WHERE us.user_id = users.id
+			  AND LOWER(us.plan) = 'pro'
+			  AND (us.subscription_end_at IS NULL OR us.subscription_end_at > CURRENT_TIMESTAMP)
+		)
+	)`
+	planSelect := fmt.Sprintf("CASE WHEN %s THEN 'pro' ELSE 'free' END AS plan", hasActiveProExpr)
+
 	countBuilder := r.builder.Select("COUNT(*)").From("users")
 	dataBuilder := r.builder.
-		Select("id", "name", "email", "email_verified", "status", "banned_until", "COALESCE(ban_reason, '') as ban_reason", "plan", "current_period_start", "subscription_end_at", "created_at", "updated_at").
+		Select("id", "name", "email", "email_verified", "status", "banned_until", "COALESCE(ban_reason, '') as ban_reason", planSelect, "current_period_start", "subscription_end_at", "created_at", "updated_at").
 		From("users")
 
 	if filter.Plan != "" {
-		countBuilder = countBuilder.Where(sq.Eq{"plan": strings.ToLower(strings.TrimSpace(filter.Plan))})
-		dataBuilder = dataBuilder.Where(sq.Eq{"plan": strings.ToLower(strings.TrimSpace(filter.Plan))})
+		switch strings.ToLower(strings.TrimSpace(filter.Plan)) {
+		case "pro":
+			cond := sq.Expr(hasActiveProExpr)
+			countBuilder = countBuilder.Where(cond)
+			dataBuilder = dataBuilder.Where(cond)
+		case "free":
+			cond := sq.Expr("NOT " + hasActiveProExpr)
+			countBuilder = countBuilder.Where(cond)
+			dataBuilder = dataBuilder.Where(cond)
+		default:
+			countBuilder = countBuilder.Where(sq.Eq{"plan": strings.ToLower(strings.TrimSpace(filter.Plan))})
+			dataBuilder = dataBuilder.Where(sq.Eq{"plan": strings.ToLower(strings.TrimSpace(filter.Plan))})
+		}
 	}
 	if filter.Status != "" {
 		countBuilder = countBuilder.Where(sq.Eq{"status": strings.ToLower(strings.TrimSpace(filter.Status))})

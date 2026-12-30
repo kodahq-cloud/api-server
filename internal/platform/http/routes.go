@@ -1,6 +1,7 @@
 package http
 
 import (
+	"github.com/kodahq-cloud/api-server/internal/platform/domain"
 	"github.com/kodahq-cloud/api-server/internal/platform/http/handler"
 	customMiddleware "github.com/kodahq-cloud/api-server/internal/platform/http/middleware"
 	"github.com/kodahq-cloud/api-server/internal/platform/ports"
@@ -121,82 +122,197 @@ func RegisterRoutes(r chi.Router, d Deps) {
 			r.Use(customMiddleware.AdminAuthMiddleware(tokenMaker))
 
 			if adminHandler != nil {
+				// Self-service profile & password (available to any active authenticated admin)
 				r.Get("/me", adminHandler.GetMe)
 				r.Put("/me", adminHandler.UpdateMe)
 				r.Patch("/me", adminHandler.UpdateMe)
 				r.Put("/me/password", adminHandler.ChangePassword)
-				r.Get("/dashboard", adminHandler.GetDashboard)
-				r.Get("/users", adminHandler.ListUsers)
-				r.Get("/invoices", adminHandler.ListInvoices)
-				r.Post("/invoices/{id}/confirm", adminHandler.ConfirmInvoice)
-				r.Get("/users/{id}", adminHandler.GetUserDetail)
-				r.Post("/users/{id}/pro", adminHandler.GrantUserPro)
-				r.Post("/users/{id}/ban", adminHandler.BanUser)
-				r.Post("/users/{id}/unban", adminHandler.UnbanUser)
-				r.Get("/plans", adminHandler.ListPlans)
-				r.Post("/plans", adminHandler.CreatePlan)
-				r.Put("/plans/{id}", adminHandler.UpdatePlan)
-				r.Patch("/plans/{id}/status", adminHandler.UpdatePlanStatus)
-				r.Post("/plans/{id}/pricings", adminHandler.CreatePlanPricing)
-				r.Put("/plans/{id}/pricings/{pricingId}", adminHandler.UpdatePlanPricing)
-				r.Patch("/plans/{id}/pricings/{pricingId}/status", adminHandler.UpdatePlanPricingStatus)
-				r.Delete("/plans/{id}/pricings/{pricingId}", adminHandler.DeletePlanPricing)
-				r.Get("/docker/containers", adminHandler.ListDockerContainers)
-				r.Get("/docker/containers/{id}/logs", adminHandler.GetDockerContainerLogs)
+
+				// Dashboard
+				r.With(adminHandler.RequirePermission(domain.AdminPermDashboardView)).Get("/dashboard", adminHandler.GetDashboard)
+
+				// Users
+				r.With(adminHandler.RequirePermission(domain.AdminPermUsersView)).Get("/users", adminHandler.ListUsers)
+				r.With(adminHandler.RequirePermission(domain.AdminPermUsersView)).Get("/users/{id}", adminHandler.GetUserDetail)
+				r.With(adminHandler.RequirePermission(domain.AdminPermUsersGrantPro)).Post("/users/{id}/pro", adminHandler.GrantUserPro)
+				r.With(adminHandler.RequirePermission(domain.AdminPermUsersBan)).Post("/users/{id}/ban", adminHandler.BanUser)
+				r.With(adminHandler.RequirePermission(domain.AdminPermUsersBan)).Post("/users/{id}/unban", adminHandler.UnbanUser)
+
+				// Invoices
+				r.With(adminHandler.RequirePermission(domain.AdminPermInvoicesView)).Get("/invoices", adminHandler.ListInvoices)
+				r.With(adminHandler.RequirePermission(domain.AdminPermInvoicesConfirm)).Post("/invoices/{id}/confirm", adminHandler.ConfirmInvoice)
+
+				// Plans
+				r.With(adminHandler.RequirePermission(domain.AdminPermPlansView)).Get("/plans", adminHandler.ListPlans)
+				r.With(adminHandler.RequirePermission(domain.AdminPermPlansCreate)).Post("/plans", adminHandler.CreatePlan)
+				r.With(adminHandler.RequirePermission(domain.AdminPermPlansUpdate)).Put("/plans/{id}", adminHandler.UpdatePlan)
+				r.With(adminHandler.RequirePermission(domain.AdminPermPlansUpdate)).Patch("/plans/{id}/status", adminHandler.UpdatePlanStatus)
+				r.With(adminHandler.RequirePermission(domain.AdminPermPlansCreate)).Post("/plans/{id}/pricings", adminHandler.CreatePlanPricing)
+				r.With(adminHandler.RequirePermission(domain.AdminPermPlansUpdate)).Put("/plans/{id}/pricings/{pricingId}", adminHandler.UpdatePlanPricing)
+				r.With(adminHandler.RequirePermission(domain.AdminPermPlansUpdate)).Patch("/plans/{id}/pricings/{pricingId}/status", adminHandler.UpdatePlanPricingStatus)
+				r.With(adminHandler.RequirePermission(domain.AdminPermPlansDelete)).Delete("/plans/{id}/pricings/{pricingId}", adminHandler.DeletePlanPricing)
+
+				// Utils / Docker Logs
+				r.With(adminHandler.RequirePermission(domain.AdminPermUtilsView)).Get("/docker/containers", adminHandler.ListDockerContainers)
+				r.With(adminHandler.RequirePermission(domain.AdminPermUtilsView)).Get("/docker/containers/{id}/logs", adminHandler.GetDockerContainerLogs)
+
+				// Administrators & Roles (RBAC management)
+				r.With(adminHandler.RequirePermission(domain.AdminPermAdministratorsView)).Get("/admin-permissions", adminHandler.ListAvailablePermissions)
+				r.With(adminHandler.RequirePermission(domain.AdminPermAdministratorsView)).Get("/admin-roles", adminHandler.ListAdminRoles)
+				r.With(adminHandler.RequirePermission(domain.AdminPermAdministratorsRoles)).Post("/admin-roles", adminHandler.CreateAdminRole)
+				r.With(adminHandler.RequirePermission(domain.AdminPermAdministratorsRoles)).Put("/admin-roles/{id}", adminHandler.UpdateAdminRole)
+				r.With(adminHandler.RequirePermission(domain.AdminPermAdministratorsRoles)).Delete("/admin-roles/{id}", adminHandler.DeleteAdminRole)
+				r.With(adminHandler.RequirePermission(domain.AdminPermAdministratorsView)).Get("/administrators", adminHandler.ListAdmins)
+				r.With(adminHandler.RequirePermission(domain.AdminPermAdministratorsCreate)).Post("/administrators", adminHandler.CreateAdmin)
+				r.With(adminHandler.RequirePermission(domain.AdminPermAdministratorsUpdate)).Put("/administrators/{id}", adminHandler.UpdateAdmin)
+				r.With(adminHandler.RequirePermission(domain.AdminPermAdministratorsDelete)).Delete("/administrators/{id}", adminHandler.DeleteAdmin)
 			}
 
 			if paymentHandler != nil {
-				r.Get("/payments", paymentHandler.ListAdminPayments)
-				r.Put("/payments/active", paymentHandler.SetActivePayments)
-				r.Put("/payments/configs", paymentHandler.SaveAdminPaymentConfigs)
-				r.Get("/payment-groups", paymentHandler.ListPaymentGroups)
-				r.Post("/payment-groups", paymentHandler.CreatePaymentGroup)
-				r.Put("/payment-groups/reorder", paymentHandler.ReorderPaymentGroups)
-				r.Put("/payment-groups/{id}", paymentHandler.UpdatePaymentGroup)
-				r.Delete("/payment-groups/{id}", paymentHandler.DeletePaymentGroup)
-				r.Put("/payment-groups/{id}/min-amount", paymentHandler.SetGroupMinAmount)
+				requirePerm := func(p string) func(chi.Router) {
+					return func(r chi.Router) {
+						if adminHandler != nil {
+							r.Use(adminHandler.RequirePermission(p))
+						}
+					}
+				}
+				r.Group(func(r chi.Router) {
+					requirePerm(domain.AdminPermPaymentsView)(r)
+					r.Get("/payments", paymentHandler.ListAdminPayments)
+					r.Get("/payment-groups", paymentHandler.ListPaymentGroups)
+				})
+				r.Group(func(r chi.Router) {
+					requirePerm(domain.AdminPermPaymentsUpdate)(r)
+					r.Put("/payments/active", paymentHandler.SetActivePayments)
+					r.Put("/payments/configs", paymentHandler.SaveAdminPaymentConfigs)
+					r.Post("/payment-groups", paymentHandler.CreatePaymentGroup)
+					r.Put("/payment-groups/reorder", paymentHandler.ReorderPaymentGroups)
+					r.Put("/payment-groups/{id}", paymentHandler.UpdatePaymentGroup)
+					r.Delete("/payment-groups/{id}", paymentHandler.DeletePaymentGroup)
+					r.Put("/payment-groups/{id}/min-amount", paymentHandler.SetGroupMinAmount)
+				})
 			}
 
 			if releaseHandler != nil {
-				r.Get("/releases", releaseHandler.AdminListReleases)
-				r.Get("/releases/{id}", releaseHandler.AdminGetReleaseDetail)
-				r.Patch("/releases/{id}/changelog", releaseHandler.AdminUpdateReleaseChangelog)
-				r.Post("/releases/{id}/approve", releaseHandler.AdminApproveRelease)
-				r.Post("/releases/{id}/reject", releaseHandler.AdminRejectRelease)
-				r.Delete("/releases/{id}", releaseHandler.AdminDeleteRelease)
+				require := func(p string, fn func(chi.Router)) {
+					r.Group(func(r chi.Router) {
+						if adminHandler != nil {
+							r.Use(adminHandler.RequirePermission(p))
+						}
+						fn(r)
+					})
+				}
+				require(domain.AdminPermReleasesView, func(r chi.Router) {
+					r.Get("/releases", releaseHandler.AdminListReleases)
+					r.Get("/releases/{id}", releaseHandler.AdminGetReleaseDetail)
+				})
+				require(domain.AdminPermReleasesUpdate, func(r chi.Router) {
+					r.Patch("/releases/{id}/changelog", releaseHandler.AdminUpdateReleaseChangelog)
+				})
+				require(domain.AdminPermReleasesApprove, func(r chi.Router) {
+					r.Post("/releases/{id}/approve", releaseHandler.AdminApproveRelease)
+				})
+				require(domain.AdminPermReleasesReject, func(r chi.Router) {
+					r.Post("/releases/{id}/reject", releaseHandler.AdminRejectRelease)
+				})
+				require(domain.AdminPermReleasesDelete, func(r chi.Router) {
+					r.Delete("/releases/{id}", releaseHandler.AdminDeleteRelease)
+				})
 			}
 
 			if feedbackHandler != nil {
-				r.Get("/feedbacks", feedbackHandler.AdminListFeedbacks)
-				r.Get("/feedbacks/{id}", feedbackHandler.AdminGetFeedbackDetail)
-				r.Post("/feedbacks/{id}/reply", feedbackHandler.AdminReplyFeedback)
-				r.Patch("/feedbacks/{id}/status", feedbackHandler.AdminUpdateFeedbackStatus)
+				require := func(p string, fn func(chi.Router)) {
+					r.Group(func(r chi.Router) {
+						if adminHandler != nil {
+							r.Use(adminHandler.RequirePermission(p))
+						}
+						fn(r)
+					})
+				}
+				require(domain.AdminPermFeedbacksView, func(r chi.Router) {
+					r.Get("/feedbacks", feedbackHandler.AdminListFeedbacks)
+					r.Get("/feedbacks/{id}", feedbackHandler.AdminGetFeedbackDetail)
+				})
+				require(domain.AdminPermFeedbacksReply, func(r chi.Router) {
+					r.Post("/feedbacks/{id}/reply", feedbackHandler.AdminReplyFeedback)
+				})
+				require(domain.AdminPermFeedbacksStatus, func(r chi.Router) {
+					r.Patch("/feedbacks/{id}/status", feedbackHandler.AdminUpdateFeedbackStatus)
+				})
 			}
 
 			if voucherHandler != nil {
-				r.Get("/vouchers", voucherHandler.AdminListVouchers)
-				r.Post("/vouchers", voucherHandler.AdminCreateVoucher)
-				r.Get("/vouchers/{id}", voucherHandler.AdminGetVoucher)
-				r.Put("/vouchers/{id}", voucherHandler.AdminUpdateVoucher)
-				r.Delete("/vouchers/{id}", voucherHandler.AdminDeleteVoucher)
+				require := func(p string, fn func(chi.Router)) {
+					r.Group(func(r chi.Router) {
+						if adminHandler != nil {
+							r.Use(adminHandler.RequirePermission(p))
+						}
+						fn(r)
+					})
+				}
+				require(domain.AdminPermVouchersView, func(r chi.Router) {
+					r.Get("/vouchers", voucherHandler.AdminListVouchers)
+					r.Get("/vouchers/{id}", voucherHandler.AdminGetVoucher)
+				})
+				require(domain.AdminPermVouchersCreate, func(r chi.Router) {
+					r.Post("/vouchers", voucherHandler.AdminCreateVoucher)
+				})
+				require(domain.AdminPermVouchersUpdate, func(r chi.Router) {
+					r.Put("/vouchers/{id}", voucherHandler.AdminUpdateVoucher)
+				})
+				require(domain.AdminPermVouchersDelete, func(r chi.Router) {
+					r.Delete("/vouchers/{id}", voucherHandler.AdminDeleteVoucher)
+				})
 			}
 
 			if blogHandler != nil {
-				r.Get("/blog", blogHandler.AdminListPosts)
-				r.Post("/blog", blogHandler.AdminCreatePost)
-				r.Post("/blog/media", blogHandler.AdminUploadMedia)
-				r.Get("/blog/{id}", blogHandler.AdminGetPost)
-				r.Put("/blog/{id}", blogHandler.AdminUpdatePost)
-				r.Delete("/blog/{id}", blogHandler.AdminDeletePost)
+				require := func(p string, fn func(chi.Router)) {
+					r.Group(func(r chi.Router) {
+						if adminHandler != nil {
+							r.Use(adminHandler.RequirePermission(p))
+						}
+						fn(r)
+					})
+				}
+				require(domain.AdminPermBlogView, func(r chi.Router) {
+					r.Get("/blog", blogHandler.AdminListPosts)
+					r.Get("/blog/{id}", blogHandler.AdminGetPost)
+				})
+				require(domain.AdminPermBlogCreate, func(r chi.Router) {
+					r.Post("/blog", blogHandler.AdminCreatePost)
+					r.Post("/blog/media", blogHandler.AdminUploadMedia)
+				})
+				require(domain.AdminPermBlogUpdate, func(r chi.Router) {
+					r.Put("/blog/{id}", blogHandler.AdminUpdatePost)
+				})
+				require(domain.AdminPermBlogDelete, func(r chi.Router) {
+					r.Delete("/blog/{id}", blogHandler.AdminDeletePost)
+				})
 			}
 
 			if productHandler != nil {
-				r.Get("/products", productHandler.AdminListProducts)
-				r.Post("/products", productHandler.AdminCreateProduct)
-				r.Get("/products/{code}", productHandler.AdminGetProduct)
-				r.Put("/products/{code}", productHandler.AdminUpdateProduct)
-				r.Patch("/products/{code}/status", productHandler.AdminUpdateProductStatus)
-				r.Delete("/products/{code}", productHandler.AdminDeleteProduct)
+				require := func(p string, fn func(chi.Router)) {
+					r.Group(func(r chi.Router) {
+						if adminHandler != nil {
+							r.Use(adminHandler.RequirePermission(p))
+						}
+						fn(r)
+					})
+				}
+				require(domain.AdminPermProductsView, func(r chi.Router) {
+					r.Get("/products", productHandler.AdminListProducts)
+					r.Get("/products/{code}", productHandler.AdminGetProduct)
+				})
+				require(domain.AdminPermProductsCreate, func(r chi.Router) {
+					r.Post("/products", productHandler.AdminCreateProduct)
+				})
+				require(domain.AdminPermProductsUpdate, func(r chi.Router) {
+					r.Put("/products/{code}", productHandler.AdminUpdateProduct)
+					r.Patch("/products/{code}/status", productHandler.AdminUpdateProductStatus)
+				})
+				require(domain.AdminPermProductsDelete, func(r chi.Router) {
+					r.Delete("/products/{code}", productHandler.AdminDeleteProduct)
+				})
 			}
 		})
 	})

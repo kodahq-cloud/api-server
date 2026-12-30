@@ -17,3 +17,4 @@ DELETE FROM public.plans WHERE id IN (
 );
 DELETE FROM public.products WHERE slug IN ('koda-api', 'koda-db', 'koda-term');
 DELETE FROM public.admins WHERE email = 'tss@kodahq.cloud';
+DELETE FROM public.admin_roles WHERE slug IN ('superadmin', 'admin');

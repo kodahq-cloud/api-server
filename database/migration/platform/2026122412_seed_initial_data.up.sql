@@ -1,16 +1,49 @@
+-- Seed default admin roles
+INSERT INTO public.admin_roles (id, name, slug, description, permissions, is_system, created_at, updated_at)
+VALUES
+    (
+        '00000000-0000-4000-8000-000000000001',
+        'Super Admin',
+        'superadmin',
+        'Full unrestricted access to all admin modules and security settings.',
+        '["*"]'::jsonb,
+        TRUE,
+        CURRENT_TIMESTAMP,
+        CURRENT_TIMESTAMP
+    ),
+    (
+        '00000000-0000-4000-8000-000000000002',
+        'Admin',
+        'admin',
+        'Standard administrator access to operational modules (excludes Administrator & Role management).',
+        '["dashboard","users","products","plans","vouchers","payments","invoices","feedbacks","releases","blog","utils"]'::jsonb,
+        TRUE,
+        CURRENT_TIMESTAMP,
+        CURRENT_TIMESTAMP
+    )
+ON CONFLICT (slug) DO UPDATE SET
+    name = EXCLUDED.name,
+    description = EXCLUDED.description,
+    permissions = EXCLUDED.permissions,
+    is_system = EXCLUDED.is_system,
+    updated_at = CURRENT_TIMESTAMP;
+
 -- Seed default superadmin account
-INSERT INTO public.admins (id, name, email, password, role, is_active, created_at, updated_at)
+INSERT INTO public.admins (id, name, email, password, role, role_id, is_active, created_at, updated_at)
 VALUES (
     '01a2af83-da99-7001-98ee-67411a199bf6',
     'Super Admin',
     'tss@kodahq.cloud',
     '$2b$10$SqwOMpXCQf9xxQt24JPLV.gJ2IhZGMuSI9MlN9Q3jjA3YdFz.dnmu',
     'superadmin',
+    (SELECT id FROM public.admin_roles WHERE slug = 'superadmin'),
     TRUE,
     CURRENT_TIMESTAMP,
     CURRENT_TIMESTAMP
 )
-ON CONFLICT (email) DO NOTHING;
+ON CONFLICT (email) DO UPDATE SET
+    role_id = COALESCE(public.admins.role_id, EXCLUDED.role_id),
+    updated_at = CURRENT_TIMESTAMP;
 
 -- Seed default Koda products
 INSERT INTO public.products (id, slug, name, description, path, status, is_hidden, aliases, sort_order, created_at, updated_at)
