@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/kodahq-cloud/api-server/internal/platform/domain"
+	"github.com/kodahq-cloud/api-server/internal/platform/grpc/interceptor"
 	"github.com/kodahq-cloud/api-server/internal/platform/ports"
 
 	"github.com/go-playground/validator/v10"
@@ -28,12 +29,21 @@ func NewAuthHandler(authService ports.AuthService, userService ports.UserService
 	}
 }
 
+func clientIPFromContext(ctx context.Context) string {
+	ip := interceptor.ExtractGRPCPeerIP(ctx)
+	if ip == "unknown" {
+		return ""
+	}
+	return ip
+}
+
 func (h *AuthHandler) Login(ctx context.Context, req *pb.LoginRequest) (*pb.LoginResponse, error) {
 	loginReq := domain.LoginRequest{
 		Email:      req.GetEmail(),
 		Password:   req.GetPassword(),
 		PublicKey:  req.GetPublicKey(),
 		DeviceName: req.GetDeviceName(),
+		IPAddress:  clientIPFromContext(ctx),
 	}
 
 	if err := h.validate.StructCtx(ctx, &loginReq); err != nil {
@@ -475,6 +485,7 @@ func (h *AuthHandler) OAuthLogin(ctx context.Context, req *pb.OAuthLoginRequest)
 		RedirectURI:  req.GetRedirectUri(),
 		DeviceName:   req.GetDeviceName(),
 		IDToken:      req.GetIdToken(),
+		IPAddress:    clientIPFromContext(ctx),
 	})
 	if err != nil {
 		return nil, toStatusError(err)

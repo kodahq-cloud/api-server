@@ -56,7 +56,7 @@ func (i *RateLimitInterceptor) Unary() grpc.UnaryServerInterceptor {
 			return handler(ctx, req)
 		}
 
-		clientIP := extractGRPCPeerIP(ctx)
+		clientIP := ExtractGRPCPeerIP(ctx)
 		key := clientIP + ":" + info.FullMethod
 		now := time.Now()
 
@@ -87,7 +87,8 @@ func (i *RateLimitInterceptor) Unary() grpc.UnaryServerInterceptor {
 	}
 }
 
-func extractGRPCPeerIP(ctx context.Context) string {
+// ExtractGRPCPeerIP resolves the client IP from the gRPC peer and trusted reverse-proxy headers.
+func ExtractGRPCPeerIP(ctx context.Context) string {
 	p, ok := peer.FromContext(ctx)
 	if !ok || p.Addr == nil {
 		return "unknown"

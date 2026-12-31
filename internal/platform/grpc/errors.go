@@ -25,6 +25,10 @@ func toStatusError(err error) error {
 		return status.Error(codes.FailedPrecondition, domain.ErrProSubscriptionRequired.Message)
 	case errors.Is(err, domain.ErrCannotDeleteDefaultWS):
 		return status.Error(codes.InvalidArgument, domain.ErrCannotDeleteDefaultWS.Message)
+	case errors.Is(err, domain.ErrWorkspaceNotFound):
+		return status.Error(codes.NotFound, domain.ErrWorkspaceNotFound.Message)
+	case errors.Is(err, domain.ErrUnauthorized):
+		return status.Error(codes.PermissionDenied, domain.ErrUnauthorized.Message)
 	default:
 		return status.Errorf(codes.Internal, "%v", err)
 	}

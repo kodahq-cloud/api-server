@@ -436,6 +436,10 @@ func (s *workspaceService) DeleteWorkspace(ctx context.Context, workspaceID, use
 	member, err := s.workspaceRepo.GetWorkspaceUser(ctx, workspaceID, userID)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
+			// Distinguish a missing/local-only workspace from an existing workspace owned by another user.
+			if _, wsErr := s.workspaceRepo.GetWorkspaceByID(ctx, workspaceID); errors.Is(wsErr, domain.ErrNotFound) {
+				return domain.ErrWorkspaceNotFound
+			}
 			return domain.ErrUnauthorized
 		}
 		return utils.NewAppError(http.StatusInternalServerError, "failed to check membership", err)
@@ -510,6 +514,10 @@ func (s *workspaceService) LeaveWorkspace(ctx context.Context, workspaceID, user
 	member, err := s.workspaceRepo.GetWorkspaceUser(ctx, workspaceID, userID)
 	if err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
+			// Distinguish a missing/local-only workspace from an existing workspace owned by another user.
+			if _, wsErr := s.workspaceRepo.GetWorkspaceByID(ctx, workspaceID); errors.Is(wsErr, domain.ErrNotFound) {
+				return domain.ErrWorkspaceNotFound
+			}
 			return domain.ErrUnauthorized
 		}
 		return utils.NewAppError(http.StatusInternalServerError, "failed to check membership", err)

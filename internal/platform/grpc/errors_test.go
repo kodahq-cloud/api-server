@@ -17,6 +17,8 @@ func TestToStatusError(t *testing.T) {
 	}{
 		{"expired", domain.ErrWorkspaceExpired, codes.FailedPrecondition},
 		{"wrapped expired", fmt.Errorf("wrap: %w", domain.ErrWorkspaceExpired), codes.FailedPrecondition},
+		{"workspace not found", domain.ErrWorkspaceNotFound, codes.NotFound},
+		{"unauthorized", domain.ErrUnauthorized, codes.PermissionDenied},
 		{"other", fmt.Errorf("boom"), codes.Internal},
 	}
 	for _, tc := range cases {
